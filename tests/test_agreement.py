@@ -1,11 +1,14 @@
-"""The agreement module's seams: W1, the mean difference, the sigma ratio, the PIT distance and C2ST,
-each on a method's draws against a reference's draws.
+"""The agreement module's seams: W1, the mean difference, the sigma ratio, the PIT distance
+and C2ST, each on a method's draws against a reference's draws.
 """
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+from hypothesis.extra.numpy import arrays
 
 from bayesvet import agreement
 
@@ -85,3 +88,28 @@ def test_the_pit_distance_is_twice_the_area_between_the_pits_distribution_and_th
 ) -> None:
     distance = agreement.pitDistance(np.array([draws]).T, np.array([reference]).T)
     assert distance == pytest.approx([expected])
+
+
+@st.composite
+def _samples(draw: st.DrawFn) -> tuple[np.ndarray, np.ndarray]:
+    """Draws and a reference of 1 to 20 whole numbers on 1 to 3 parameters, so ties are common."""
+    p = draw(st.integers(1, 3))
+    values = st.integers(-10, 10).map(float)
+    draws = draw(arrays(np.float64, (draw(st.integers(1, 20)), p), elements=values))
+    reference = draw(arrays(np.float64, (draw(st.integers(1, 20)), p), elements=values))
+    return draws, reference
+
+
+# strictly increasing maps that keep distinct whole numbers apart in floating point
+MONOTONE = st.sampled_from([np.exp, np.cbrt, np.arctan])
+
+
+@given(samples=_samples(), transform=MONOTONE)
+def test_a_monotone_transform_leaves_the_pit_distance_unchanged(
+    samples: tuple[np.ndarray, np.ndarray], transform: np.ufunc
+) -> None:
+    """The PITs depend only on the order of the draws, ties included."""
+    draws, reference = samples
+    before = agreement.pitDistance(draws, reference)
+    after = agreement.pitDistance(transform(draws), transform(reference))
+    assert np.array_equal(before, after)
