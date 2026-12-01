@@ -59,3 +59,29 @@ def test_the_sigma_ratio_is_the_scale_of_the_draws_against_the_reference(
 ) -> None:
     ratio = agreement.sigmaRatio(draws, REFERENCE)
     assert ratio == pytest.approx([expected, expected])
+
+
+# worked by hand: a reference draw's PIT is the share of the method's draws below it,
+# a tie counting half, and the distance is twice the area between the PITs'
+# distribution function and the diagonal
+WORKED_PIT_DISTANCES = [
+    pytest.param(
+        [1.0, 2.0, 3.0, 4.0], [2.0, 5.0], 13 / 32, id='a tie: PITs 3/8 and 1, area 9/128 + 17/128'
+    ),
+    pytest.param(
+        [1.0, 2.0, 3.0, 4.0],
+        [1.0, 2.0, 3.0, 4.0],
+        1 / 8,
+        id='equal samples: PITs 1/8, 3/8, 5/8, 7/8, area 1/16, so 1/(2s) and not 0',
+    ),
+    pytest.param([0.0, 1.0], [2.0, 3.0], 1.0, id='disjoint, the reference above: PITs 1, area 1/2'),
+    pytest.param([2.0, 3.0], [0.0, 1.0], 1.0, id='disjoint, the reference below: PITs 0, area 1/2'),
+]
+
+
+@pytest.mark.parametrize(('draws', 'reference', 'expected'), WORKED_PIT_DISTANCES)
+def test_the_pit_distance_is_twice_the_area_between_the_pits_distribution_and_the_diagonal(
+    draws: list[float], reference: list[float], expected: float
+) -> None:
+    distance = agreement.pitDistance(np.array([draws]).T, np.array([reference]).T)
+    assert distance == pytest.approx([expected])
