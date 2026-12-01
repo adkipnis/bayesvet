@@ -1,6 +1,6 @@
 # BayesVet
 
-BayesVet scores the draws of a Bayesian method against a reference posterior, the true parameters or observed data.
+BayesVet scores the draws of a Bayesian method against a reference posterior, the ground truth or observed outcomes.
 
 ## Language
 
@@ -9,28 +9,28 @@ A method's samples from a posterior or a posterior predictive distribution.
 
 **Reference**:
 The draws of a trusted sampler on the same model and data, which a method's draws are scored against.
-_Avoid_: gold standard, ground truth
+_Avoid_: gold standard
 
 **Ground Truth**:
 The parameter values a simulated dataset was drawn from.
 _Avoid_: truth
 
 **Panel**:
-A collection of tests for scoring draws, named by what they are scored against: agreement (against a reference), correctness (against ground truth) or prediction (against observed outcomes).
+A collection of metrics for scoring draws, named by what they are scored against: agreement (against a reference), correctness (against ground truth) or prediction (against observed outcomes).
 _Avoid_: track
 
 **Agreement**:
 How closely a method's draws match a reference.
 
 **Correctness**:
-How well posteriors recover the truth over many simulated datasets, by their calibration and their recovery.
-_Avoid_: calibration (for the whole track), recovery (for the whole track)
+How well posteriors recover the ground truth over many simulated datasets, by their calibration and their recovery.
+_Avoid_: calibration (for the whole panel), recovery (for the whole panel)
 
 **Calibration**:
-Whether a posterior's uncertainty can be trusted, so that the truth falls inside its intervals as often as their levels say.
+Whether a posterior's uncertainty can be trusted, so that the ground truth falls inside its intervals as often as their levels say.
 
 **Recovery**:
-How far a posterior's point estimate lies from the truth.
+How far a posterior's point estimate lies from the ground truth.
 
 **Prediction**:
 How well predictive draws or a pointwise log-likelihood match observed outcomes.
