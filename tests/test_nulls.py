@@ -104,3 +104,18 @@ def test_the_p_value_is_k_plus_1_over_b_plus_1(
     """The observed labels count as one permutation, so a finite null never claims certainty."""
     comparison = nulls.Comparison(statistic=statistic, null=null)
     assert comparison.p_value == pytest.approx(expected)
+
+
+def _sizeGap(a: np.ndarray, b: np.ndarray) -> int:
+    """The first sample's size minus the second's, blind to the draws."""
+    return len(a) - len(b)
+
+
+def test_the_permutation_null_keeps_the_sample_sizes() -> None:
+    """A statistic of the sizes alone takes one value on every permutation,
+    which a shuffle split back anywhere but at the first sample's size would move.
+    """
+    rng = np.random.default_rng(0)
+    a, b = rng.standard_normal((6, 2)), rng.standard_normal((4, 2))
+    comparison = nulls.permutationNull(_sizeGap, a, b, rng, permutations=9)
+    assert comparison.null.tolist() == [2] * 9
