@@ -266,6 +266,18 @@ Markdown meets the same bar as code: simple, read top to bottom.
 
 The words are [`CONTEXT.md`](../CONTEXT.md)'s.
 
+### Modules
+
+The modules form layers: each arrow points to a module that imports it, and no import points back.
+
+```
+agreement
+```
+
+| module | owns | imported by |
+|---|---|---|
+| `agreement` | how draws are compared with a reference: the SD unit (ddof=1), the refusal of non-finite draws, each reference draw's PIT among the method's draws, and C2ST's pooled ranks (a NaN at -1), forest and folds | the package's `__init__` |
+
 ### Arrays and tensors
 
 - **Shape letters:** `c` counts a reference's chains, beside the shared letters.
