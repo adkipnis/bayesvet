@@ -132,3 +132,23 @@ def test_only_the_shifted_parameter_gets_the_smallest_p_value_1_over_b_plus_1() 
     p_values = comparison.p_value
     assert p_values[1] == 1 / 100
     assert min(p_values[0], p_values[2]) > 0.01
+
+
+def _comparedAt(a: np.ndarray, b: np.ndarray, seed: int) -> tuple[float, list[float]]:
+    """C2ST and its permutation null, every draw from a generator of `seed`."""
+    rng = np.random.default_rng(seed)
+    c2st = partial(agreement.c2st, rng=rng)
+    comparison = nulls.permutationNull(c2st, a, b, rng, permutations=2)
+    return comparison.statistic, comparison.null.tolist()
+
+
+def test_one_generator_seed_gives_one_comparison() -> None:
+    """The generator drives the shuffles and, through functools.partial, C2ST's forest and folds.
+    Each C2ST fits five forests, so two permutations suffice.
+    """
+    rng = np.random.default_rng(2)
+    a, b = rng.standard_normal((60, 3)), rng.standard_normal((40, 3))
+    first = _comparedAt(a, b, seed=3)
+    again = _comparedAt(a, b, seed=3)
+    other = _comparedAt(a, b, seed=4)
+    assert first == again != other
