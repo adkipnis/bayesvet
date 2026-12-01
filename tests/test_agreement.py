@@ -158,3 +158,21 @@ def test_samples_disjoint_on_every_parameter_score_a_c2st_of_1() -> None:
     draws = rng.random((60, 2))  # (s, p)
     reference = rng.random((40, 2)) + 2.0  # (s', p)
     assert agreement.c2st(draws, reference, rng) == 1.0
+
+
+def test_two_samples_of_one_distribution_score_a_c2st_near_half() -> None:
+    """Chance stays at 0.5 at unequal sizes, since the accuracy is balanced."""
+    rng = np.random.default_rng(1)
+    draws = rng.standard_normal((150, 3))  # (s, p)
+    reference = rng.standard_normal((100, 3))  # (s', p)
+    assert agreement.c2st(draws, reference, rng) == pytest.approx(0.5, abs=0.1)
+
+
+def test_one_generator_seed_gives_one_c2st() -> None:
+    """The generator seeds the forest and the folds, so another seed gives another C2ST."""
+    rng = np.random.default_rng(2)
+    draws, reference = rng.standard_normal((60, 3)), rng.standard_normal((40, 3))
+    first = agreement.c2st(draws, reference, np.random.default_rng(3))
+    again = agreement.c2st(draws, reference, np.random.default_rng(3))
+    other = agreement.c2st(draws, reference, np.random.default_rng(4))
+    assert first == again != other
