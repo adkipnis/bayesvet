@@ -150,9 +150,11 @@ def test_a_monotone_transform_leaves_the_pit_distance_unchanged(
     assert np.array_equal(before, after)
 
 
-def test_disjoint_samples_score_a_c2st_of_1() -> None:
-    """The first parameter tells the samples apart, at unequal sizes."""
+def test_samples_disjoint_on_every_parameter_score_a_c2st_of_1() -> None:
+    """Every split a tree tries can tell the samples apart, at unequal sizes.
+    A parameter on which they overlap would lower C2ST, since a tree may split on it alone.
+    """
     rng = np.random.default_rng(0)
     draws = rng.random((60, 2))  # (s, p)
-    reference = rng.random((40, 2)) + np.array([2.0, 0.0])  # (s', p)
+    reference = rng.random((40, 2)) + 2.0  # (s', p)
     assert agreement.c2st(draws, reference, rng) == 1.0
