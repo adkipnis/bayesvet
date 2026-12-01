@@ -4,6 +4,8 @@ and C2ST, each on a method's draws against a reference's draws.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 import pytest
 from hypothesis import given
@@ -88,6 +90,39 @@ def test_the_pit_distance_is_twice_the_area_between_the_pits_distribution_and_th
 ) -> None:
     distance = agreement.pitDistance(np.array([draws]).T, np.array([reference]).T)
     assert distance == pytest.approx([expected])
+
+
+PER_PARAMETER = [
+    pytest.param(agreement.wasserstein, id='W1'),
+    pytest.param(agreement.meanDifference, id='mean difference'),
+    pytest.param(agreement.sigmaRatio, id='sigma ratio'),
+    pytest.param(agreement.pitDistance, id='PIT distance'),
+]
+
+
+def _spoiled(value: float) -> np.ndarray:
+    """The reference with one draw of the second parameter set to `value`."""
+    spoiled = REFERENCE.copy()
+    spoiled[1, 1] = value
+    return spoiled
+
+
+NON_FINITE = [
+    pytest.param(_spoiled(np.nan), REFERENCE, id='a missing draw of the method'),
+    pytest.param(REFERENCE, _spoiled(-np.inf), id='an infinite draw of the reference'),
+]
+
+
+@pytest.mark.parametrize('metric', PER_PARAMETER)
+@pytest.mark.parametrize(('draws', 'reference'), NON_FINITE)
+def test_the_metrics_per_parameter_refuse_a_non_finite_draw(
+    metric: Callable[[np.ndarray, np.ndarray], np.ndarray],
+    draws: np.ndarray,
+    reference: np.ndarray,
+) -> None:
+    """A failed sampler's NaN or infinity yields no score."""
+    with pytest.raises(ValueError, match='is not finite'):
+        metric(draws, reference)
 
 
 @st.composite
