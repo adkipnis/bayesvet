@@ -39,3 +39,23 @@ def test_a_shift_by_delta_reference_sds_gives_a_w1_of_its_size(delta: float) -> 
     """The reference twice over has the reference's distribution, so only the shift moves mass."""
     distance = agreement.wasserstein(_shifted(delta), REFERENCE)
     assert distance == pytest.approx([abs(delta), abs(delta)])
+
+
+SCALES = [
+    pytest.param(REFERENCE, 1.0, id='equal samples'),
+    pytest.param(0.5 * REFERENCE, 0.5, id='half as wide'),
+    pytest.param(3 * REFERENCE, 3.0, id='three times as wide'),
+    pytest.param(
+        np.tile(REFERENCE, (2, 1)),
+        np.sqrt(6 / 7),
+        id='the reference twice over: with ddof=1 its variance is 10/7, not 5/3',
+    ),
+]
+
+
+@pytest.mark.parametrize(('draws', 'expected'), SCALES)
+def test_the_sigma_ratio_is_the_scale_of_the_draws_against_the_reference(
+    draws: np.ndarray, expected: float
+) -> None:
+    ratio = agreement.sigmaRatio(draws, REFERENCE)
+    assert ratio == pytest.approx([expected, expected])
