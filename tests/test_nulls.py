@@ -81,3 +81,26 @@ def test_the_chain_split_null_averages_the_three_splits_scored_by_hand(
     """
     null = nulls.chainSplitNull(metric, HAND_CHAINS)
     assert null == pytest.approx(expected)
+
+
+# worked by hand: k of the B = 4 permuted statistics lie at or above the statistic
+P_VALUES = [
+    pytest.param(
+        0.5, np.array([0.2, 0.5, 0.7, 0.1]), 3 / 5, id='a float: 0.5 and 0.7, the tie counted'
+    ),
+    pytest.param(
+        np.array([0.5, 3.0]),
+        np.array([[0.2, 1.0], [0.5, 2.0], [0.7, 2.5], [0.1, 2.9]]),
+        [3 / 5, 1 / 5],
+        id='per parameter: none at or above 3, yet a p-value above 0',
+    ),
+]
+
+
+@pytest.mark.parametrize(('statistic', 'null', 'expected'), P_VALUES)
+def test_the_p_value_is_k_plus_1_over_b_plus_1(
+    statistic: float | np.ndarray, null: np.ndarray, expected: float | list[float]
+) -> None:
+    """The observed labels count as one permutation, so a finite null never claims certainty."""
+    comparison = nulls.Comparison(statistic=statistic, null=null)
+    assert comparison.p_value == pytest.approx(expected)
