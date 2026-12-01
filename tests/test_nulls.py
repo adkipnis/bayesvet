@@ -5,6 +5,7 @@ the permutation null and its comparison.
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from bayesvet import nulls
 
@@ -27,3 +28,11 @@ def test_four_chains_split_three_ways_with_chain_0_always_in_the_method_half() -
         ([[0.0], [1.0], [20.0], [21.0]], [[10.0], [11.0], [30.0], [31.0]]),
         ([[0.0], [1.0], [30.0], [31.0]], [[10.0], [11.0], [20.0], [21.0]]),
     ]
+
+
+@pytest.mark.parametrize('count', [pytest.param(3, id='three'), pytest.param(5, id='five')])
+def test_the_splits_refuse_another_count_of_chains_than_four(count: int) -> None:
+    """Three chains cannot split two against two, and a fifth would be left out unnoticed."""
+    chains = np.zeros((count, 2, 1))  # (c, s, p)
+    with pytest.raises(ValueError, match='four chains'):
+        nulls.splitChains(chains)
