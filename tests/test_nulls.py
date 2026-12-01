@@ -4,10 +4,13 @@ the permutation null and its comparison.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import partial
+
 import numpy as np
 import pytest
 
-from bayesvet import nulls
+from bayesvet import agreement, nulls
 
 # four chains of two draws of one parameter, chain c drawing 10c and then 10c + 1
 INDEXED_CHAINS = np.array([[[0.0], [1.0]], [[10.0], [11.0]], [[20.0], [21.0]], [[30.0], [31.0]]])
@@ -36,3 +39,45 @@ def test_the_splits_refuse_another_count_of_chains_than_four(count: int) -> None
     chains = np.zeros((count, 2, 1))  # (c, s, p)
     with pytest.raises(ValueError, match='four chains'):
         nulls.splitChains(chains)
+
+
+def _grandMeanGap(draws: np.ndarray, reference: np.ndarray) -> float:
+    """The method's mean over all parameters minus the reference's, a metric BayesVet lacks."""
+    return float(draws.mean() - reference.mean())
+
+
+# four chains of one draw at 0, 1, 2 and 4, split {0, 1} against {2, 4}, {0, 2} against {1, 4}
+# and {0, 4} against {1, 2}, worked by hand: mean differences -5/(2√2), -1/√2 and 1/√2,
+# sigma ratios 1/2, 2/3 and 4, W1s 5/(2√2), 1/√2 and 3/√2, grand mean gaps -5/2, -3/2 and 1/2
+HAND_CHAINS = np.array([[[0.0]], [[1.0]], [[2.0]], [[4.0]]])  # (4, s, p)
+
+CHAIN_SPLIT_NULLS = [
+    pytest.param(
+        agreement.meanDifference,
+        3 / (2 * np.sqrt(2)),
+        id='mean difference: by its absolute size, though the splits differ in sign',
+    ),
+    pytest.param(
+        agreement.sigmaRatio,
+        12 ** (1 / 3),
+        id='sigma ratio: by its absolute logarithm, though two ratios lie below 1',
+    ),
+    pytest.param(agreement.wasserstein, 13 / (6 * np.sqrt(2)), id='W1: as it is'),
+    pytest.param(
+        partial(agreement.meanDifference),
+        -5 / (6 * np.sqrt(2)),
+        id='a wrapped mean difference: as it is, since only identity is recognized',
+    ),
+    pytest.param(_grandMeanGap, -7 / 6, id='a float BayesVet lacks: as it is'),
+]
+
+
+@pytest.mark.parametrize(('metric', 'expected'), CHAIN_SPLIT_NULLS)
+def test_the_chain_split_null_averages_the_three_splits_scored_by_hand(
+    metric: Callable[[np.ndarray, np.ndarray], float | np.ndarray], expected: float
+) -> None:
+    """W1's row also catches swapped halves,
+    which the absolute size and the absolute logarithm cannot see.
+    """
+    null = nulls.chainSplitNull(metric, HAND_CHAINS)
+    assert null == pytest.approx(expected)
