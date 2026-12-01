@@ -6,6 +6,10 @@ pipeline:
 a reference's chains (4, s, p)
 -> three splits of two chains against two, chain 0 in the method half    splitChains
 -> a metric on each split, averaged, the signed ones by their size       chainSplitNull
+
+two samples (s, p) and (s', p)
+-> a statistic on them and on shuffles of their pooled draws             permutationNull
+-> the share of the shuffles' statistics at or above it                  Comparison.p_value
 """
 
 from __future__ import annotations
@@ -72,3 +76,28 @@ def splitChains(chains: np.ndarray) -> tuple[tuple[np.ndarray, np.ndarray], ...]
         reference = np.concatenate([chains[chain] for chain in reference_chains])  # (2s, p)
         splits.append((method, reference))
     return tuple(splits)
+
+
+# =====================================================================================
+# the permutation null
+# =====================================================================================
+
+
+def permutationNull(
+    statistic: Callable[[np.ndarray, np.ndarray], float | np.ndarray],
+    a: np.ndarray,
+    b: np.ndarray,
+    rng: np.random.Generator,
+    permutations: int = 200,
+) -> Comparison:
+    """The statistic on the two samples, beside its null: the statistic on shuffles of their
+    pooled draws, each split back at the first sample's size.
+    """
+    observed = statistic(a, b)
+    pooled = np.concatenate([a, b])  # (s + s', p)
+    null = np.empty((permutations, *np.shape(observed)))  # (permutations,) or (permutations, p)
+    for permutation in range(permutations):
+        order = rng.permutation(len(pooled))  # (s + s',)
+        shuffled = pooled[order]  # (s + s', p)
+        null[permutation] = statistic(shuffled[: len(a)], shuffled[len(a) :])
+    return Comparison(statistic=observed, null=null)
