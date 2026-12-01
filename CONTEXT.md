@@ -1,0 +1,45 @@
+# BayesVet
+
+BayesVet scores the draws of a Bayesian method against a reference posterior, the true parameters or observed data.
+
+## Language
+
+**Draws**:
+A method's samples from a posterior or a posterior predictive distribution.
+_Avoid_: particles
+
+**Reference**:
+The draws of a trusted sampler on the same model and data, which a method's draws are scored against.
+_Avoid_: gold standard, ground truth
+
+**Truth**:
+The parameter values a simulated dataset was drawn from.
+_Avoid_: ground truth
+
+**Track**:
+One way of scoring draws, named by what they are scored against: agreement, correctness or prediction.
+
+**Agreement**:
+How closely a method's draws match a reference.
+
+**Correctness**:
+How well posteriors recover the truth over many simulated datasets, by their calibration and their accuracy.
+_Avoid_: calibration (for the whole track), recovery
+
+**Calibration**:
+Whether a posterior's uncertainty can be trusted, so that the truth falls inside its intervals as often as their levels say.
+
+**Accuracy**:
+How far a posterior's point estimate lies from the truth.
+
+**Prediction**:
+How well predictive draws or a pointwise log-likelihood match observed data.
+
+**Null**:
+A score's floor: the score a metric takes when both samples come from one distribution, below which a difference is noise.
+
+**Chain-split null**:
+The score of two of a reference's four chains against the other two, averaged over the three splits.
+
+**Permutation null**:
+The scores of a two-sample statistic on shuffled sample labels.
