@@ -119,3 +119,16 @@ def test_the_permutation_null_keeps_the_sample_sizes() -> None:
     a, b = rng.standard_normal((6, 2)), rng.standard_normal((4, 2))
     comparison = nulls.permutationNull(_sizeGap, a, b, rng, permutations=9)
     assert comparison.null.tolist() == [2] * 9
+
+
+def test_only_the_shifted_parameter_gets_the_smallest_p_value_1_over_b_plus_1() -> None:
+    """W1 per parameter gets a null and a p-value per parameter.
+    A shuffle that stayed inside each sample would leave W1 unmoved, at a p-value of 1.
+    """
+    rng = np.random.default_rng(1)
+    a = rng.standard_normal((60, 3))  # (s, p)
+    b = rng.standard_normal((40, 3)) + np.array([0.0, 1.0, 0.0])  # (s', p)
+    comparison = nulls.permutationNull(agreement.wasserstein, a, b, rng, permutations=99)
+    p_values = comparison.p_value
+    assert p_values[1] == 1 / 100
+    assert min(p_values[0], p_values[2]) > 0.01
