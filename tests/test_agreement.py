@@ -148,3 +148,11 @@ def test_a_monotone_transform_leaves_the_pit_distance_unchanged(
     before = agreement.pitDistance(draws, reference)
     after = agreement.pitDistance(transform(draws), transform(reference))
     assert np.array_equal(before, after)
+
+
+def test_disjoint_samples_score_a_c2st_of_1() -> None:
+    """The first parameter tells the samples apart, at unequal sizes."""
+    rng = np.random.default_rng(0)
+    draws = rng.random((60, 2))  # (s, p)
+    reference = rng.random((40, 2)) + np.array([2.0, 0.0])  # (s', p)
+    assert agreement.c2st(draws, reference, rng) == 1.0
