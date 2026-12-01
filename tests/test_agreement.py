@@ -176,3 +176,25 @@ def test_one_generator_seed_gives_one_c2st() -> None:
     again = agreement.c2st(draws, reference, np.random.default_rng(3))
     other = agreement.c2st(draws, reference, np.random.default_rng(4))
     assert first == again != other
+
+
+def _filled(sample: np.ndarray, value: float) -> np.ndarray:
+    """The sample with each missing value set to `value`."""
+    return np.where(np.isnan(sample), value, sample)
+
+
+def test_c2st_ranks_a_missing_value_below_every_value() -> None:
+    """A fifth of the first parameter is missing in both samples, which differ on it by 1 SD.
+    Filling the gaps above every value instead scores differently, so the samples tell the two apart.
+    """
+    rng = np.random.default_rng(5)
+    draws = rng.standard_normal((60, 2))  # (s, p)
+    reference = rng.standard_normal((40, 2)) + np.array([1.0, 0.0])  # (s', p)
+    draws[rng.random(60) < 0.2, 0] = np.nan
+    reference[rng.random(40) < 0.2, 0] = np.nan
+    missing = agreement.c2st(draws, reference, np.random.default_rng(6))
+    below = agreement.c2st(
+        _filled(draws, -10.0), _filled(reference, -10.0), np.random.default_rng(6)
+    )
+    above = agreement.c2st(_filled(draws, 10.0), _filled(reference, 10.0), np.random.default_rng(6))
+    assert missing == below != above
