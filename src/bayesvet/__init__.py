@@ -2,6 +2,6 @@
 the ground truth or observed outcomes.
 """
 
-from bayesvet import agreement
+from bayesvet import agreement, nulls
 
-__all__ = ['agreement']
+__all__ = ['agreement', 'nulls']
