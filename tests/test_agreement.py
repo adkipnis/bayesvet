@@ -32,3 +32,10 @@ def _shifted(delta: float) -> np.ndarray:
 def test_a_shift_by_delta_reference_sds_gives_a_mean_difference_of_delta(delta: float) -> None:
     difference = agreement.meanDifference(_shifted(delta), REFERENCE)
     assert difference == pytest.approx([delta, delta])
+
+
+@pytest.mark.parametrize('delta', SHIFTS)
+def test_a_shift_by_delta_reference_sds_gives_a_w1_of_its_size(delta: float) -> None:
+    """The reference twice over has the reference's distribution, so only the shift moves mass."""
+    distance = agreement.wasserstein(_shifted(delta), REFERENCE)
+    assert distance == pytest.approx([abs(delta), abs(delta)])
