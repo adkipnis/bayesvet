@@ -76,13 +76,16 @@ def pitDistance(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
 
 
 def _rankAmong(values: np.ndarray, draws: np.ndarray) -> np.ndarray:
-    """Each value's share of the draws below it, per parameter (a tie counts half)."""
-    ranks = np.empty(values.shape)  # (n, p)
+    """Each value's share of the observed draws below it, per parameter (a tie counts half).
+    It is NaN where the value is missing.
+    """
+    ranks = np.full(values.shape, np.nan)  # (n, p)
     for parameter in range(values.shape[1]):
-        ordered = np.sort(draws[:, parameter])
-        below = np.searchsorted(ordered, values[:, parameter], side='left')
-        at_or_below = np.searchsorted(ordered, values[:, parameter], side='right')
-        ranks[:, parameter] = (below + at_or_below) / 2 / len(ordered)
+        ordered = np.sort(draws[~np.isnan(draws[:, parameter]), parameter])
+        shown = ~np.isnan(values[:, parameter])
+        below = np.searchsorted(ordered, values[shown, parameter], side='left')
+        at_or_below = np.searchsorted(ordered, values[shown, parameter], side='right')
+        ranks[shown, parameter] = (below + at_or_below) / 2 / len(ordered)
     return ranks  # (n, p)
 
 
@@ -116,8 +119,9 @@ def c2st(draws: np.ndarray, reference: np.ndarray, rng: np.random.Generator) -> 
     """
     pooled = np.concatenate([draws, reference])  # (s + s', p)
     labels = np.repeat([0, 1], [len(draws), len(reference)])  # (s + s',)
-    # a rank (r - 1/2)/N among the N pooled draws
+    # a rank (r - 1/2)/N among the N observed pooled draws, and a missing draw at -1
     ranks = _rankAmong(pooled, pooled)  # (s + s', p)
+    ranks[np.isnan(ranks)] = -1.0
     # the forest's seed is drawn before the folds', as TabDGP draws them
     forest = RandomForestClassifier(random_state=int(rng.integers(2**32)))
     folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=int(rng.integers(2**32)))
