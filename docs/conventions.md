@@ -271,12 +271,13 @@ The words are [`CONTEXT.md`](../CONTEXT.md)'s.
 The modules form layers: each arrow points to a module that imports it, and no import points back.
 
 ```
-agreement
+agreement -> nulls
 ```
 
 | module | owns | imported by |
 |---|---|---|
-| `agreement` | how draws are compared with a reference: the SD unit (ddof=1), the refusal of non-finite draws, each reference draw's PIT among the method's draws, and C2ST's pooled ranks (a NaN at -1), forest and folds | the package's `__init__` |
+| `agreement` | how draws are compared with a reference: the SD unit (ddof=1), the refusal of non-finite draws, each reference draw's PIT among the method's draws, and C2ST's pooled ranks (a NaN at -1), forest and folds | `nulls`, the package's `__init__` |
+| `nulls` | a score's floor: the three chain splits with chain 0 in the method half, the mean difference averaged by its absolute size and the sigma ratio by its absolute logarithm, the shuffles of the pooled draws at the samples' sizes, and `Comparison` with its p-value (k + 1)/(B + 1) | the package's `__init__` |
 
 ### Arrays and tensors
 
