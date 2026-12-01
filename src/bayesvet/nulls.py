@@ -11,10 +11,32 @@ a reference's chains (4, s, p)
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import numpy as np
 
 from bayesvet import agreement
+
+# =====================================================================================
+# the comparison
+# =====================================================================================
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """A two-sample statistic and its permutation null."""
+
+    statistic: float | np.ndarray  # a float or (p,)
+    null: np.ndarray  # (permutations,) or (permutations, p)
+
+    @property
+    def p_value(self) -> float | np.ndarray:
+        """The share of the null at or above the statistic, the statistic counted as one more
+        permutation (Phipson and Smyth 2010, https://doi.org/10.2202/1544-6115.1585).
+        """
+        above = np.sum(self.null >= self.statistic, axis=0)  # an int or (p,)
+        return (above + 1) / (len(self.null) + 1)
+
 
 # =====================================================================================
 # the chain-split null
