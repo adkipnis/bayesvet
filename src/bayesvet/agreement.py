@@ -8,6 +8,7 @@ draws (s, p) and a reference (s', p)
 -> W1 per parameter in reference SDs                  wasserstein
 -> the reference's SD per parameter, the unit         _measureSd
 -> the difference of their means in reference SDs     meanDifference
+-> the ratio of their SDs                             sigmaRatio
 """
 
 from __future__ import annotations
@@ -29,12 +30,17 @@ def wasserstein(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
     return distance / _measureSd(reference)  # (p,)
 
 
-def _measureSd(reference: np.ndarray) -> np.ndarray:
-    """The reference's SD per parameter, with ddof=1 as R's sd."""
-    return reference.std(axis=0, ddof=1)  # (p,)
+def _measureSd(sample: np.ndarray) -> np.ndarray:
+    """A sample's SD per parameter, with ddof=1 as R's sd."""
+    return sample.std(axis=0, ddof=1)  # (p,)
 
 
 def meanDifference(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
     """The method's posterior mean minus the reference's, in reference SDs."""
     difference = draws.mean(axis=0) - reference.mean(axis=0)  # (p,)
     return difference / _measureSd(reference)  # (p,)
+
+
+def sigmaRatio(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
+    """The method's posterior SD over the reference's."""
+    return _measureSd(draws) / _measureSd(reference)  # (p,)
