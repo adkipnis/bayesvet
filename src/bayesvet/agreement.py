@@ -5,6 +5,7 @@ Each metric takes the method's draws (s, p) and the reference's (s', p), where s
 pipeline:
 ---------
 draws (s, p) and a reference (s', p)
+-> refused if a draw is not finite                       _refuseNonFinite
 -> W1 per parameter in reference SDs                     wasserstein
 -> the reference's SD per parameter, the unit            _measureSd
 -> the difference of their means in reference SDs        meanDifference
@@ -26,11 +27,19 @@ from scipy.stats import wasserstein_distance
 
 def wasserstein(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
     """The Wasserstein-1 distance per parameter, in reference SDs."""
+    _refuseNonFinite(draws, reference)
     p = reference.shape[1]
     distance = np.empty(p)  # (p,)
     for parameter in range(p):
         distance[parameter] = wasserstein_distance(draws[:, parameter], reference[:, parameter])
     return distance / _measureSd(reference)  # (p,)
+
+
+def _refuseNonFinite(draws: np.ndarray, reference: np.ndarray) -> None:
+    """Raises if a draw is NaN or infinite, since a failed sampler yields no score."""
+    for name, sample in (('method', draws), ('reference', reference)):
+        if not np.all(np.isfinite(sample)):
+            raise ValueError(f'a draw of the {name} is not finite')
 
 
 def _measureSd(sample: np.ndarray) -> np.ndarray:
@@ -40,12 +49,14 @@ def _measureSd(sample: np.ndarray) -> np.ndarray:
 
 def meanDifference(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
     """The method's posterior mean minus the reference's, in reference SDs."""
+    _refuseNonFinite(draws, reference)
     difference = draws.mean(axis=0) - reference.mean(axis=0)  # (p,)
     return difference / _measureSd(reference)  # (p,)
 
 
 def sigmaRatio(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
     """The method's posterior SD over the reference's."""
+    _refuseNonFinite(draws, reference)
     return _measureSd(draws) / _measureSd(reference)  # (p,)
 
 
@@ -55,6 +66,7 @@ def pitDistance(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
     It is near 0 when the method's draws have the reference's shape,
     and 1 when the two samples are disjoint.
     """
+    _refuseNonFinite(draws, reference)
     pits = _rankAmong(reference, draws)  # (s', p)
     return 2 * _measureArea(pits)  # (p,)
 
