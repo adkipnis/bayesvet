@@ -31,8 +31,8 @@ It knows no model, likelihood, prior or pass mark.
 6. Agreement's metrics are those of [MixedBench's ADR 0005](https://github.com/adkipnis/mixedbench/blob/main/docs/adr/0005-metrics-tracks-opponents.md) (amended 2026-11-19), with their definitions unchanged. Four are computed per parameter:
    - the Wasserstein-1 distance (W1) to the reference, in reference standard deviations (SDs).
    - the mean difference: the method's posterior mean minus the reference's, in reference SDs.
-   - the SD ratio: the method's posterior SD over the reference's.
-   - the rank statistic: each reference draw is ranked within the method's draws, and the statistic is twice the area between the ranks' distribution function and the diagonal. It is 0 for the same shape and 1 for disjoint samples.
+   - the sigma ratio: the method's posterior SD over the reference's.
+   - the PIT distance: each reference draw is ranked within the method's draws, which is its probability integral transform (PIT), and the distance is twice the area between the ranks' distribution function and the diagonal. It is 0 for the same shape and 1 for disjoint samples.
 7. The classifier two-sample test (C2ST) scores the parameters jointly, as TabDGP's `c2st` does (see [sbi's `c2st`](https://github.com/sbi-dev/sbi/blob/v0.27.0/sbi/utils/metrics.py)):
    - each column is ranked over both samples.
    - scikit-learn's random forest runs with its default settings.
@@ -40,9 +40,9 @@ It knows no model, likelihood, prior or pass mark.
 8. Two nulls give a score its floor:
    - the chain-split null serves MCMC draws, and the permutation null serves independent draws.
    - the chain-split null scores two of a reference's four chains against the other two and averages over the three splits. The half that holds chain 0 plays the method.
-   - the chain-split null of the mean difference is its mean absolute size. The SD ratio's is its mean absolute logarithm, reported as a ratio of at least 1.
+   - the chain-split null of the mean difference is its mean absolute size. The sigma ratio's is its mean absolute logarithm, reported as a ratio of at least 1.
    - the permutation null reruns any two-sample statistic on shuffled sample labels. Its p-value is (k + 1)/(B + 1) for k of B permuted statistics at or above the observed one (see [Phipson and Smyth 2010](https://doi.org/10.2202/1544-6115.1585)).
-9. An experiment in `experiments/` settles the classifier and the rank statistic's form, by the grid and the rules that MixedBench's ADR 0005 fixed before the run.
+9. An experiment in `experiments/` settles the classifier and the PIT distance's form, by the grid and the rules that MixedBench's ADR 0005 fixed before the run.
    Its challengers live in `experiments/`, never in the package.
 10. Releases stay at 0.x until the experiment settles the forms. Then a change to the numbers a released function returns is a major release, and a new function is a minor one.
 
@@ -76,8 +76,8 @@ It knows no model, likelihood, prior or pass mark.
    - MMD's value has no unit a reader knows.
    - MMD adds nothing C2ST does not show (see MixedBench's ADR 0005 and TabDGP's ADR 0008).
 6. **Moments:**
-   - The mean difference and the SD ratio already compare the first two moments.
-   - C2ST detects broken correlations, and W1 and the rank statistic detect a changed shape.
+   - The mean difference and the sigma ratio already compare the first two moments.
+   - C2ST detects broken correlations, and W1 and the PIT distance detect a changed shape.
    - Skewness and kurtosis are noisy on autocorrelated draws.
 7. **Null for MCMC draws:**
    - A permutation null treats the draws as exchangeable, but autocorrelated draws are not, so its floor is too low.
