@@ -13,12 +13,16 @@ draws (s, p) and a reference (s', p)
 -> each reference draw's PIT among the method's draws    pitDistance, _rankAmong
 -> the area between the PITs' distribution function
    and the diagonal                                      _measureArea
+-> each draw's rank among both samples                   c2st, _rankAmong
+-> a forest's balanced accuracy over five folds          c2st
 """
 
 from __future__ import annotations
 
 import numpy as np
 from scipy.stats import wasserstein_distance
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import StratifiedKFold, cross_val_score
 
 # =====================================================================================
 # the metrics per parameter
@@ -94,3 +98,30 @@ def _measureArea(pits: np.ndarray) -> np.ndarray:
     upper = edges[1:] - levels  # (n + 1, p)
     lower = edges[:-1] - levels  # (n + 1, p)
     return np.sum(upper * np.abs(upper) - lower * np.abs(lower), axis=0) / 2  # (p,)
+
+
+# =====================================================================================
+# the joint metric
+# =====================================================================================
+
+
+def c2st(draws: np.ndarray, reference: np.ndarray, rng: np.random.Generator) -> float:
+    """A random forest's balanced accuracy at telling the method's draws from the reference's,
+    over five stratified folds, each parameter ranked over both samples.
+    It is moved from TabDGP's fidelity.c2st
+    (https://github.com/adkipnis/tabdgp/blob/24adc6b/src/tabdgp/fidelity.py),
+    which follows sbi's c2st (https://github.com/sbi-dev/sbi/blob/v0.27.0/sbi/utils/metrics.py)
+    but ranks instead of z-scoring, stratifies the folds and balances the accuracy,
+    so chance stays at 0.5 at unequal sizes.
+    """
+    pooled = np.concatenate([draws, reference])  # (s + s', p)
+    labels = np.repeat([0, 1], [len(draws), len(reference)])  # (s + s',)
+    # a rank (r - 1/2)/N among the N pooled draws
+    ranks = _rankAmong(pooled, pooled)  # (s + s', p)
+    # the forest's seed is drawn before the folds', as TabDGP draws them
+    forest = RandomForestClassifier(random_state=int(rng.integers(2**32)))
+    folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=int(rng.integers(2**32)))
+    scores = cross_val_score(
+        forest, ranks, labels, cv=folds, scoring='balanced_accuracy', error_score='raise'
+    )
+    return float(scores.mean())
