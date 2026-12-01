@@ -5,11 +5,16 @@ pipeline:
 ---------
 a reference's chains (4, s, p)
 -> three splits of two chains against two, chain 0 in the method half    splitChains
+-> a metric on each split, averaged, the signed ones by their size       chainSplitNull
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
+
+from bayesvet import agreement
 
 # =====================================================================================
 # the chain-split null
@@ -17,6 +22,22 @@ import numpy as np
 
 # the chains of each split's method half and reference half
 _SPLITS = (((0, 1), (2, 3)), ((0, 2), (1, 3)), ((0, 3), (1, 2)))
+
+
+def chainSplitNull(
+    metric: Callable[[np.ndarray, np.ndarray], float | np.ndarray], chains: np.ndarray
+) -> float | np.ndarray:
+    """The metric's score on the three chain splits, averaged.
+    The mean difference is averaged by its absolute size and the sigma ratio by its absolute
+    logarithm, so a signed floor does not average to no difference.
+    """
+    scores = np.array([metric(method, reference) for method, reference in splitChains(chains)])
+    if metric is agreement.meanDifference:
+        return np.abs(scores).mean(axis=0)
+    if metric is agreement.sigmaRatio:
+        # reported as a ratio of at least 1
+        return np.exp(np.abs(np.log(scores)).mean(axis=0))
+    return scores.mean(axis=0)  # (p,) or a float
 
 
 def splitChains(chains: np.ndarray) -> tuple[tuple[np.ndarray, np.ndarray], ...]:
