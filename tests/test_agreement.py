@@ -5,6 +5,7 @@ and C2ST, each on a method's draws against a reference's draws.
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -13,6 +14,8 @@ from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
 
 from bayesvet import agreement
+
+FIXTURES = Path(__file__).parent / 'fixtures'
 
 # four draws of two parameters, the second twice the first
 REFERENCE = np.array([[0.0, 0.0], [1.0, 2.0], [2.0, 4.0], [3.0, 6.0]])  # (s', p)
@@ -182,6 +185,15 @@ def test_one_generator_seed_gives_one_c2st() -> None:
     again = agreement.c2st(draws, reference, np.random.default_rng(3))
     other = agreement.c2st(draws, reference, np.random.default_rng(4))
     assert first == again != other
+
+
+def test_c2st_returns_tabdgps_statistic_on_the_stored_samples() -> None:
+    """TabDGP's fidelity.c2st scored these samples once (fixtures/c2st.py),
+    so moving C2ST here changes no number, ties and missing values included.
+    """
+    stored = np.load(FIXTURES / 'c2st.npz')
+    rng = np.random.default_rng(int(stored['seed']))
+    assert agreement.c2st(stored['draws'], stored['reference'], rng) == stored['statistic']
 
 
 def _filled(sample: np.ndarray, value: float) -> np.ndarray:
