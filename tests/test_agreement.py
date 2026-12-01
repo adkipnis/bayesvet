@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 import numpy as np
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
 
@@ -126,12 +126,18 @@ def test_the_metrics_per_parameter_refuse_a_non_finite_draw(
 
 
 @st.composite
-def _samples(draw: st.DrawFn) -> tuple[np.ndarray, np.ndarray]:
-    """Draws and a reference of 1 to 20 whole numbers on 1 to 3 parameters, so ties are common."""
+def _samples(
+    draw: st.DrawFn, fewest_draws: int = 1, missing: bool = False
+) -> tuple[np.ndarray, np.ndarray]:
+    """Draws and a reference of `fewest_draws` to 20 whole numbers on 1 to 3 parameters,
+    so ties are common, and NaN among them if `missing`.
+    """
     p = draw(st.integers(1, 3))
     values = st.integers(-10, 10).map(float)
-    draws = draw(arrays(np.float64, (draw(st.integers(1, 20)), p), elements=values))
-    reference = draw(arrays(np.float64, (draw(st.integers(1, 20)), p), elements=values))
+    if missing:
+        values = values | st.just(np.nan)
+    draws = draw(arrays(np.float64, (draw(st.integers(fewest_draws, 20)), p), elements=values))
+    reference = draw(arrays(np.float64, (draw(st.integers(fewest_draws, 20)), p), elements=values))
     return draws, reference
 
 
@@ -185,7 +191,8 @@ def _filled(sample: np.ndarray, value: float) -> np.ndarray:
 
 def test_c2st_ranks_a_missing_value_below_every_value() -> None:
     """A fifth of the first parameter is missing in both samples, which differ on it by 1 SD.
-    Filling the gaps above every value instead scores differently, so the samples tell the two apart.
+    Filling the gaps above every value instead scores differently,
+    so the samples tell the two apart.
     """
     rng = np.random.default_rng(5)
     draws = rng.standard_normal((60, 2))  # (s, p)
@@ -198,3 +205,18 @@ def test_c2st_ranks_a_missing_value_below_every_value() -> None:
     )
     above = agreement.c2st(_filled(draws, 10.0), _filled(reference, 10.0), np.random.default_rng(6))
     assert missing == below != above
+
+
+# each example fits ten forests, so a few suffice
+@settings(max_examples=10, deadline=None)
+@given(samples=_samples(fewest_draws=5, missing=True), transform=MONOTONE)
+def test_a_monotone_transform_leaves_c2st_unchanged(
+    samples: tuple[np.ndarray, np.ndarray], transform: np.ufunc
+) -> None:
+    """The forest sees only the pooled ranks,
+    which a monotone transform keeps, missing values included.
+    """
+    draws, reference = samples
+    before = agreement.c2st(draws, reference, np.random.default_rng(7))
+    after = agreement.c2st(transform(draws), transform(reference), np.random.default_rng(7))
+    assert before == after
