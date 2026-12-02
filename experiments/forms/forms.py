@@ -7,6 +7,9 @@ and whether the PIT distance detects a changed marginal more often than W1.
 On each problem of MixedBench's suite 1.1, two of the reference's four chains are perturbed
 and scored against the other two, and a metric detects a perturbation
 when its score, averaged over the three splits, exceeds the largest of its three null scores.
+A second arm, its rules fixed before it ran, asks two more questions of the PIT distance:
+whether it detects a change confined to the bulk more often than W1,
+and whether its floor lies near its median floor on more of the suite's parameters.
 
 pipeline:
 ---------
@@ -16,6 +19,7 @@ a problem's index in the suite's list
 -> the suite's table, beside this script            collect
 -> each metric's detection rate per perturbation    detectionRates
 -> each rule's largest lead and trail               margins
+-> each metric's share of floors near its median    floorShares
 
 Run from the repo root, one problem per cluster task, the paths into a MixedBench checkout:
 
@@ -24,6 +28,8 @@ Run from the repo root, one problem per cluster task, the paths into a MixedBenc
         --task 17 --work experiments/forms/work
     uv run --group experiments python experiments/forms/forms.py collect \\
         --problems <mixedbench>/suite/1.1/problems.csv --work experiments/forms/work
+
+The bulk arm adds `--bulk` to both steps, with its own work directory.
 """
 
 from __future__ import annotations
@@ -47,7 +53,7 @@ from bayesvet import agreement, nulls
 # the grid and the metrics
 # =====================================================================================
 
-Perturbation = Literal['shift', 'inflate', 'deflate', 'gaussian', 'permute']
+Perturbation = Literal['shift', 'inflate', 'deflate', 'gaussian', 'permute', 'flatten', 'sharpen']
 
 # MixedBench's ADR 0005 fixed the grid before the run:
 # a shift in reference SDs, a factor of the scale, and a share of the rows
@@ -72,6 +78,19 @@ GRID: tuple[tuple[Perturbation, float], ...] = (
     ('permute', 1.0),
 )
 
+# the bulk arm changes only the draws between the quartiles, where the PIT distance weighs most,
+# by a share of the way to their targets
+BULK: tuple[tuple[Perturbation, float], ...] = (
+    ('flatten', 0.1),
+    ('flatten', 0.25),
+    ('flatten', 0.5),
+    ('flatten', 1.0),
+    ('sharpen', 0.1),
+    ('sharpen', 0.25),
+    ('sharpen', 0.5),
+    ('sharpen', 1.0),
+)
+
 Metric = Literal['w1', 'pit', 'quantiles', 'forest', 'mlp']
 
 # the rules on the PIT distance's form and on W1 read the metrics per parameter
@@ -81,21 +100,28 @@ MARGINAL: tuple[Metric, ...] = ('w1', 'pit', 'quantiles')
 # the rule on the classifier reads the joint metrics under the permuted columns
 JOINT: tuple[Metric, ...] = ('forest', 'mlp')
 
-# the suite's table of scores
+# the suite's tables of scores, one per grid
 SCORES = Path(__file__).parent / 'scores.parquet'
+BULK_SCORES = Path(__file__).parent / 'bulk.parquet'
 
 # =====================================================================================
 # the run of one problem
 # =====================================================================================
 
 
-def scoreTask(problems: Path, references: Path, task: int, work: Path) -> None:
+def scoreTask(
+    problems: Path,
+    references: Path,
+    task: int,
+    work: Path,
+    grid: Sequence[tuple[Perturbation, float]],
+) -> None:
     """Scores the problem at the task's index in the suite's list into the work directory."""
     problem = pd.read_csv(problems)['id'][task]
     chains, parameters = _readChains(references, problem)
     # seeded from the problem's id, so a rerun of the task gives its table again
     seed = int.from_bytes(hashlib.sha256(problem.encode()).digest()[:8])
-    table = scoreProblem(chains, parameters, np.random.default_rng(seed))
+    table = scoreProblem(chains, parameters, grid, np.random.default_rng(seed))
     table.insert(0, 'problem', problem)
     table.to_parquet(work / f'{task}.parquet')
 
@@ -118,24 +144,27 @@ def _readChains(references: Path, problem: str) -> tuple[np.ndarray, list[str]]:
 def scoreProblem(
     chains: np.ndarray,  # (4, s, p)
     parameters: list[str],
+    grid: Sequence[tuple[Perturbation, float]],
     rng: np.random.Generator,
 ) -> pd.DataFrame:
-    """Each metric's three null scores, and its scores under each perturbation a rule reads,
-    averaged over the three splits, one row per metric, parameter, perturbation and size.
+    """Each metric's three null scores, and its scores under each perturbation of the grid
+    a rule reads it on, averaged over the three splits,
+    one row per metric, parameter, perturbation and size.
     """
     splits = nulls.splitChains(chains)
     null_scores = {}
+    # in one fixed order, so a rerun of a grid draws the same seeds
     for metric in MARGINAL + JOINT:
-        null_scores[metric] = _scoreSplits(metric, splits, rng)  # (3, p) or (3, 1)
+        if any(metric in _selectMetrics(perturbation) for perturbation, _ in grid):
+            null_scores[metric] = _scoreSplits(metric, splits, rng)  # (3, p) or (3, 1)
     rows = []
-    for perturbation, size in GRID:
+    for perturbation, size in grid:
         # every metric scores the same perturbed draws, so the rules compare them paired
         perturbed = []
         for candidate, reference in splits:
             changed = perturb(candidate, reference, perturbation, size, rng)  # (2s, p)
             perturbed.append((changed, reference))
-        metrics = JOINT if perturbation == 'permute' else MARGINAL
-        for metric in metrics:
+        for metric in _selectMetrics(perturbation):
             scores = _scoreSplits(metric, perturbed, rng)  # (3, p) or (3, 1)
             names = parameters if metric in MARGINAL else [None]
             for column, name in enumerate(names):
@@ -153,6 +182,13 @@ def scoreProblem(
                     }
                 )
     return pd.DataFrame(rows)
+
+
+def _selectMetrics(perturbation: Perturbation) -> tuple[Metric, ...]:
+    """The metrics a rule reads on the perturbation: the joint ones on the permuted columns,
+    the ones per parameter on every change of a marginal.
+    """
+    return JOINT if perturbation == 'permute' else MARGINAL
 
 
 def _scoreSplits(
@@ -202,6 +238,8 @@ def perturb(
             return _replaceByGaussian(candidate, size, rng)
         case 'permute':
             return _permuteColumns(candidate, size, rng)
+        case 'flatten' | 'sharpen':
+            return _moveBulk(candidate, perturbation, size)
 
 
 def _scale(
@@ -239,6 +277,26 @@ def _permuteColumns(
     permuted = candidate.copy()  # (s, p)
     permuted[rows] = rng.permuted(candidate[rows], axis=0)
     return permuted  # (s, p)
+
+
+def _moveBulk(
+    candidate: np.ndarray,  # (s, p)
+    perturbation: Literal['flatten', 'sharpen'],
+    share: float,
+) -> np.ndarray:
+    """The candidate's draws between its quartiles moved a share of the way to their targets:
+    the quartile on their side of the median to flatten the peak, the median to sharpen it.
+    Every draw keeps its rank, and the tails stay in place.
+    """
+    lower, median, upper = np.quantile(candidate, [0.25, 0.5, 0.75], axis=0)  # (p,) each
+    match perturbation:
+        case 'flatten':
+            targets = np.where(candidate < median, lower, upper)  # (s, p)
+        case 'sharpen':
+            targets = np.broadcast_to(median, candidate.shape)  # (s, p)
+    bulk = (candidate > lower) & (candidate < upper)  # (s, p)
+    moved = candidate + share * (targets - candidate)  # (s, p)
+    return np.where(bulk, moved, candidate)  # (s, p)
 
 
 def _drawRows(
@@ -322,11 +380,11 @@ def classifierTest(
 # =====================================================================================
 
 
-def collect(problems: Path, work: Path) -> None:
+def collect(problems: Path, work: Path, scores: Path) -> None:
     """Writes every task's table into the suite's, and fails on a task that is missing."""
     tasks = len(pd.read_csv(problems))
     tables = [pd.read_parquet(work / f'{task}.parquet') for task in range(tasks)]
-    pd.concat(tables, ignore_index=True).to_parquet(SCORES)
+    pd.concat(tables, ignore_index=True).to_parquet(scores)
 
 
 # =====================================================================================
@@ -356,6 +414,21 @@ def margins(rates: pd.DataFrame, default: Metric, challenger: Metric) -> tuple[f
     return float(gaps.max()), float(-gaps.min())
 
 
+# a floor within this factor of the metric's median floor reads as the usual floor
+FLOOR_FACTOR = 1.5
+
+
+def floorShares(table: pd.DataFrame) -> pd.Series:
+    """The percentage of the suite's parameters whose floor, the mean of its three null scores,
+    lies within FLOOR_FACTOR of the metric's median floor, so that a raw score reads alike on them.
+    """
+    parameters = table.drop_duplicates(['metric', 'problem', 'parameter'])
+    floors = parameters[['null_0', 'null_1', 'null_2']].mean(axis=1)
+    ratios = floors / floors.groupby(parameters['metric']).transform('median')
+    within = (ratios >= 1 / FLOOR_FACTOR) & (ratios <= FLOOR_FACTOR)
+    return 100 * within.groupby(parameters['metric']).mean()
+
+
 # =====================================================================================
 # main
 # =====================================================================================
@@ -368,10 +441,15 @@ if __name__ == '__main__':
     parser.add_argument('--references', type=Path, help="the suite's reference directory")
     parser.add_argument('--task', type=int, help="the problem's index in the list")
     parser.add_argument('--work', type=Path, required=True, help="the tasks' tables")
+    parser.add_argument('--bulk', action='store_true', help="the bulk arm's grid")
     # fmt: on
     args = parser.parse_args()
+    if args.bulk:
+        grid, scores = BULK, BULK_SCORES
+    else:
+        grid, scores = GRID, SCORES
     match args.step:
         case 'score':
-            scoreTask(args.problems, args.references, args.task, args.work)
+            scoreTask(args.problems, args.references, args.task, args.work, grid)
         case 'collect':
-            collect(args.problems, args.work)
+            collect(args.problems, args.work, scores)
