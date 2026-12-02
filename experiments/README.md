@@ -11,4 +11,4 @@ Reproducibility: A rerun from the repository root matches them at the commit on 
 
 | experiment | question | finding |
 |---|---|---|
-| [`pit-distance`](pit-distance/pit-distance.ipynb) | How does the PIT distance relate to W1, and which of its properties hold on draws? | Both integrate the gap between the distribution functions, W1 along the parameter and the PIT distance along the probability of both samples. So the PIT distance is bounded, symmetric without ties and unchanged by a monotone transform, but it stops at 1 once the samples are disjoint. |
+| [`pit-distance`](pit-distance/pit-distance.ipynb) | What does the PIT distance tell about two posteriors' draws that W1 does not, and vice versa? | The PIT distance tells how much of the mass is off, on one scale and against one null for every parameter. W1 tells how far it is off, which matters once the samples barely overlap or a small share sits far out. |
