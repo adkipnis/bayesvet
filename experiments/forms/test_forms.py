@@ -90,6 +90,29 @@ def test_the_permuted_columns_break_the_correlation() -> None:
     assert abs(stats.spearmanr(permuted[:, 0], permuted[:, 1]).statistic) < 0.1
 
 
+# the draws 0 to 9 have the quartiles 2.25 and 6.75 and the median 4.5 by linear interpolation,
+# so 3 to 6 are the bulk, and half the way to their targets leaves 0 to 2 and 7 to 9 in place
+BULK_CHANGES = [
+    pytest.param(
+        'flatten',
+        [0, 1, 2, 2.625, 3.125, 5.875, 6.375, 7, 8, 9],
+        id='flatten: toward the quartile on their side of the median',
+    ),
+    pytest.param(
+        'sharpen', [0, 1, 2, 3.75, 4.25, 4.75, 5.25, 7, 8, 9], id='sharpen: toward the median'
+    ),
+]
+
+
+@pytest.mark.parametrize(('perturbation', 'expected'), BULK_CHANGES)
+def test_a_bulk_change_moves_only_the_draws_between_the_quartiles(
+    perturbation: forms.Perturbation, expected: list[float]
+) -> None:
+    candidate = np.arange(10.0)[:, None]  # (10, 1)
+    changed = forms.perturb(candidate, candidate, perturbation, 0.5, np.random.default_rng(0))
+    assert changed[:, 0] == pytest.approx(expected)
+
+
 # =====================================================================================
 # the challengers
 # =====================================================================================
@@ -131,7 +154,7 @@ def test_four_equal_chains_score_w1_0_at_the_null_and_its_size_under_a_shift() -
     """
     draws = np.random.default_rng(0).standard_normal((50, 2))  # (s, p)
     chains = np.stack([draws] * 4)  # (4, s, p)
-    table = forms.scoreProblem(chains, ['a', 'b'], np.random.default_rng(1))
+    table = forms.scoreProblem(chains, ['a', 'b'], forms.GRID, np.random.default_rng(1))
     shifted = table[(table['metric'] == 'w1') & (table['perturbation'] == 'shift')]
     assert shifted[['null_0', 'null_1', 'null_2']].to_numpy() == pytest.approx(0)
     assert shifted['score'].to_numpy() == pytest.approx(shifted['size'].to_numpy())
@@ -182,3 +205,28 @@ HAND_RATES = [
 def test_the_margins_are_the_challengers_largest_lead_and_largest_trail() -> None:
     rates = pd.DataFrame(HAND_RATES, columns=['metric', 'perturbation', 'size', 'rate'])
     assert forms.margins(rates, 'pit', 'quantiles') == pytest.approx((15.0, 20.0))
+
+
+# W1's floors 1, 1.2, 2, 0.5 and 1 have the median 1, and 2 and 0.5 lie beyond a factor of 1.5,
+# while the PIT distance's floors are all equal; parameter x is scored under two perturbations
+# and counts once
+HAND_FLOORS = [
+    ('a', 'w1', 'x', 'shift', 0.1, 0.9, 1.1),
+    ('a', 'w1', 'x', 'inflate', 1.1, 0.9, 1.1),
+    ('a', 'w1', 'y', 'shift', 0.1, 1.2, 1.2),
+    ('b', 'w1', 'x', 'shift', 0.1, 2.0, 2.0),
+    ('b', 'w1', 'y', 'shift', 0.1, 0.5, 0.5),
+    ('c', 'w1', 'x', 'shift', 0.1, 1.0, 1.0),
+    ('a', 'pit', 'x', 'shift', 0.1, 0.03, 0.03),
+    ('b', 'pit', 'x', 'shift', 0.1, 0.03, 0.03),
+]
+
+
+def test_the_floor_share_counts_parameters_within_a_factor_of_1_5_of_the_median_floor() -> None:
+    table = pd.DataFrame(
+        HAND_FLOORS,
+        columns=['problem', 'metric', 'parameter', 'perturbation', 'size', 'null_0', 'null_1'],
+    )
+    table['null_2'] = table['null_1']
+    shares = forms.floorShares(table)
+    assert shares.to_dict() == pytest.approx({'pit': 100.0, 'w1': 60.0})
