@@ -1,22 +1,10 @@
 """agreement.py defines how a method's draws are compared with a reference's draws.
 
 Each metric takes the method's draws and the reference's, whose counts may differ.
-
-pipeline:
----------
-draws and a reference, scored per parameter
--> refused if a draw is not finite                       _refuseNonFinite
--> the reference's SD per parameter, the unit            _measureSd
--> W1 per parameter in reference SDs                     wasserstein
--> the difference of their means in reference SDs        meanDifference
--> the ratio of their SDs                                sigmaRatio
--> each reference draw's PIT among the method's draws    pitDistance, _rankAmong
--> twice the area between the PITs' distribution
-   function and the diagonal                             pitDistance
-
-draws and a reference, scored jointly
--> each draw's rank among both samples                   c2st, _rankAmong
--> a forest's balanced accuracy over five folds          c2st
+Four metrics score each parameter alone and refuse a draw that is not finite:
+W1 and the mean difference in reference SDs, the sigma ratio and the PIT distance.
+C2ST scores all parameters jointly and ranks a missing draw below every observed one.
+The PIT distance and C2ST share one rank, in which a tie counts half.
 """
 
 from __future__ import annotations
