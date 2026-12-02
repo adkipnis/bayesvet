@@ -33,6 +33,12 @@ class Comparison:
     statistic: float | np.ndarray  # a float or (p,)
     null: np.ndarray  # (permutations,) or (permutations, p)
 
+    def __post_init__(self) -> None:
+        # a NaN is never at or above anything, so it would lower the p-value unnoticed
+        for name, values in (('statistic', self.statistic), ('null', self.null)):
+            if np.any(np.isnan(values)):
+                raise ValueError(f'the {name} holds a NaN')
+
     @property
     def p_value(self) -> float | np.ndarray:
         """The share of the null at or above the statistic, the statistic counted as one more
