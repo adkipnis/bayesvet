@@ -1,5 +1,5 @@
 """The agreement module's seams: W1, the mean difference, the sigma ratio, the PIT distance
-and C2ST, each on a method's draws against a reference's draws.
+and C2ST, each on a candidate's draws against a reference's draws.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ SHIFTS = [
 
 def _shifted(delta: float) -> np.ndarray:
     """The reference twice over, shifted by `delta` reference SDs,
-    so the method holds more draws than the reference.
+    so the candidate holds more draws than the reference.
     """
     return np.tile(REFERENCE, (2, 1)) + delta * SDS  # (2s', p)
 
@@ -61,15 +61,15 @@ SCALES = [
 ]
 
 
-@pytest.mark.parametrize(('draws', 'expected'), SCALES)
+@pytest.mark.parametrize(('candidate', 'expected'), SCALES)
 def test_the_sigma_ratio_is_the_scale_of_the_draws_against_the_reference(
-    draws: np.ndarray, expected: float
+    candidate: np.ndarray, expected: float
 ) -> None:
-    ratio = agreement.sigmaRatio(draws, REFERENCE)
+    ratio = agreement.sigmaRatio(candidate, REFERENCE)
     assert ratio == pytest.approx([expected, expected])
 
 
-# worked by hand: a reference draw's PIT is the share of the method's draws below it,
+# worked by hand: a reference draw's PIT is the share of the candidate's draws below it,
 # a tie counting half, and the distance is twice the area between the PITs'
 # distribution function and the diagonal
 WORKED_PIT_DISTANCES = [
@@ -87,11 +87,11 @@ WORKED_PIT_DISTANCES = [
 ]
 
 
-@pytest.mark.parametrize(('draws', 'reference', 'expected'), WORKED_PIT_DISTANCES)
+@pytest.mark.parametrize(('candidate', 'reference', 'expected'), WORKED_PIT_DISTANCES)
 def test_the_pit_distance_is_twice_the_area_between_the_pits_distribution_and_the_diagonal(
-    draws: list[float], reference: list[float], expected: float
+    candidate: list[float], reference: list[float], expected: float
 ) -> None:
-    distance = agreement.pitDistance(np.array(draws)[:, None], np.array(reference)[:, None])
+    distance = agreement.pitDistance(np.array(candidate)[:, None], np.array(reference)[:, None])
     assert distance == pytest.approx([expected])
 
 
@@ -111,37 +111,37 @@ def _spoiled(value: float) -> np.ndarray:
 
 
 NON_FINITE = [
-    pytest.param(_spoiled(np.nan), REFERENCE, id='a missing draw of the method'),
+    pytest.param(_spoiled(np.nan), REFERENCE, id='a missing draw of the candidate'),
     pytest.param(REFERENCE, _spoiled(-np.inf), id='an infinite draw of the reference'),
 ]
 
 
 @pytest.mark.parametrize('metric', PER_PARAMETER)
-@pytest.mark.parametrize(('draws', 'reference'), NON_FINITE)
+@pytest.mark.parametrize(('candidate', 'reference'), NON_FINITE)
 def test_the_metrics_per_parameter_refuse_a_non_finite_draw(
     metric: Callable[[np.ndarray, np.ndarray], np.ndarray],
-    draws: np.ndarray,
+    candidate: np.ndarray,
     reference: np.ndarray,
 ) -> None:
     """A failed sampler's NaN or infinity yields no score."""
     with pytest.raises(ValueError, match='is not finite'):
-        metric(draws, reference)
+        metric(candidate, reference)
 
 
 @st.composite
 def _samples(
     draw: st.DrawFn, fewest_draws: int = 1, missing: bool = False
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Draws and a reference of `fewest_draws` to 20 whole numbers on 1 to 3 parameters,
+    """A candidate and a reference of `fewest_draws` to 20 whole numbers on 1 to 3 parameters,
     so ties are common, and NaN among them if `missing`.
     """
     p = draw(st.integers(1, 3))
     values = st.integers(-10, 10).map(float)
     if missing:
         values = values | st.just(np.nan)
-    draws = draw(arrays(np.float64, (draw(st.integers(fewest_draws, 20)), p), elements=values))
+    candidate = draw(arrays(np.float64, (draw(st.integers(fewest_draws, 20)), p), elements=values))
     reference = draw(arrays(np.float64, (draw(st.integers(fewest_draws, 20)), p), elements=values))
-    return draws, reference
+    return candidate, reference
 
 
 # strictly increasing maps that keep distinct whole numbers apart in floating point
@@ -153,9 +153,9 @@ def test_a_monotone_transform_leaves_the_pit_distance_unchanged(
     samples: tuple[np.ndarray, np.ndarray], transform: np.ufunc
 ) -> None:
     """The PITs depend only on the order of the draws, ties included."""
-    draws, reference = samples
-    before = agreement.pitDistance(draws, reference)
-    after = agreement.pitDistance(transform(draws), transform(reference))
+    candidate, reference = samples
+    before = agreement.pitDistance(candidate, reference)
+    after = agreement.pitDistance(transform(candidate), transform(reference))
     assert np.array_equal(before, after)
 
 
@@ -164,26 +164,26 @@ def test_samples_disjoint_on_every_parameter_score_a_c2st_of_1() -> None:
     A parameter on which they overlap would lower C2ST, since a tree may split on it alone.
     """
     rng = np.random.default_rng(0)
-    draws = rng.random((60, 2))  # (s, p)
+    candidate = rng.random((60, 2))  # (s, p)
     reference = rng.random((40, 2)) + 2.0  # (s', p)
-    assert agreement.c2st(draws, reference, rng) == 1.0
+    assert agreement.c2st(candidate, reference, rng) == 1.0
 
 
 def test_two_samples_of_one_distribution_score_a_c2st_near_half() -> None:
     """Chance stays at 0.5 at unequal sizes, since the accuracy is balanced."""
     rng = np.random.default_rng(1)
-    draws = rng.standard_normal((150, 3))  # (s, p)
+    candidate = rng.standard_normal((150, 3))  # (s, p)
     reference = rng.standard_normal((100, 3))  # (s', p)
-    assert agreement.c2st(draws, reference, rng) == pytest.approx(0.5, abs=0.1)
+    assert agreement.c2st(candidate, reference, rng) == pytest.approx(0.5, abs=0.1)
 
 
 def test_one_generator_seed_gives_one_c2st() -> None:
     """The generator seeds the forest and the folds, so another seed gives another C2ST."""
     rng = np.random.default_rng(2)
-    draws, reference = rng.standard_normal((60, 3)), rng.standard_normal((40, 3))
-    first = agreement.c2st(draws, reference, np.random.default_rng(3))
-    again = agreement.c2st(draws, reference, np.random.default_rng(3))
-    other = agreement.c2st(draws, reference, np.random.default_rng(4))
+    candidate, reference = rng.standard_normal((60, 3)), rng.standard_normal((40, 3))
+    first = agreement.c2st(candidate, reference, np.random.default_rng(3))
+    again = agreement.c2st(candidate, reference, np.random.default_rng(3))
+    other = agreement.c2st(candidate, reference, np.random.default_rng(4))
     assert first == again != other
 
 
@@ -207,15 +207,17 @@ def test_c2st_ranks_a_missing_value_below_every_value() -> None:
     so the samples tell the two apart.
     """
     rng = np.random.default_rng(5)
-    draws = rng.standard_normal((60, 2))  # (s, p)
+    candidate = rng.standard_normal((60, 2))  # (s, p)
     reference = rng.standard_normal((40, 2)) + np.array([1.0, 0.0])  # (s', p)
-    draws[rng.random(60) < 0.2, 0] = np.nan
+    candidate[rng.random(60) < 0.2, 0] = np.nan
     reference[rng.random(40) < 0.2, 0] = np.nan
-    missing = agreement.c2st(draws, reference, np.random.default_rng(6))
+    missing = agreement.c2st(candidate, reference, np.random.default_rng(6))
     below = agreement.c2st(
-        _filled(draws, -10.0), _filled(reference, -10.0), np.random.default_rng(6)
+        _filled(candidate, -10.0), _filled(reference, -10.0), np.random.default_rng(6)
     )
-    above = agreement.c2st(_filled(draws, 10.0), _filled(reference, 10.0), np.random.default_rng(6))
+    above = agreement.c2st(
+        _filled(candidate, 10.0), _filled(reference, 10.0), np.random.default_rng(6)
+    )
     assert missing == below != above
 
 
@@ -228,7 +230,7 @@ def test_a_monotone_transform_leaves_c2st_unchanged(
     """The forest sees only the pooled ranks,
     which a monotone transform keeps, missing values included.
     """
-    draws, reference = samples
-    before = agreement.c2st(draws, reference, np.random.default_rng(7))
-    after = agreement.c2st(transform(draws), transform(reference), np.random.default_rng(7))
+    candidate, reference = samples
+    before = agreement.c2st(candidate, reference, np.random.default_rng(7))
+    after = agreement.c2st(transform(candidate), transform(reference), np.random.default_rng(7))
     assert before == after
