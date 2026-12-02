@@ -8,6 +8,10 @@ Four metrics score each posterior marginal:
 - sigma ratio (the ratio between the candidate and reference SDs)
 - Wasserstein-1 distance (any difference in distribution, normalized by reference SDs)
 - PIT distance (any difference in distribution, on the probability scale)
+The Wasserstein-1 and PIT distances both integrate the gap between the distribution functions,
+the first along the parameter and the second along the probability of both samples.
+So the PIT distance is bounded, symmetric up to ties and unchanged by a monotone transform,
+but it stops growing once the samples are disjoint.
 The classifier two-sample test (C2ST) scores the joint posterior.
 """
 
