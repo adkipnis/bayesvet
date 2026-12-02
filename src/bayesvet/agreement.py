@@ -1,10 +1,14 @@
 """agreement.py defines how a method's draws are compared with a reference's draws.
 
-Each metric takes the method's draws and the reference's, whose counts may differ.
-Four metrics score each parameter alone and refuse a draw that is not finite:
-W1 and the mean difference in reference SDs, the sigma ratio and the PIT distance.
-C2ST scores all parameters jointly and ranks a missing draw below every observed one.
-The PIT distance and C2ST share one rank, in which a tie counts half.
+Each metric takes the posterior draws of a candidate method and of a reference sampler.
+The two may differ in their number of draws.
+Four metrics score each posterior marginal:
+- mean difference (a shift in location, normalized by reference SDs)
+- sigma ratio (a change in spread, as a ratio of SDs)
+- PIT distance (any difference in distribution, on the probability scale)
+- Wasserstein-1 distance (any difference in distribution, normalized by reference SDs)
+The classifier two-sample test (C2ST) scores the joint posterior,
+so it also sees a broken correlation.
 """
 
 from __future__ import annotations
@@ -19,30 +23,8 @@ from sklearn.model_selection import StratifiedKFold, cross_val_score
 # =====================================================================================
 
 
-def wasserstein(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
-    """The Wasserstein-1 distance per parameter, in reference SDs."""
-    _refuseNonFinite(draws, reference)
-    p = reference.shape[1]
-    distance = np.empty(p)  # (p,)
-    for parameter in range(p):
-        distance[parameter] = wasserstein_distance(draws[:, parameter], reference[:, parameter])
-    return distance / _measureSd(reference)  # (p,)
-
-
-def _refuseNonFinite(draws: np.ndarray, reference: np.ndarray) -> None:
-    """Raises if a draw is NaN or infinite, since a failed sampler yields no score."""
-    for name, sample in (('method', draws), ('reference', reference)):
-        if not np.all(np.isfinite(sample)):
-            raise ValueError(f'a draw of the {name} is not finite')
-
-
-def _measureSd(sample: np.ndarray) -> np.ndarray:
-    """A sample's SD per parameter, with ddof=1 as R's sd."""
-    return sample.std(axis=0, ddof=1)  # (p,)
-
-
 def meanDifference(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
-    """The method's posterior mean minus the reference's, in reference SDs."""
+    """The method's posterior mean minus the reference's (normalized by reference SDs)."""
     _refuseNonFinite(draws, reference)
     difference = draws.mean(axis=0) - reference.mean(axis=0)  # (p,)
     return difference / _measureSd(reference)  # (p,)
@@ -74,19 +56,14 @@ def pitDistance(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
     return np.sum(upper * np.abs(upper) - lower * np.abs(lower), axis=0)  # (p,)
 
 
-def _rankAmong(values: np.ndarray, draws: np.ndarray) -> np.ndarray:
-    """Each value's share of the observed draws below it, per parameter (a tie counts half).
-    It is NaN where the value is missing.
-    """
-    ranks = np.full(values.shape, np.nan)  # (s, p)
-    for parameter in range(values.shape[1]):
-        ordered = np.sort(draws[~np.isnan(draws[:, parameter]), parameter])
-        observed = ~np.isnan(values[:, parameter])
-        observed_values = values[observed, parameter]
-        below = np.searchsorted(ordered, observed_values, side='left')
-        at_or_below = np.searchsorted(ordered, observed_values, side='right')
-        ranks[observed, parameter] = (below + at_or_below) / 2 / len(ordered)
-    return ranks  # (s, p)
+def wasserstein(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
+    """The Wasserstein-1 distance per parameter (normalized by reference SDs)."""
+    _refuseNonFinite(draws, reference)
+    p = reference.shape[1]
+    distance = np.empty(p)  # (p,)
+    for parameter in range(p):
+        distance[parameter] = wasserstein_distance(draws[:, parameter], reference[:, parameter])
+    return distance / _measureSd(reference)  # (p,)
 
 
 # =====================================================================================
@@ -116,3 +93,35 @@ def c2st(draws: np.ndarray, reference: np.ndarray, rng: np.random.Generator) -> 
         forest, ranks, labels, cv=folds, scoring='balanced_accuracy', error_score='raise'
     )
     return float(scores.mean())
+
+
+# =====================================================================================
+# the steps the metrics share
+# =====================================================================================
+
+
+def _refuseNonFinite(draws: np.ndarray, reference: np.ndarray) -> None:
+    """Raises if a draw is NaN or infinite, since a failed sampler yields no score."""
+    for name, sample in (('method', draws), ('reference', reference)):
+        if not np.all(np.isfinite(sample)):
+            raise ValueError(f'a draw of the {name} is not finite')
+
+
+def _measureSd(sample: np.ndarray) -> np.ndarray:
+    """A sample's SD per parameter, with ddof=1 as R's sd."""
+    return sample.std(axis=0, ddof=1)  # (p,)
+
+
+def _rankAmong(values: np.ndarray, draws: np.ndarray) -> np.ndarray:
+    """Each value's share of the observed draws below it, per parameter (a tie counts half).
+    It is NaN where the value is missing.
+    """
+    ranks = np.full(values.shape, np.nan)  # (s, p)
+    for parameter in range(values.shape[1]):
+        ordered = np.sort(draws[~np.isnan(draws[:, parameter]), parameter])
+        observed = ~np.isnan(values[:, parameter])
+        observed_values = values[observed, parameter]
+        below = np.searchsorted(ordered, observed_values, side='left')
+        at_or_below = np.searchsorted(ordered, observed_values, side='right')
+        ranks[observed, parameter] = (below + at_or_below) / 2 / len(ordered)
+    return ranks  # (s, p)
