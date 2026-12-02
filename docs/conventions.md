@@ -281,6 +281,35 @@ agreement -> nulls
 | `agreement` | how draws are compared with a reference: the SD unit (ddof=1), the refusal of non-finite draws, each reference draw's PIT among the candidate's draws, and C2ST's pooled ranks (a NaN at -1), forest and folds | `nulls`, the package's `__init__` |
 | `nulls` | a score's floor: the three chain splits with chain 0 in the method half, the mean difference averaged by its absolute size and the sigma ratio by its absolute logarithm, the shuffles of the pooled draws at the samples' sizes, and `Comparison` with its refusal of a NaN and its p-value (k + 1)/(B + 1) | the package's `__init__` |
 
+### Changing code
+
+- **Library first:** a computation a dependency already offers (ranks, a distance) calls it, not
+  a hand-written version.
+- **Moved code:** code moved from one of our own repositories cites nothing, since the commit that
+  moves it names the source.
+
+### Names
+
+- **Roles:** two arguments of one kind are named by their role (`candidate`, `reference`), not by
+  their kind (`draws`).
+- **Intermediates:** named for what they hold (`starts`, `heights`, `features`), not for their
+  place in a formula (`upper`, `lower`).
+
 ### Arrays and tensors
 
 - **Shape letters:** `c` counts a reference's chains and `s'` its draws, beside the shared letters.
+- **Input shapes:** commented on each array parameter's line of a public function, one parameter
+  per line.
+
+### File layout
+
+- **Modules without a pipeline:** the docstring lists the public functions in file order, each
+  with a few words on what it captures.
+
+### Comments and docstrings
+
+- **Docstring content:** the idea in the field's words and what its extreme values mean; the
+  formula goes into a comment.
+- **Formulas:** written in the code's own names, term by term (`(b - c)|b - c|`), not through an
+  extra symbol (`G(x) = x|x|`).
+- **Abbreviations:** a field's abbreviation spelled out at its first use in a module.
