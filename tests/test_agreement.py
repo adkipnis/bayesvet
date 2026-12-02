@@ -91,7 +91,7 @@ WORKED_PIT_DISTANCES = [
 def test_the_pit_distance_is_twice_the_area_between_the_pits_distribution_and_the_diagonal(
     draws: list[float], reference: list[float], expected: float
 ) -> None:
-    distance = agreement.pitDistance(np.array([draws]).T, np.array([reference]).T)
+    distance = agreement.pitDistance(np.array(draws)[:, None], np.array(reference)[:, None])
     assert distance == pytest.approx([expected])
 
 
