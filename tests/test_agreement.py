@@ -1,4 +1,4 @@
-"""The agreement module's seams: W1, the mean difference, the sigma ratio, the PIT distance
+"""The agreement module's seams: the mean difference, the sigma ratio, W1, the PIT distance
 and C2ST, each on a candidate's draws against a reference's draws.
 """
 
@@ -62,7 +62,7 @@ SCALES = [
 
 
 @pytest.mark.parametrize(('candidate', 'expected'), SCALES)
-def test_the_sigma_ratio_is_the_scale_of_the_draws_against_the_reference(
+def test_the_sigma_ratio_is_the_scale_of_the_candidate_against_the_reference(
     candidate: np.ndarray, expected: float
 ) -> None:
     ratio = agreement.sigmaRatio(candidate, REFERENCE)
@@ -96,9 +96,9 @@ def test_the_pit_distance_is_twice_the_area_between_the_pits_distribution_and_th
 
 
 PER_PARAMETER = [
-    pytest.param(agreement.wasserstein, id='W1'),
     pytest.param(agreement.meanDifference, id='mean difference'),
     pytest.param(agreement.sigmaRatio, id='sigma ratio'),
+    pytest.param(agreement.wasserstein, id='W1'),
     pytest.param(agreement.pitDistance, id='PIT distance'),
 ]
 
@@ -157,6 +157,28 @@ def test_a_monotone_transform_leaves_the_pit_distance_unchanged(
     before = agreement.pitDistance(candidate, reference)
     after = agreement.pitDistance(transform(candidate), transform(reference))
     assert np.array_equal(before, after)
+
+
+@st.composite
+def _distinctSamples(draw: st.DrawFn) -> tuple[np.ndarray, np.ndarray]:
+    """A candidate and a reference of one parameter, 2 to 40 draws between them, no two equal."""
+    pooled = draw(st.lists(st.integers(-100, 100), min_size=2, max_size=40, unique=True))
+    s = draw(st.integers(1, len(pooled) - 1))
+    draws = np.array(pooled, dtype=float)[:, None]  # (s + s', 1)
+    return draws[:s], draws[s:]
+
+
+@given(samples=_distinctSamples())
+def test_the_pit_distance_is_symmetric_in_samples_without_ties(
+    samples: tuple[np.ndarray, np.ndarray],
+) -> None:
+    """Ranking either sample among the other traces one path through the pooled order,
+    so without ties both directions enclose the same area with the diagonal.
+    """
+    candidate, reference = samples
+    forward = agreement.pitDistance(candidate, reference)
+    backward = agreement.pitDistance(reference, candidate)
+    assert forward == pytest.approx(backward, abs=1e-12)
 
 
 def test_samples_disjoint_on_every_parameter_score_a_c2st_of_1() -> None:
