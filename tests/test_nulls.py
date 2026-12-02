@@ -106,6 +106,29 @@ def test_the_p_value_is_k_plus_1_over_b_plus_1(
     assert comparison.p_value == pytest.approx(expected)
 
 
+NAN_COMPARISONS = [
+    pytest.param(np.nan, np.array([0.2, 0.5]), 'statistic', id='a NaN statistic'),
+    pytest.param(
+        np.array([0.5, np.nan]),
+        np.array([[0.2, 1.0], [0.5, 2.0]]),
+        'statistic',
+        id="a NaN in one parameter's statistic",
+    ),
+    pytest.param(0.5, np.array([0.2, np.nan]), 'null', id='a NaN in the null'),
+]
+
+
+@pytest.mark.parametrize(('statistic', 'null', 'name'), NAN_COMPARISONS)
+def test_a_comparison_refuses_a_nan_in_its_statistic_or_null(
+    statistic: float | np.ndarray, null: np.ndarray, name: str
+) -> None:
+    """Every comparison with NaN is false, so a NaN statistic would get the smallest p-value
+    1/(B + 1), and a NaN in the null would drop out of the count.
+    """
+    with pytest.raises(ValueError, match=f'the {name} holds a NaN'):
+        nulls.Comparison(statistic=statistic, null=null)
+
+
 def _sizeGap(a: np.ndarray, b: np.ndarray) -> int:
     """The first sample's size minus the second's, blind to the draws."""
     return len(a) - len(b)
