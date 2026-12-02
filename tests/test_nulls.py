@@ -16,11 +16,11 @@ INDEXED_CHAINS = np.array([[[0.0], [1.0]], [[10.0], [11.0]], [[20.0], [21.0]], [
 
 
 def _listed(splits: tuple[tuple[np.ndarray, np.ndarray], ...]) -> list[tuple[list, list]]:
-    """Each split's method and reference half as nested lists."""
-    return [(method.tolist(), reference.tolist()) for method, reference in splits]
+    """Each split's candidate and reference half as nested lists."""
+    return [(candidate.tolist(), reference.tolist()) for candidate, reference in splits]
 
 
-def test_four_chains_split_three_ways_with_chain_0_always_in_the_method_half() -> None:
+def test_four_chains_split_three_ways_with_chain_0_always_in_the_candidate_half() -> None:
     """Each half stacks its chains in index order and their draws in order,
     since C2ST's forest and folds read the rows by position.
     """
@@ -40,9 +40,9 @@ def test_the_splits_refuse_another_count_of_chains_than_four(count: int) -> None
         nulls.splitChains(chains)
 
 
-def _grandMeanGap(draws: np.ndarray, reference: np.ndarray) -> float:
-    """The method's mean over all parameters minus the reference's, a metric BayesVet lacks."""
-    return float(draws.mean() - reference.mean())
+def _grandMeanGap(candidate: np.ndarray, reference: np.ndarray) -> float:
+    """The candidate's mean over all parameters minus the reference's, a metric BayesVet lacks."""
+    return float(candidate.mean() - reference.mean())
 
 
 # four chains of one draw at 0, 1, 2 and 4, split {0, 1} against {2, 4}, {0, 2} against {1, 4}
@@ -128,18 +128,18 @@ def test_a_comparison_refuses_a_nan_in_its_statistic_or_null(
         nulls.Comparison(statistic=statistic, null=null)
 
 
-def _sizeGap(a: np.ndarray, b: np.ndarray) -> int:
-    """The first sample's size minus the second's, blind to the draws."""
-    return len(a) - len(b)
+def _sizeGap(candidate: np.ndarray, reference: np.ndarray) -> int:
+    """The candidate's size minus the reference's, blind to the draws."""
+    return len(candidate) - len(reference)
 
 
 def test_the_permutation_null_keeps_the_sample_sizes() -> None:
     """A statistic of the sizes alone takes one value on every permutation,
-    which a shuffle split back anywhere but at the first sample's size would move.
+    which a shuffle split back anywhere but at the candidate's size would move.
     """
     rng = np.random.default_rng(0)
-    a, b = rng.standard_normal((6, 2)), rng.standard_normal((4, 2))
-    comparison = nulls.permutationNull(_sizeGap, a, b, rng, permutations=9)
+    candidate, reference = rng.standard_normal((6, 2)), rng.standard_normal((4, 2))
+    comparison = nulls.permutationNull(_sizeGap, candidate, reference, rng, permutations=9)
     assert comparison.null.tolist() == [2] * 9
 
 
@@ -148,19 +148,23 @@ def test_only_the_shifted_parameter_gets_the_smallest_p_value_1_over_b_plus_1() 
     A shuffle that stayed inside each sample would leave W1 unmoved, at a p-value of 1.
     """
     rng = np.random.default_rng(1)
-    a = rng.standard_normal((60, 3))  # (s, p)
-    b = rng.standard_normal((40, 3)) + np.array([0.0, 1.0, 0.0])  # (s', p)
-    comparison = nulls.permutationNull(agreement.wasserstein, a, b, rng, permutations=99)
+    candidate = rng.standard_normal((60, 3))  # (s, p)
+    reference = rng.standard_normal((40, 3)) + np.array([0.0, 1.0, 0.0])  # (s', p)
+    comparison = nulls.permutationNull(
+        agreement.wasserstein, candidate, reference, rng, permutations=99
+    )
     p_values = comparison.p_value
     assert p_values[1] == 1 / 100
     assert min(p_values[0], p_values[2]) > 0.01
 
 
-def _comparedAt(a: np.ndarray, b: np.ndarray, seed: int) -> tuple[float, list[float]]:
+def _comparedAt(
+    candidate: np.ndarray, reference: np.ndarray, seed: int
+) -> tuple[float, list[float]]:
     """C2ST and its permutation null, every draw from a generator of `seed`."""
     rng = np.random.default_rng(seed)
     c2st = partial(agreement.c2st, rng=rng)
-    comparison = nulls.permutationNull(c2st, a, b, rng, permutations=2)
+    comparison = nulls.permutationNull(c2st, candidate, reference, rng, permutations=2)
     return comparison.statistic, comparison.null.tolist()
 
 
@@ -169,8 +173,8 @@ def test_one_generator_seed_gives_one_comparison() -> None:
     Each C2ST fits five forests, so two permutations suffice.
     """
     rng = np.random.default_rng(2)
-    a, b = rng.standard_normal((60, 3)), rng.standard_normal((40, 3))
-    first = _comparedAt(a, b, seed=3)
-    again = _comparedAt(a, b, seed=3)
-    other = _comparedAt(a, b, seed=4)
+    candidate, reference = rng.standard_normal((60, 3)), rng.standard_normal((40, 3))
+    first = _comparedAt(candidate, reference, seed=3)
+    again = _comparedAt(candidate, reference, seed=3)
+    other = _comparedAt(candidate, reference, seed=4)
     assert first == again != other
