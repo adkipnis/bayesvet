@@ -1,16 +1,9 @@
 """nulls.py defines a score's floor, the score a metric takes when both samples come from one
 distribution.
 
-pipeline:
----------
-a reference's four chains
--> three splits of two chains against two, chain 0 in the method half    splitChains
--> a metric on each split, averaged, the signed ones by their size       chainSplitNull
-
-two samples
--> a statistic on them and on shuffles of their pooled draws             permutationNull
--> refused if the statistic or the shuffles' statistics hold a NaN       Comparison
--> the share of the shuffles' statistics at or above it                  Comparison.p_value
+Two nulls give the floor:
+- chain-split null (a reference's chains scored against each other, for autocorrelated draws)
+- permutation null (a statistic on shuffles of the pooled draws, for independent draws)
 """
 
 from __future__ import annotations
@@ -26,10 +19,10 @@ from bayesvet import agreement
 # statistics and chain splits
 # =====================================================================================
 
-# a function of a method's draws and a reference's, a float or one value per parameter
+# a function of a candidate's draws and a reference's, a float or one value per parameter
 TwoSampleStatistic = Callable[[np.ndarray, np.ndarray], float | np.ndarray]
 
-# the chains of each split's method half and reference half
+# the chains of each split's candidate half and reference half
 _SPLITS = (((0, 1), (2, 3)), ((0, 2), (1, 3)), ((0, 3), (1, 2)))
 
 # =====================================================================================
@@ -64,30 +57,37 @@ class Comparison:
 # =====================================================================================
 
 
-def chainSplitNull(metric: TwoSampleStatistic, chains: np.ndarray) -> float | np.ndarray:
+def chainSplitNull(
+    metric: TwoSampleStatistic,
+    chains: np.ndarray,  # (4, s, p)
+) -> float | np.ndarray:
     """The metric's score on the three chain splits, averaged.
+    Each half holds half the reference's draws, so the floor is conservative:
+    it lies above the noise of a candidate with as many draws as the reference.
     The mean difference is averaged by its absolute size and the sigma ratio by its absolute
     logarithm, so a signed floor does not average to no difference.
     Both are recognized by identity, so a wrapped one is averaged as it is.
     """
-    scores = np.array([metric(method, reference) for method, reference in splitChains(chains)])
+    scores = np.array([metric(*split) for split in splitChains(chains)])  # (3, p) or (3,)
     if metric is agreement.meanDifference:
-        return np.abs(scores).mean(axis=0)
+        return np.abs(scores).mean(axis=0)  # (p,)
     if metric is agreement.sigmaRatio:
         # reported as a ratio of at least 1
-        return np.exp(np.abs(np.log(scores)).mean(axis=0))
+        return np.exp(np.abs(np.log(scores)).mean(axis=0))  # (p,)
     return scores.mean(axis=0)  # (p,) or a float
 
 
-def splitChains(chains: np.ndarray) -> tuple[tuple[np.ndarray, np.ndarray], ...]:
-    """The three ways to split four chains two against two, as (method, reference) pairs."""
+def splitChains(
+    chains: np.ndarray,  # (4, s, p)
+) -> tuple[tuple[np.ndarray, np.ndarray], ...]:
+    """The three ways to split four chains two against two, as (candidate, reference) pairs."""
     if len(chains) != 4:
         raise ValueError(f'the chain splits take four chains, not {len(chains)}')
     splits = []
-    for method_chains, reference_chains in _SPLITS:
-        method = np.concatenate(chains[list(method_chains)])  # (2s, p)
+    for candidate_chains, reference_chains in _SPLITS:
+        candidate = np.concatenate(chains[list(candidate_chains)])  # (2s, p)
         reference = np.concatenate(chains[list(reference_chains)])  # (2s, p)
-        splits.append((method, reference))
+        splits.append((candidate, reference))
     return tuple(splits)
 
 
@@ -98,20 +98,21 @@ def splitChains(chains: np.ndarray) -> tuple[tuple[np.ndarray, np.ndarray], ...]
 
 def permutationNull(
     statistic: TwoSampleStatistic,
-    a: np.ndarray,
-    b: np.ndarray,
+    candidate: np.ndarray,  # (s, p)
+    reference: np.ndarray,  # (s', p)
     rng: np.random.Generator,
     permutations: int = 200,
 ) -> Comparison:
-    """The statistic on the two samples, beside its null: the statistic on shuffles of their
-    pooled draws, each split back at the first sample's size.
+    """The statistic on the candidate's and the reference's draws, beside its null:
+    the statistic on shuffles of their pooled draws, each split back at the candidate's size.
     The p-value counts only the upper tail, so it suits a statistic that grows with the
-    difference (e.g. W1 or C2ST).
+    difference (e.g. the Wasserstein-1 distance or the classifier two-sample test).
     """
-    observed = statistic(a, b)
-    pooled = np.concatenate([a, b])  # (s + s', p)
+    observed = statistic(candidate, reference)
+    pooled = np.concatenate([candidate, reference])  # (s + s', p)
+    s = len(candidate)
     null = np.empty((permutations, *np.shape(observed)))  # (permutations,) or (permutations, p)
     for permutation in range(permutations):
         shuffled = rng.permutation(pooled)  # (s + s', p)
-        null[permutation] = statistic(shuffled[: len(a)], shuffled[len(a) :])
+        null[permutation] = statistic(shuffled[:s], shuffled[s:])
     return Comparison(statistic=observed, null=null)
