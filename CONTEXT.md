@@ -11,6 +11,10 @@ A method's samples from a posterior or a posterior predictive distribution.
 The draws of a trusted sampler on the same model and data, which a method's draws are scored against.
 _Avoid_: gold standard
 
+**Candidate**:
+The method whose draws are scored against a reference.
+_Avoid_: model
+
 **Ground Truth**:
 The parameter values a simulated dataset was drawn from.
 _Avoid_: truth
