@@ -11,6 +11,10 @@ A method's samples from a posterior or a posterior predictive distribution.
 The draws of a trusted sampler on the same model and data, which a method's draws are scored against.
 _Avoid_: gold standard
 
+**Candidate**:
+The method whose draws are scored against a reference.
+_Avoid_: model
+
 **Ground Truth**:
 The parameter values a simulated dataset was drawn from.
 _Avoid_: truth
@@ -42,4 +46,4 @@ A score's floor: the score a metric takes when both samples come from one distri
 The score of two of a reference's four chains against the other two, averaged over the three splits.
 
 **Permutation null**:
-The scores of a two-sample statistic on shuffled sample labels.
+The scores of a metric on shuffled sample labels.

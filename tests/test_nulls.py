@@ -1,0 +1,180 @@
+"""The nulls module's seams: the chain splits, the chain-split null,
+the permutation null and its comparison.
+"""
+
+from __future__ import annotations
+
+from functools import partial
+
+import numpy as np
+import pytest
+
+from bayesvet import agreement, nulls
+
+# four chains of two draws of one parameter, chain c drawing 10c and then 10c + 1
+INDEXED_CHAINS = np.array([[[0.0], [1.0]], [[10.0], [11.0]], [[20.0], [21.0]], [[30.0], [31.0]]])
+
+
+def _listed(splits: tuple[tuple[np.ndarray, np.ndarray], ...]) -> list[tuple[list, list]]:
+    """Each split's candidate and reference half as nested lists."""
+    return [(candidate.tolist(), reference.tolist()) for candidate, reference in splits]
+
+
+def test_four_chains_split_three_ways_with_chain_0_always_in_the_candidate_half() -> None:
+    """Each half stacks its chains in index order and their draws in order,
+    since C2ST's forest and folds read the rows by position.
+    """
+    splits = nulls.splitChains(INDEXED_CHAINS)
+    assert _listed(splits) == [
+        ([[0.0], [1.0], [10.0], [11.0]], [[20.0], [21.0], [30.0], [31.0]]),
+        ([[0.0], [1.0], [20.0], [21.0]], [[10.0], [11.0], [30.0], [31.0]]),
+        ([[0.0], [1.0], [30.0], [31.0]], [[10.0], [11.0], [20.0], [21.0]]),
+    ]
+
+
+@pytest.mark.parametrize('count', [pytest.param(3, id='three'), pytest.param(5, id='five')])
+def test_the_splits_refuse_another_count_of_chains_than_four(count: int) -> None:
+    """Three chains cannot split two against two, and a fifth would be left out unnoticed."""
+    chains = np.zeros((count, 2, 1))  # (c, s, p)
+    with pytest.raises(ValueError, match='four chains'):
+        nulls.splitChains(chains)
+
+
+def _grandMeanGap(candidate: np.ndarray, reference: np.ndarray) -> float:
+    """The candidate's mean over all parameters minus the reference's, a metric BayesVet lacks."""
+    return float(candidate.mean() - reference.mean())
+
+
+# four chains of one draw at 0, 1, 2 and 4, split {0, 1} against {2, 4}, {0, 2} against {1, 4}
+# and {0, 4} against {1, 2}, worked by hand: mean differences -5/(2√2), -1/√2 and 1/√2,
+# sigma ratios 1/2, 2/3 and 4, W1s 5/(2√2), 1/√2 and 3/√2, grand mean gaps -5/2, -3/2 and 1/2
+HAND_CHAINS = np.array([[[0.0]], [[1.0]], [[2.0]], [[4.0]]])  # (4, s, p)
+
+CHAIN_SPLIT_NULLS = [
+    pytest.param(
+        agreement.meanDifference,
+        3 / (2 * np.sqrt(2)),
+        id='mean difference: by its absolute size, though the splits differ in sign',
+    ),
+    pytest.param(
+        agreement.sigmaRatio,
+        12 ** (1 / 3),
+        id='sigma ratio: by its absolute logarithm, though two ratios lie below 1',
+    ),
+    pytest.param(agreement.wasserstein, 13 / (6 * np.sqrt(2)), id='W1: as it is'),
+    pytest.param(
+        partial(agreement.meanDifference),
+        -5 / (6 * np.sqrt(2)),
+        id='a wrapped mean difference: as it is, since only identity is recognized',
+    ),
+    pytest.param(_grandMeanGap, -7 / 6, id='a float BayesVet lacks: as it is'),
+]
+
+
+@pytest.mark.parametrize(('metric', 'expected'), CHAIN_SPLIT_NULLS)
+def test_the_chain_split_null_averages_the_three_splits_scored_by_hand(
+    metric: nulls.Metric, expected: float
+) -> None:
+    """W1's row also catches swapped halves,
+    which the absolute size and the absolute logarithm cannot see.
+    """
+    null = nulls.chainSplitNull(metric, HAND_CHAINS)
+    assert null == pytest.approx(expected)
+
+
+# worked by hand: k of the B = 4 permuted statistics lie at or above the statistic
+P_VALUES = [
+    pytest.param(
+        0.5, np.array([0.2, 0.5, 0.7, 0.1]), 3 / 5, id='a float: 0.5 and 0.7, the tie counted'
+    ),
+    pytest.param(
+        np.array([0.5, 3.0]),
+        np.array([[0.2, 1.0], [0.5, 2.0], [0.7, 2.5], [0.1, 2.9]]),
+        [3 / 5, 1 / 5],
+        id='per parameter: none at or above 3, yet a p-value above 0',
+    ),
+]
+
+
+@pytest.mark.parametrize(('statistic', 'null', 'expected'), P_VALUES)
+def test_the_p_value_is_k_plus_1_over_b_plus_1(
+    statistic: float | np.ndarray, null: np.ndarray, expected: float | list[float]
+) -> None:
+    """The observed labels count as one permutation, so a finite null never claims certainty."""
+    comparison = nulls.Comparison(statistic=statistic, null=null)
+    assert comparison.p_value == pytest.approx(expected)
+
+
+NAN_COMPARISONS = [
+    pytest.param(np.nan, np.array([0.2, 0.5]), 'statistic', id='a NaN statistic'),
+    pytest.param(
+        np.array([0.5, np.nan]),
+        np.array([[0.2, 1.0], [0.5, 2.0]]),
+        'statistic',
+        id="a NaN in one parameter's statistic",
+    ),
+    pytest.param(0.5, np.array([0.2, np.nan]), 'null', id='a NaN in the null'),
+]
+
+
+@pytest.mark.parametrize(('statistic', 'null', 'name'), NAN_COMPARISONS)
+def test_a_comparison_refuses_a_nan_in_its_statistic_or_null(
+    statistic: float | np.ndarray, null: np.ndarray, name: str
+) -> None:
+    """Every comparison with NaN is false, so a NaN statistic would get the smallest p-value
+    1/(B + 1), and a NaN in the null would drop out of the count.
+    """
+    with pytest.raises(ValueError, match=f'the {name} holds a NaN'):
+        nulls.Comparison(statistic=statistic, null=null)
+
+
+def _sizeGap(candidate: np.ndarray, reference: np.ndarray) -> int:
+    """The candidate's size minus the reference's, blind to the draws."""
+    return len(candidate) - len(reference)
+
+
+def test_the_permutation_null_keeps_the_sample_sizes() -> None:
+    """A statistic of the sizes alone takes one value on every permutation,
+    which a shuffle split back anywhere but at the candidate's size would move.
+    """
+    rng = np.random.default_rng(0)
+    candidate, reference = rng.standard_normal((6, 2)), rng.standard_normal((4, 2))
+    comparison = nulls.permutationNull(_sizeGap, candidate, reference, rng, permutations=9)
+    assert comparison.null.tolist() == [2] * 9
+
+
+def test_only_the_shifted_parameter_gets_the_smallest_p_value_1_over_b_plus_1() -> None:
+    """W1 per parameter gets a null and a p-value per parameter.
+    A shuffle that stayed inside each sample would leave W1 unmoved, at a p-value of 1.
+    """
+    rng = np.random.default_rng(1)
+    candidate = rng.standard_normal((60, 3))  # (s, p)
+    reference = rng.standard_normal((40, 3)) + np.array([0.0, 1.0, 0.0])  # (s', p)
+    comparison = nulls.permutationNull(
+        agreement.wasserstein, candidate, reference, rng, permutations=99
+    )
+    p_values = comparison.p_value
+    assert p_values[1] == 1 / 100
+    assert min(p_values[0], p_values[2]) > 0.01
+
+
+def _comparedAt(
+    candidate: np.ndarray, reference: np.ndarray, seed: int
+) -> tuple[float, list[float]]:
+    """C2ST and its permutation null, every draw from a generator of `seed`."""
+    rng = np.random.default_rng(seed)
+    c2st = partial(agreement.c2st, rng=rng)
+    comparison = nulls.permutationNull(c2st, candidate, reference, rng, permutations=2)
+    return comparison.statistic, comparison.null.tolist()
+
+
+def test_one_generator_seed_gives_one_comparison() -> None:
+    """The generator drives the shuffles and, through functools.partial, C2ST's forest and folds.
+    Each C2ST fits five forests, so two permutations suffice.
+    """
+    rng = np.random.default_rng(2)
+    candidate, reference = rng.standard_normal((60, 3)), rng.standard_normal((40, 3))
+    first = _comparedAt(candidate, reference, seed=3)
+    again = _comparedAt(candidate, reference, seed=3)
+    other = _comparedAt(candidate, reference, seed=4)
+    assert first == again != other
