@@ -3,12 +3,13 @@ distribution.
 
 pipeline:
 ---------
-a reference's chains (4, s, p)
+a reference's four chains
 -> three splits of two chains against two, chain 0 in the method half    splitChains
 -> a metric on each split, averaged, the signed ones by their size       chainSplitNull
 
-two samples (s, p) and (s', p)
+two samples
 -> a statistic on them and on shuffles of their pooled draws             permutationNull
+-> refused if the statistic or the shuffles' statistics hold a NaN       Comparison
 -> the share of the shuffles' statistics at or above it                  Comparison.p_value
 """
 
@@ -20,6 +21,16 @@ from dataclasses import dataclass
 import numpy as np
 
 from bayesvet import agreement
+
+# =====================================================================================
+# statistics and chain splits
+# =====================================================================================
+
+# a function of a method's draws and a reference's, a float or one value per parameter
+TwoSampleStatistic = Callable[[np.ndarray, np.ndarray], float | np.ndarray]
+
+# the chains of each split's method half and reference half
+_SPLITS = (((0, 1), (2, 3)), ((0, 2), (1, 3)), ((0, 3), (1, 2)))
 
 # =====================================================================================
 # the comparison
@@ -52,16 +63,12 @@ class Comparison:
 # the chain-split null
 # =====================================================================================
 
-# the chains of each split's method half and reference half
-_SPLITS = (((0, 1), (2, 3)), ((0, 2), (1, 3)), ((0, 3), (1, 2)))
 
-
-def chainSplitNull(
-    metric: Callable[[np.ndarray, np.ndarray], float | np.ndarray], chains: np.ndarray
-) -> float | np.ndarray:
+def chainSplitNull(metric: TwoSampleStatistic, chains: np.ndarray) -> float | np.ndarray:
     """The metric's score on the three chain splits, averaged.
     The mean difference is averaged by its absolute size and the sigma ratio by its absolute
     logarithm, so a signed floor does not average to no difference.
+    Both are recognized by identity, so a wrapped one is averaged as it is.
     """
     scores = np.array([metric(method, reference) for method, reference in splitChains(chains)])
     if metric is agreement.meanDifference:
@@ -78,8 +85,8 @@ def splitChains(chains: np.ndarray) -> tuple[tuple[np.ndarray, np.ndarray], ...]
         raise ValueError(f'the chain splits take four chains, not {len(chains)}')
     splits = []
     for method_chains, reference_chains in _SPLITS:
-        method = np.concatenate([chains[chain] for chain in method_chains])  # (2s, p)
-        reference = np.concatenate([chains[chain] for chain in reference_chains])  # (2s, p)
+        method = np.concatenate(chains[list(method_chains)])  # (2s, p)
+        reference = np.concatenate(chains[list(reference_chains)])  # (2s, p)
         splits.append((method, reference))
     return tuple(splits)
 
@@ -90,7 +97,7 @@ def splitChains(chains: np.ndarray) -> tuple[tuple[np.ndarray, np.ndarray], ...]
 
 
 def permutationNull(
-    statistic: Callable[[np.ndarray, np.ndarray], float | np.ndarray],
+    statistic: TwoSampleStatistic,
     a: np.ndarray,
     b: np.ndarray,
     rng: np.random.Generator,
@@ -98,12 +105,13 @@ def permutationNull(
 ) -> Comparison:
     """The statistic on the two samples, beside its null: the statistic on shuffles of their
     pooled draws, each split back at the first sample's size.
+    The p-value counts only the upper tail, so it suits a statistic that grows with the
+    difference (e.g. W1 or C2ST).
     """
     observed = statistic(a, b)
     pooled = np.concatenate([a, b])  # (s + s', p)
     null = np.empty((permutations, *np.shape(observed)))  # (permutations,) or (permutations, p)
     for permutation in range(permutations):
-        order = rng.permutation(len(pooled))  # (s + s',)
-        shuffled = pooled[order]  # (s + s', p)
+        shuffled = rng.permutation(pooled)  # (s + s', p)
         null[permutation] = statistic(shuffled[: len(a)], shuffled[len(a) :])
     return Comparison(statistic=observed, null=null)
