@@ -33,6 +33,11 @@ dev = [
     "hypothesis",
     "ruff",
 ]
+experiments = [
+    "matplotlib>=3.11",
+    "ipykernel",
+    "nbconvert",
+]
 
 [build-system]
 requires = ["hatchling>=1.27"]  # PEP 639 license expression and license files
