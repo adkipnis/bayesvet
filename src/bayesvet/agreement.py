@@ -6,8 +6,8 @@ pipeline:
 ---------
 draws and a reference, scored per parameter
 -> refused if a draw is not finite                       _refuseNonFinite
--> W1 per parameter in reference SDs                     wasserstein
 -> the reference's SD per parameter, the unit            _measureSd
+-> W1 per parameter in reference SDs                     wasserstein
 -> the difference of their means in reference SDs        meanDifference
 -> the ratio of their SDs                                sigmaRatio
 -> each reference draw's PIT among the method's draws    pitDistance, _rankAmong
@@ -67,9 +67,9 @@ def sigmaRatio(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
 
 
 def pitDistance(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
-    """Twice the area between the distribution function of the reference draws' PITs
-    and the diagonal, per parameter.
-    It is near 0 when the method's draws have the reference's shape,
+    """Twice the area between the distribution function of the reference draws'
+    probability integral transforms (PITs) and the diagonal, per parameter.
+    It is near 0 when the method's draws follow the reference's distribution,
     and 1 when the two samples are disjoint.
     """
     _refuseNonFinite(draws, reference)
@@ -93,11 +93,11 @@ def _rankAmong(values: np.ndarray, draws: np.ndarray) -> np.ndarray:
     ranks = np.full(values.shape, np.nan)  # (s, p)
     for parameter in range(values.shape[1]):
         ordered = np.sort(draws[~np.isnan(draws[:, parameter]), parameter])
-        shown = ~np.isnan(values[:, parameter])
-        shown_values = values[shown, parameter]
-        below = np.searchsorted(ordered, shown_values, side='left')
-        at_or_below = np.searchsorted(ordered, shown_values, side='right')
-        ranks[shown, parameter] = (below + at_or_below) / 2 / len(ordered)
+        observed = ~np.isnan(values[:, parameter])
+        observed_values = values[observed, parameter]
+        below = np.searchsorted(ordered, observed_values, side='left')
+        at_or_below = np.searchsorted(ordered, observed_values, side='right')
+        ranks[observed, parameter] = (below + at_or_below) / 2 / len(ordered)
     return ranks  # (s, p)
 
 
@@ -107,9 +107,9 @@ def _rankAmong(values: np.ndarray, draws: np.ndarray) -> np.ndarray:
 
 
 def c2st(draws: np.ndarray, reference: np.ndarray, rng: np.random.Generator) -> float:
-    """A random forest's balanced accuracy at telling the method's draws from the reference's,
-    over five stratified folds, each parameter ranked over both samples
-    and a missing draw ranked below every observed one.
+    """The classifier two-sample test (C2ST), a random forest's balanced accuracy
+    at telling the method's draws from the reference's over five stratified folds,
+    each parameter ranked over both samples and a missing draw ranked below every observed one.
     It follows TabDGP's fidelity.c2st
     (https://github.com/adkipnis/tabdgp/blob/24adc6b/src/tabdgp/fidelity.py).
     Unlike sbi's c2st (https://github.com/sbi-dev/sbi/blob/v0.27.0/sbi/utils/metrics.py),
