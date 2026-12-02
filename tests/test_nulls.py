@@ -73,7 +73,7 @@ CHAIN_SPLIT_NULLS = [
 
 @pytest.mark.parametrize(('metric', 'expected'), CHAIN_SPLIT_NULLS)
 def test_the_chain_split_null_averages_the_three_splits_scored_by_hand(
-    metric: nulls.TwoSampleStatistic, expected: float
+    metric: nulls.Metric, expected: float
 ) -> None:
     """W1's row also catches swapped halves,
     which the absolute size and the absolute logarithm cannot see.
