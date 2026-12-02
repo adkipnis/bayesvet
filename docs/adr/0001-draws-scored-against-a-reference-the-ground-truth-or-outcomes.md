@@ -44,7 +44,7 @@ It knows no model, likelihood, prior or pass mark.
    - the permutation null reruns any two-sample statistic on shuffled sample labels. Its p-value is (k + 1)/(B + 1) for k of B permuted statistics at or above the observed one (see [Phipson and Smyth 2010](https://doi.org/10.2202/1544-6115.1585)).
 9. An experiment in `experiments/` settles the classifier and the PIT distance's form, by the grid and the rules that MixedBench's ADR 0005 fixed before the run.
    Its challengers live in `experiments/`, never in the package.
-10. Releases stay at 0.x until the experiment settles the forms. Then a change to the numbers a released function returns is a major release, and a new function is a minor one.
+10. The first release is 0.1.0, once the experiment settles the forms. From then on, a change to the numbers a released function returns is a minor release (0.1 to 0.2), and a new function is a patch.
 
 ## Considered options
 
@@ -57,7 +57,7 @@ It knows no model, likelihood, prior or pass mark.
 | joint metric | C2ST | maximum mean discrepancy (MMD) |
 | moments | the mean and the SD | higher moments, correlations |
 | null for MCMC draws | the chain split | permutations |
-| a consumer's pin | a range of majors | an exact version |
+| a consumer's pin | a range of patches | an exact version |
 
 1. **Home:**
    - A MixedBench module would pull MixedBench's data readers (pyreadr, rdata, pyreadstat) into MetaBeta and TabDGP.
