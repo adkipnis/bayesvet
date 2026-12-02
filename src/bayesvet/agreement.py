@@ -1,4 +1,4 @@
-"""agreement.py defines how a method's draws are compared with a reference's draws.
+"""agreement.py defines how a candidate's draws are compared with a reference's draws.
 
 Each metric takes the posterior draws of a candidate method and of a reference sampler.
 The two may differ in their number of draws.
@@ -23,27 +23,27 @@ from sklearn.model_selection import StratifiedKFold, cross_val_score
 # =====================================================================================
 
 
-def meanDifference(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
-    """The method's posterior mean minus the reference's (normalized by reference SDs)."""
-    _refuseNonFinite(draws, reference)
-    difference = draws.mean(axis=0) - reference.mean(axis=0)  # (p,)
+def meanDifference(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
+    """The candidate's posterior mean minus the reference's (normalized by reference SDs)."""
+    _refuseNonFinite(candidate, reference)
+    difference = candidate.mean(axis=0) - reference.mean(axis=0)  # (p,)
     return difference / _measureSd(reference)  # (p,)
 
 
-def sigmaRatio(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
-    """The method's posterior SD over the reference's."""
-    _refuseNonFinite(draws, reference)
-    return _measureSd(draws) / _measureSd(reference)  # (p,)
+def sigmaRatio(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
+    """The candidate's posterior SD over the reference's."""
+    _refuseNonFinite(candidate, reference)
+    return _measureSd(candidate) / _measureSd(reference)  # (p,)
 
 
-def pitDistance(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
+def pitDistance(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
     """Twice the area between the distribution function of the reference draws'
     probability integral transforms (PITs) and the diagonal, per parameter.
-    It is near 0 when the method's draws follow the reference's distribution,
+    It is near 0 when the candidate's draws follow the reference's distribution,
     and 1 when the two samples are disjoint.
     """
-    _refuseNonFinite(draws, reference)
-    pits = _rankAmong(reference, draws)  # (s', p)
+    _refuseNonFinite(candidate, reference)
+    pits = _rankAmong(reference, candidate)  # (s', p)
     p = reference.shape[1]
     # the distribution function is k/s' between the k-th and the (k+1)-th smallest PIT,
     # from 0 up to 1
@@ -56,13 +56,13 @@ def pitDistance(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
     return np.sum(upper * np.abs(upper) - lower * np.abs(lower), axis=0)  # (p,)
 
 
-def wasserstein(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
+def wasserstein(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
     """The Wasserstein-1 distance per parameter (normalized by reference SDs)."""
-    _refuseNonFinite(draws, reference)
+    _refuseNonFinite(candidate, reference)
     p = reference.shape[1]
     distance = np.empty(p)  # (p,)
     for parameter in range(p):
-        distance[parameter] = wasserstein_distance(draws[:, parameter], reference[:, parameter])
+        distance[parameter] = wasserstein_distance(candidate[:, parameter], reference[:, parameter])
     return distance / _measureSd(reference)  # (p,)
 
 
@@ -71,9 +71,9 @@ def wasserstein(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
 # =====================================================================================
 
 
-def c2st(draws: np.ndarray, reference: np.ndarray, rng: np.random.Generator) -> float:
+def c2st(candidate: np.ndarray, reference: np.ndarray, rng: np.random.Generator) -> float:
     """The classifier two-sample test (C2ST), a random forest's balanced accuracy
-    at telling the method's draws from the reference's over five stratified folds,
+    at telling the candidate's draws from the reference's over five stratified folds,
     each parameter ranked over both samples and a missing draw ranked below every observed one.
     It follows TabDGP's fidelity.c2st
     (https://github.com/adkipnis/tabdgp/blob/24adc6b/src/tabdgp/fidelity.py).
@@ -81,8 +81,8 @@ def c2st(draws: np.ndarray, reference: np.ndarray, rng: np.random.Generator) -> 
     it ranks instead of z-scoring, stratifies the folds and balances the accuracy,
     so chance stays at 0.5 at unequal sizes.
     """
-    pooled = np.concatenate([draws, reference])  # (s + s', p)
-    labels = np.repeat([0, 1], [len(draws), len(reference)])  # (s + s',)
+    pooled = np.concatenate([candidate, reference])  # (s + s', p)
+    labels = np.repeat([0, 1], [len(candidate), len(reference)])  # (s + s',)
     # a rank (r - 1/2)/N among the N observed pooled draws, and a missing draw at -1
     ranks = _rankAmong(pooled, pooled)  # (s + s', p)
     ranks[np.isnan(ranks)] = -1.0
@@ -100,9 +100,9 @@ def c2st(draws: np.ndarray, reference: np.ndarray, rng: np.random.Generator) -> 
 # =====================================================================================
 
 
-def _refuseNonFinite(draws: np.ndarray, reference: np.ndarray) -> None:
+def _refuseNonFinite(candidate: np.ndarray, reference: np.ndarray) -> None:
     """Raises if a draw is NaN or infinite, since a failed sampler yields no score."""
-    for name, sample in (('method', draws), ('reference', reference)):
+    for name, sample in (('candidate', candidate), ('reference', reference)):
         if not np.all(np.isfinite(sample)):
             raise ValueError(f'a draw of the {name} is not finite')
 
