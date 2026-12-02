@@ -4,7 +4,6 @@ the permutation null and its comparison.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from functools import partial
 
 import numpy as np
@@ -74,7 +73,7 @@ CHAIN_SPLIT_NULLS = [
 
 @pytest.mark.parametrize(('metric', 'expected'), CHAIN_SPLIT_NULLS)
 def test_the_chain_split_null_averages_the_three_splits_scored_by_hand(
-    metric: Callable[[np.ndarray, np.ndarray], float | np.ndarray], expected: float
+    metric: nulls.TwoSampleStatistic, expected: float
 ) -> None:
     """W1's row also catches swapped halves,
     which the absolute size and the absolute logarithm cannot see.
