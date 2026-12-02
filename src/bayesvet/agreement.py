@@ -1,18 +1,20 @@
 """agreement.py defines how a method's draws are compared with a reference's draws.
 
-Each metric takes the method's draws (s, p) and the reference's (s', p), where s and s' may differ.
+Each metric takes the method's draws and the reference's, whose counts may differ.
 
 pipeline:
 ---------
-draws (s, p) and a reference (s', p)
+draws and a reference, scored per parameter
 -> refused if a draw is not finite                       _refuseNonFinite
 -> W1 per parameter in reference SDs                     wasserstein
 -> the reference's SD per parameter, the unit            _measureSd
 -> the difference of their means in reference SDs        meanDifference
 -> the ratio of their SDs                                sigmaRatio
 -> each reference draw's PIT among the method's draws    pitDistance, _rankAmong
--> the area between the PITs' distribution function
-   and the diagonal                                      _measureArea
+-> twice the area between the PITs' distribution
+   function and the diagonal                             pitDistance
+
+draws and a reference, scored jointly
 -> each draw's rank among both samples                   c2st, _rankAmong
 -> a forest's balanced accuracy over five folds          c2st
 """
@@ -72,35 +74,31 @@ def pitDistance(draws: np.ndarray, reference: np.ndarray) -> np.ndarray:
     """
     _refuseNonFinite(draws, reference)
     pits = _rankAmong(reference, draws)  # (s', p)
-    return 2 * _measureArea(pits)  # (p,)
+    p = reference.shape[1]
+    # the distribution function is k/s' between the k-th and the (k+1)-th smallest PIT,
+    # from 0 up to 1
+    ordered = np.sort(pits, axis=0)  # (s', p)
+    edges = np.concatenate([np.zeros((1, p)), ordered, np.ones((1, p))])  # (s' + 2, p)
+    levels = np.arange(len(reference) + 1)[:, None] / len(reference)  # (s' + 1, 1)
+    # twice the area between u and a level c from a to b is G(b - c) - G(a - c) for G(x) = x|x|
+    upper = edges[1:] - levels  # (s' + 1, p)
+    lower = edges[:-1] - levels  # (s' + 1, p)
+    return np.sum(upper * np.abs(upper) - lower * np.abs(lower), axis=0)  # (p,)
 
 
 def _rankAmong(values: np.ndarray, draws: np.ndarray) -> np.ndarray:
     """Each value's share of the observed draws below it, per parameter (a tie counts half).
     It is NaN where the value is missing.
     """
-    ranks = np.full(values.shape, np.nan)  # (n, p)
+    ranks = np.full(values.shape, np.nan)  # (s, p)
     for parameter in range(values.shape[1]):
         ordered = np.sort(draws[~np.isnan(draws[:, parameter]), parameter])
         shown = ~np.isnan(values[:, parameter])
-        below = np.searchsorted(ordered, values[shown, parameter], side='left')
-        at_or_below = np.searchsorted(ordered, values[shown, parameter], side='right')
+        shown_values = values[shown, parameter]
+        below = np.searchsorted(ordered, shown_values, side='left')
+        at_or_below = np.searchsorted(ordered, shown_values, side='right')
         ranks[shown, parameter] = (below + at_or_below) / 2 / len(ordered)
-    return ranks  # (n, p)
-
-
-def _measureArea(pits: np.ndarray) -> np.ndarray:
-    """The area between the PITs' distribution function and the diagonal, per parameter."""
-    n, p = pits.shape
-    # the distribution function is k/n between the k-th and the (k+1)-th smallest PIT,
-    # from 0 up to 1
-    ordered = np.sort(pits, axis=0)  # (n, p)
-    edges = np.concatenate([np.zeros((1, p)), ordered, np.ones((1, p))])  # (n + 2, p)
-    levels = np.arange(n + 1)[:, None] / n  # (n + 1, 1)
-    # the area between u and a level c from a to b is G(b - c) - G(a - c) for G(x) = x|x|/2
-    upper = edges[1:] - levels  # (n + 1, p)
-    lower = edges[:-1] - levels  # (n + 1, p)
-    return np.sum(upper * np.abs(upper) - lower * np.abs(lower), axis=0) / 2  # (p,)
+    return ranks  # (s, p)
 
 
 # =====================================================================================
@@ -110,11 +108,12 @@ def _measureArea(pits: np.ndarray) -> np.ndarray:
 
 def c2st(draws: np.ndarray, reference: np.ndarray, rng: np.random.Generator) -> float:
     """A random forest's balanced accuracy at telling the method's draws from the reference's,
-    over five stratified folds, each parameter ranked over both samples.
-    It is moved from TabDGP's fidelity.c2st
-    (https://github.com/adkipnis/tabdgp/blob/24adc6b/src/tabdgp/fidelity.py),
-    which follows sbi's c2st (https://github.com/sbi-dev/sbi/blob/v0.27.0/sbi/utils/metrics.py)
-    but ranks instead of z-scoring, stratifies the folds and balances the accuracy,
+    over five stratified folds, each parameter ranked over both samples
+    and a missing draw ranked below every observed one.
+    It follows TabDGP's fidelity.c2st
+    (https://github.com/adkipnis/tabdgp/blob/24adc6b/src/tabdgp/fidelity.py).
+    Unlike sbi's c2st (https://github.com/sbi-dev/sbi/blob/v0.27.0/sbi/utils/metrics.py),
+    it ranks instead of z-scoring, stratifies the folds and balances the accuracy,
     so chance stays at 0.5 at unequal sizes.
     """
     pooled = np.concatenate([draws, reference])  # (s + s', p)
