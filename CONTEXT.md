@@ -46,4 +46,4 @@ A score's floor: the score a metric takes when both samples come from one distri
 The score of two of a reference's four chains against the other two, averaged over the three splits.
 
 **Permutation null**:
-The scores of a two-sample statistic on shuffled sample labels.
+The scores of a metric on shuffled sample labels.
