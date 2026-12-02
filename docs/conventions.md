@@ -281,4 +281,4 @@ agreement -> nulls
 
 ### Arrays and tensors
 
-- **Shape letters:** `c` counts a reference's chains, beside the shared letters.
+- **Shape letters:** `c` counts a reference's chains and `s'` its draws, beside the shared letters.
