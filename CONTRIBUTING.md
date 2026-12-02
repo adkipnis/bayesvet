@@ -45,8 +45,8 @@ docs/           the conventions
 
 Three rules keep the scores trustworthy:
 
-- **Stable numbers:** from 1.0 on, the numbers a released function returns change only in a major
-  release, after an issue, since benchmarks freeze their nulls on them.
+- **Stable numbers:** from 0.1.0 on, the numbers a released function returns change only in a minor
+  release (0.1 to 0.2), after an issue, since benchmarks freeze their nulls on them.
 - **Written from scratch:** sbi, BayesFlow and metabeta's `evaluation` are read for ideas and never
   copied, and a function they inspired says so in a comment.
 - **Arrays in, numbers out:** `src/` knows no model, likelihood, prior or pass mark, and imports
