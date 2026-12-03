@@ -278,7 +278,7 @@ agreement -> nulls
 
 | module | owns | imported by |
 |---|---|---|
-| `agreement` | how draws are compared with a reference: the SD unit (ddof=1), the refusal of non-finite draws, each reference draw's PIT among the candidate's draws, and C2ST's pooled ranks (a NaN at -1), forest and folds | `nulls`, the package's `__init__` |
+| `agreement` | how draws are compared with a reference: the SD unit (ddof=1), the refusal of non-finite draws, and C2ST's pooled ranks (a NaN at -1), forest and folds | `nulls`, the package's `__init__` |
 | `nulls` | a score's floor: the three chain splits with chain 0 in the candidate half, the mean difference averaged by its absolute size and the sigma ratio by its absolute logarithm, the shuffles of the pooled draws at the samples' sizes, and `Comparison` with its refusal of a NaN and its p-value (k + 1)/(B + 1) | the package's `__init__` |
 
 ### Changing code
