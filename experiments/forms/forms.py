@@ -203,7 +203,7 @@ def _scoreSplits(
             case 'w1':
                 scores.append(agreement.wasserstein(candidate, reference))
             case 'pit':
-                scores.append(agreement.pitDistance(candidate, reference))
+                scores.append(pitDistance(candidate, reference))
             case 'quantiles':
                 scores.append(quantileDistance(candidate, reference))
             case 'forest':
@@ -313,6 +313,29 @@ def _drawRows(
 # the challengers
 # =====================================================================================
 
+
+def pitDistance(
+    candidate: np.ndarray,  # (s, p)
+    reference: np.ndarray,  # (s', p)
+) -> np.ndarray:
+    """Twice the area between the distribution function of the reference draws' PITs
+    and the diagonal (0 for equal distributions, 1 for disjoint samples).
+    """
+    pits = _computePits(candidate, reference)  # (s', p)
+    p = reference.shape[1]
+    # the PITs' distribution function is a staircase: k/s' from the k-th to the (k+1)-th smallest
+    ordered = np.sort(pits, axis=0)  # (s', p)
+    starts = np.concatenate([np.zeros((1, p)), ordered])  # (s' + 1, p)
+    ends = np.concatenate([ordered, np.ones((1, p))])  # (s' + 1, p)
+    heights = np.arange(len(reference) + 1)[:, None] / len(reference)  # (s' + 1, 1)
+    gap_at_end = ends - heights  # (s' + 1, p)
+    gap_at_start = starts - heights  # (s' + 1, p)
+    # twice the area between a step of height c from a to b and the diagonal
+    # is the integral of 2|u - c| from a to b: (b - c)|b - c| - (a - c)|a - c|
+    twice_areas = gap_at_end * np.abs(gap_at_end) - gap_at_start * np.abs(gap_at_start)
+    return twice_areas.sum(axis=0)  # (p,)
+
+
 # the five quantiles of MetaBeta's rank-MAD
 QUANTILES = (0.1, 0.25, 0.5, 0.75, 0.9)
 
@@ -326,17 +349,27 @@ def quantileDistance(
     It follows MetaBeta's rank-MAD (metabeta's experiments/evaluation/real_posterior.py),
     but per parameter instead of pooled over a problem's parameters.
     """
+    pits = _computePits(candidate, reference)  # (s', p)
+    quantiles = np.quantile(pits, QUANTILES, axis=0)  # (5, p)
+    gaps = np.abs(quantiles - np.array(QUANTILES)[:, None])  # (5, p)
+    return gaps.mean(axis=0)  # (p,)
+
+
+def _computePits(
+    candidate: np.ndarray,  # (s, p)
+    reference: np.ndarray,  # (s', p)
+) -> np.ndarray:
+    """Each reference draw's probability integral transform (PIT):
+    its share of the candidate's draws below it, a tie counting half.
+    """
     pits = np.empty(reference.shape)  # (s', p)
     p = reference.shape[1]
     for parameter in range(p):
         ordered = np.sort(candidate[:, parameter])
         below = np.searchsorted(ordered, reference[:, parameter], side='left')
         at_or_below = np.searchsorted(ordered, reference[:, parameter], side='right')
-        # a tie counts half, as in agreement's PITs
         pits[:, parameter] = (below + at_or_below) / 2 / len(ordered)
-    quantiles = np.quantile(pits, QUANTILES, axis=0)  # (5, p)
-    gaps = np.abs(quantiles - np.array(QUANTILES)[:, None])  # (5, p)
-    return gaps.mean(axis=0)  # (p,)
+    return pits  # (s', p)
 
 
 def c2stMlp(

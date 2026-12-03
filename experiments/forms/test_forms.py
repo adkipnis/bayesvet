@@ -117,6 +117,32 @@ def test_a_bulk_change_moves_only_the_draws_between_the_quartiles(
 # the challengers
 # =====================================================================================
 
+# worked by hand: a reference draw's PIT is the share of the candidate's draws below it,
+# a tie counting half, and the distance is twice the area between the PITs'
+# distribution function and the diagonal
+WORKED_PIT_DISTANCES = [
+    pytest.param(
+        [1.0, 2.0, 3.0, 4.0], [2.0, 5.0], 13 / 32, id='a tie: PITs 3/8 and 1, area 9/128 + 17/128'
+    ),
+    pytest.param(
+        [1.0, 2.0, 3.0, 4.0],
+        [1.0, 2.0, 3.0, 4.0],
+        1 / 8,
+        id='equal samples: PITs 1/8, 3/8, 5/8, 7/8, area 1/16, so 1/(2s) and not 0',
+    ),
+    pytest.param([0.0, 1.0], [2.0, 3.0], 1.0, id='disjoint, the reference above: PITs 1, area 1/2'),
+    pytest.param([2.0, 3.0], [0.0, 1.0], 1.0, id='disjoint, the reference below: PITs 0, area 1/2'),
+]
+
+
+@pytest.mark.parametrize(('candidate', 'reference', 'expected'), WORKED_PIT_DISTANCES)
+def test_the_pit_distance_is_twice_the_area_between_the_pits_distribution_and_the_diagonal(
+    candidate: list[float], reference: list[float], expected: float
+) -> None:
+    distance = forms.pitDistance(np.array(candidate)[:, None], np.array(reference)[:, None])
+    assert distance == pytest.approx([expected])
+
+
 # the candidate's draws 1 to 4 put the reference's 1.5, 2.5 and 3.5 at the PITs 1/4, 1/2 and 3/4,
 # whose 10, 25, 50, 75 and 90% quantiles by linear interpolation are 0.3, 0.375, 0.5, 0.625
 # and 0.7, off by 0.2, 0.125, 0, 0.125 and 0.2, which average 0.13
