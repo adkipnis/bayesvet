@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted, amended 2026-12-03
 date: 2026-12-01
 ---
 
@@ -33,6 +33,8 @@ It knows no model, likelihood, prior or pass mark.
    - the mean difference: the method's posterior mean minus the reference's, in reference SDs.
    - the sigma ratio: the method's posterior SD over the reference's.
    - the PIT distance: each reference draw is ranked within the method's draws, which is its probability integral transform (PIT), and the distance is twice the area between the ranks' distribution function and the diagonal. It is 0 for the same shape and 1 for disjoint samples.
+
+   > Amended 2026-12-03 below: the PIT distance leaves the package, so three metrics are computed per parameter.
 7. The classifier two-sample test (C2ST) scores the parameters jointly, as TabDGP's `c2st` does (see [sbi's `c2st`](https://github.com/sbi-dev/sbi/blob/v0.27.0/sbi/utils/metrics.py)):
    - each column is ranked over both samples.
    - scikit-learn's random forest runs with its default settings.
@@ -42,8 +44,12 @@ It knows no model, likelihood, prior or pass mark.
    - the chain-split null scores two of a reference's four chains against the other two and averages over the three splits. The half that holds chain 0 plays the method.
    - the chain-split null of the mean difference is its mean absolute size. The sigma ratio's is its mean absolute logarithm, reported as a ratio of at least 1.
    - the permutation null reruns any two-sample statistic on shuffled sample labels. Its p-value is (k + 1)/(B + 1) for k of B permuted statistics at or above the observed one (see [Phipson and Smyth 2010](https://doi.org/10.2202/1544-6115.1585)).
+
+   > Amended 2026-12-03 below: the half that holds chain 0 plays the candidate, and the permutation null reruns any metric.
 9. An experiment in `experiments/` settles the classifier and the PIT distance's form, by the grid and the rules that MixedBench's ADR 0005 fixed before the run.
    Its challengers live in `experiments/`, never in the package.
+
+   > Settled 2026-12-03 below: the forest stays, and the PIT distance leaves the package.
 10. The first release is 0.1.0, once the experiment settles the forms. From then on, a change to the numbers a released function returns is a minor release (0.1 to 0.2), and a new function is a patch.
 
 ## Considered options
@@ -94,3 +100,26 @@ It knows no model, likelihood, prior or pass mark.
   - It computes the nulls with BayesVet.
 - **MetaBeta:** reads metabeta 0.9.0's `evaluation` for ideas only.
   - Correctness and prediction are written from scratch.
+
+## Amendment 2026-12-03: the experiment settles the forms (#2)
+
+The experiment in [`experiments/forms`](../../experiments/forms/forms.ipynb) scored every problem of MixedBench's suite 1.1 by the grid and rules of MixedBench's ADR 0005.
+A metric detected a perturbation on a problem when its score, averaged over the three chain splits, exceeded the largest of its three null scores.
+A challenger replaced its default if it led by 10 points of detection rate at some size and trailed by 10 points at none.
+
+1. The random forest stays as C2ST's classifier.
+   - sbibm's network detected the permuted columns on at most 4.5 points more of the problems, and it never trailed.
+   - On the 333 problems with at most five parameters, the network led by 10.2 to 11.7 points at every share, but the rule reads the suite as a whole.
+2. The PIT distance keeps its form, the doubled area, over MetaBeta's five quantiles.
+   - The five quantiles led by at most 8.5 points, on a spread inflated by 1.1, and they missed a change confined to the bulk until it moved the draws all the way.
+3. The PIT distance leaves the package, so W1, the mean difference and the sigma ratio are the metrics per parameter.
+   - On ADR 0005's grid, it led W1 by at most 2.1 points, on the smallest shift, and trailed by up to 21.2 points, on a spread inflated by 1.1.
+   - Two more rules took the place of ADR 0005's clause on curves that read more clearly. They were fixed after these results and before their run, and the PIT distance would have stayed on passing either.
+   - On a change confined to the bulk, where it weighs the draws most, it led W1 at every size, but by at most 8.7 points.
+   - Its floor lay within a factor of 1.5 of its median floor on 73.6% of the suite's parameters and W1's on 81.2%, so a raw PIT distance reads no more alike across parameters.
+4. The names follow the glossary: the half that holds chain 0 plays the candidate, and the permutation null reruns any metric.
+
+- **MixedBench:** scores three numbers per parameter instead of four.
+- **The PIT distance:** the [`pit-distance`](../../experiments/pit-distance/pit-distance.ipynb) notebook keeps its derivation and reruns at its own commit.
+  - Decision 6 called it 0 for the same shape, but it is 0 only for equal distributions.
+  - It is symmetric in the two samples up to ties, at least Cliff's delta and equal to it under a pure shift, and it stops at 1 once the samples are disjoint, where W1 keeps growing.
