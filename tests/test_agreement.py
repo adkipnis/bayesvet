@@ -1,5 +1,5 @@
-"""The agreement module's seams: the mean difference, the sigma ratio, W1, the PIT distance
-and C2ST, each on a candidate's draws against a reference's draws.
+"""The agreement module's seams: the mean difference, the sigma ratio, W1 and C2ST,
+each on a candidate's draws against a reference's draws.
 """
 
 from __future__ import annotations
@@ -69,37 +69,10 @@ def test_the_sigma_ratio_is_the_scale_of_the_candidate_against_the_reference(
     assert ratio == pytest.approx([expected, expected])
 
 
-# worked by hand: a reference draw's PIT is the share of the candidate's draws below it,
-# a tie counting half, and the distance is twice the area between the PITs'
-# distribution function and the diagonal
-WORKED_PIT_DISTANCES = [
-    pytest.param(
-        [1.0, 2.0, 3.0, 4.0], [2.0, 5.0], 13 / 32, id='a tie: PITs 3/8 and 1, area 9/128 + 17/128'
-    ),
-    pytest.param(
-        [1.0, 2.0, 3.0, 4.0],
-        [1.0, 2.0, 3.0, 4.0],
-        1 / 8,
-        id='equal samples: PITs 1/8, 3/8, 5/8, 7/8, area 1/16, so 1/(2s) and not 0',
-    ),
-    pytest.param([0.0, 1.0], [2.0, 3.0], 1.0, id='disjoint, the reference above: PITs 1, area 1/2'),
-    pytest.param([2.0, 3.0], [0.0, 1.0], 1.0, id='disjoint, the reference below: PITs 0, area 1/2'),
-]
-
-
-@pytest.mark.parametrize(('candidate', 'reference', 'expected'), WORKED_PIT_DISTANCES)
-def test_the_pit_distance_is_twice_the_area_between_the_pits_distribution_and_the_diagonal(
-    candidate: list[float], reference: list[float], expected: float
-) -> None:
-    distance = agreement.pitDistance(np.array(candidate)[:, None], np.array(reference)[:, None])
-    assert distance == pytest.approx([expected])
-
-
 PER_PARAMETER = [
     pytest.param(agreement.meanDifference, id='mean difference'),
     pytest.param(agreement.sigmaRatio, id='sigma ratio'),
     pytest.param(agreement.wasserstein, id='W1'),
-    pytest.param(agreement.pitDistance, id='PIT distance'),
 ]
 
 
@@ -146,39 +119,6 @@ def _samples(
 
 # strictly increasing maps that keep distinct whole numbers apart in floating point
 MONOTONE = st.sampled_from([np.exp, np.cbrt, np.arctan])
-
-
-@given(samples=_samples(), transform=MONOTONE)
-def test_a_monotone_transform_leaves_the_pit_distance_unchanged(
-    samples: tuple[np.ndarray, np.ndarray], transform: np.ufunc
-) -> None:
-    """The PITs depend only on the order of the draws, ties included."""
-    candidate, reference = samples
-    before = agreement.pitDistance(candidate, reference)
-    after = agreement.pitDistance(transform(candidate), transform(reference))
-    assert np.array_equal(before, after)
-
-
-@st.composite
-def _distinctSamples(draw: st.DrawFn) -> tuple[np.ndarray, np.ndarray]:
-    """A candidate and a reference of one parameter, 2 to 40 draws between them, no two equal."""
-    pooled = draw(st.lists(st.integers(-100, 100), min_size=2, max_size=40, unique=True))
-    s = draw(st.integers(1, len(pooled) - 1))
-    draws = np.array(pooled, dtype=float)[:, None]  # (s + s', 1)
-    return draws[:s], draws[s:]
-
-
-@given(samples=_distinctSamples())
-def test_the_pit_distance_is_symmetric_in_samples_without_ties(
-    samples: tuple[np.ndarray, np.ndarray],
-) -> None:
-    """Ranking either sample among the other traces one path through the pooled order,
-    so without ties both directions enclose the same area with the diagonal.
-    """
-    candidate, reference = samples
-    forward = agreement.pitDistance(candidate, reference)
-    backward = agreement.pitDistance(reference, candidate)
-    assert forward == pytest.approx(backward, abs=1e-12)
 
 
 def test_samples_disjoint_on_every_parameter_score_a_c2st_of_1() -> None:

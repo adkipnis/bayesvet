@@ -12,8 +12,8 @@ or amortized inference) against a reference posterior, the ground truth or obser
 ## Panels
 
 - **Agreement:** a method's draws against a reference's draws, by the Wasserstein-1 distance, the
-  mean difference, the sigma ratio, the probability integral transform (PIT) distance and a
-  classifier two-sample test (C2ST), each beside a null from chain splits or permutations.
+  mean difference, the sigma ratio and a classifier two-sample test (C2ST), each beside a null
+  from chain splits or permutations.
 - **Correctness:** the calibration and recovery of posteriors against the ground truth, over many
   simulated datasets.
 - **Prediction:** predictive draws or a pointwise log-likelihood against observed outcomes.

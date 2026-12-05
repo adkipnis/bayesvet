@@ -14,3 +14,6 @@ CLAUDE.local.md
 ROADMAP.md
 next.md
 lab/
+
+# the forms experiment's per-task tables and logs on the cluster
+experiments/forms/work/

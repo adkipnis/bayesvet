@@ -97,8 +97,9 @@ After Ousterhout, *A Philosophy of Software Design*.
   lists them in `__all__`.
 - **Modern typing:** `X | Y`, built-in generics, `from __future__ import annotations`.
 - **Fixed options:** `Literal[...]`, a type alias once it repeats.
-- **Config models:** Pydantic. A check a type can state is a constraint (`PositiveFloat`,
-  `Field(ge=3)`); `__post_init__` or a model validator holds only the checks across fields.
+- **Config models:** Pydantic, rejecting unknown fields (`extra='forbid'`).
+  A check a type can state is a constraint (`PositiveFloat`, `Field(ge=3)`);
+  `__post_init__` or a model validator holds only the checks across fields.
 
 ### Control flow
 
@@ -112,6 +113,8 @@ After Ousterhout, *A Philosophy of Software Design*.
   `next()` on a generator.
 - **One loop:** fills its result as it goes; a second loop that only repackages the first one's
   output folds into it.
+- **Growing lists:** several items join a list in one `+=` of a list literal, not an `append`
+  each.
 - **Conditional expressions:** `a if c else b` only on a short line.
 - **Lookup tables:** literal dicts or `if` chains, not built by comprehension, `dict.fromkeys`
   or `|`.
@@ -199,7 +202,8 @@ a model specification
   start with what the function does or returns and leave out what the code shows, never a chain
   of `;` clauses. Detail goes into inline comments that say why.
 - **Sources:** cited in a comment: a paper link, or the authors, year and equation number for a
-  formula; a link for code or a method it follows.
+  formula in APA style (`(Salimans & Kingma, 2016)`, `(Durkan et al., 2019, eq. 4)`); a link
+  for code or a method it follows.
 - **Config docstrings:** a config or data class's docstring introduces the concepts its fields
   name, a short bullet each. A field's detail goes into a short trailing comment, required where
   its name does not say what it is.
@@ -253,6 +257,27 @@ Markdown meets the same bar as code: simple, read top to bottom.
 - **Experiments:** `experiments/`, rerunnable scripted studies, tracked and public, rerun with
   flags, never one-off. A lab note moves here once something public rests on it: a released
   behavior, an ADR's reason or a paper's number.
+- **Setup first:** the evaluation setup (data, splits, metric, seeds, planned runs) is listed with
+  each choice's source (a paper, a default, the issue's decision) and fixed before the first
+  result.
+- **Setup lock:** the code records the setup at the first run and refuses a run that differs, so
+  a changed setup starts a new study.
+- **Baseline:** the first run is the plain method or the published configuration, and every
+  result is reported against it.
+- **Comparability key:** each record carries a hash of the data content, splits and metric, and
+  results are ranked against each other only under one key.
+- **Planned runs:** every planned run runs and is reported; none is dropped or stopped early for
+  its result.
+- **No snooping:** a choice read off the scored data (a feature, a threshold, a ranking against
+  the target) is fit inside the training split or tried as a run of its own.
+- **Records:** every run, failures included, appends one line with its config, commit and scores
+  to a JSONL file; tables and leaderboards are generated from it, never edited.
+- **Exact reuse:** a later study builds on a run by loading its recorded config, never by
+  rebuilding it from a description.
+- **Estimate labels:** a score names the data it comes from: cross-validation on the training
+  data, a held-out set or fresh simulations.
+- **Optimism:** a step tuned on the data it is scored on (a threshold, a calibration) is labeled
+  as reading high next to its score.
 
 ## Notebooks
 
@@ -278,7 +303,7 @@ agreement -> nulls
 
 | module | owns | imported by |
 |---|---|---|
-| `agreement` | how draws are compared with a reference: the SD unit (ddof=1), the refusal of non-finite draws, each reference draw's PIT among the candidate's draws, and C2ST's pooled ranks (a NaN at -1), forest and folds | `nulls`, the package's `__init__` |
+| `agreement` | how draws are compared with a reference: the SD unit (ddof=1), the refusal of non-finite draws, and C2ST's pooled ranks (a NaN at -1), forest and folds | `nulls`, the package's `__init__` |
 | `nulls` | a score's floor: the three chain splits with chain 0 in the candidate half, the mean difference averaged by its absolute size and the sigma ratio by its absolute logarithm, the shuffles of the pooled draws at the samples' sizes, and `Comparison` with its refusal of a NaN and its p-value (k + 1)/(B + 1) | the package's `__init__` |
 
 ### Changing code
