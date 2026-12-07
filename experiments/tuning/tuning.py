@@ -57,6 +57,7 @@ import pandas as pd
 from sklearn.base import ClassifierMixin
 from sklearn.model_selection import StratifiedKFold
 from sklearn.neural_network import MLPClassifier
+from threadpoolctl import threadpool_limits
 
 from bayesvet import nulls
 
@@ -193,6 +194,10 @@ TABLES: dict[Part, Path] = {'tuning': DIR / 'tuning.parquet', 'test': DIR / 'tes
 # the CPU seconds per C2ST that a network may take at the 90th percentile of every bin of p
 BOUND = 180.0
 
+# the threads of a C2ST. More threads mostly spin between the small matrix products of a network,
+# and its CPU seconds would count the spinning
+THREADS = 1
+
 # the C2STs of a problem in the tuning: each size of the joint axes on each of three chain splits
 PERTURBATIONS = 3 * sum(len(forms.SIZES[axis]) for axis in forms.JOINT_AXES)
 
@@ -252,6 +257,7 @@ def describe_setup(split: dict[Part, list[str]]) -> dict:
         'caps': forms.CAPS,
         'p_bins': forms.P_BINS,
         'bound': BOUND,
+        'threads': THREADS,
         'margin': forms.MARGIN,
         'resamples': forms.RESAMPLES,
     }
@@ -304,7 +310,8 @@ def score_problem(
             seed = int(forms.seed_generator(f'{key}/{classifier.name}').integers(2**32))
             model = classifier.build(p, seed)
             # both halves hold two chains, so the MLP needs no weights to weigh them alike
-            auc, _, seconds = forms.score_c2st(model, candidate, reference, folds)
+            with threadpool_limits(limits=THREADS):
+                auc, _, seconds = forms.score_c2st(model, candidate, reference, folds)
             rows.append(
                 {
                     'problem': problem,
