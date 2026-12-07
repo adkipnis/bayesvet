@@ -1,46 +1,68 @@
-"""c2st.py stores two samples and the C2ST that TabDGP's fidelity.c2st returns on them,
+"""c2st.py stores two samples and the AUC that the forms experiment's classifiers score on them,
 which agreement.c2st must return too.
 
-It runs once, in the environment of TabDGP's commit 24adc6b:
-    uv run --project <tabdgp> --extra fidelity python tests/fixtures/c2st.py
+It runs once, from the repository root at commit e9afafb:
+    uv run --group experiments python tests/fixtures/c2st.py
 """
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import numpy as np
+from sklearn.model_selection import StratifiedKFold
 
-from tabdgp import fidelity
+# forms.py is a script beside its notebook, not a package module
+sys.path.insert(0, str(Path(__file__).parents[2] / 'experiments' / 'forms'))
 
-# the samples' generator, and the one C2ST draws the forest's and the folds' seeds from.
-# at this sample seed, each slip of C2ST's recipe that was tried moves the statistic
-# (the seeds' order, the scoring, the folds, the labels, the forest's size, z-scores, raw values,
-# ties broken or at their lowest rank, r/N, a missing value at 0 or above every value)
+import forms  # noqa: E402
+
+# the samples' generator, and the one C2ST draws the classifier's and the folds' seeds from
 SAMPLE_SEED = 5
 C2ST_SEED = 1
 
 
-def drawSamples(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
-    """200 draws and 120 reference draws of 3 standard normal parameters, the reference's first
-    shifted by 1.5 SDs, so C2ST lands near 0.7 and not at either end.
-    Values are rounded to one decimal, so ties are common,
-    and a fifth of the first parameter is missing, so where a missing value is ranked matters.
+def draw_samples(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+    """500 draws each of a candidate and a reference on 3 standard normal parameters,
+    the reference's first shifted by 0.5 SDs, so each classifier's AUC lands between 0.5 and 1.
+    The sizes are equal, as the experiment's halves of two chains each.
+    Values are rounded to one decimal, so ties are common.
     """
-    draws = rng.standard_normal((200, 3)).round(1)  # (s, p)
-    reference = (rng.standard_normal((120, 3)) + np.array([1.5, 0.0, 0.0])).round(1)  # (s', p)
-    draws[rng.random(200) < 0.2, 0] = np.nan
-    reference[rng.random(120) < 0.2, 0] = np.nan
-    return draws, reference
+    candidate = rng.standard_normal((500, 3)).round(1)  # (s, p)
+    reference = (rng.standard_normal((500, 3)) + np.array([0.5, 0.0, 0.0])).round(1)  # (s', p)
+    return candidate, reference
+
+
+def score_auc(
+    classifier: forms.Classifier,
+    candidate: np.ndarray,  # (s, p)
+    reference: np.ndarray,  # (s', p)
+) -> float:
+    """The AUC of the forms experiment's classifier test,
+    with the classifier's seed and then the folds' drawn as agreement.c2st draws them.
+    """
+    rng = np.random.default_rng(C2ST_SEED)
+    model = forms.buildClassifier(classifier, candidate.shape[1])
+    # one thread, since the experiment's forest sums its trees' votes over threads in no fixed
+    # order, which moves its AUC in the last bit
+    if classifier == 'forest':
+        model.set_params(n_jobs=None)
+    model.set_params(random_state=int(rng.integers(2**32)))
+    folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=int(rng.integers(2**32)))
+    auc, _, _ = forms.classifierTest(model, candidate, reference, folds)
+    return auc
 
 
 if __name__ == '__main__':
-    draws, reference = drawSamples(np.random.default_rng(SAMPLE_SEED))
-    comparison = fidelity.c2st(draws, reference, np.random.default_rng(C2ST_SEED), permutations=0)
+    candidate, reference = draw_samples(np.random.default_rng(SAMPLE_SEED))
+    aucs = {}
+    for classifier in ('forest', 'sbibm', 'bayesflow'):
+        aucs[classifier] = score_auc(classifier, candidate, reference)
     np.savez(
         Path(__file__).with_suffix('.npz'),
-        draws=draws,
+        candidate=candidate,
         reference=reference,
         seed=C2ST_SEED,
-        statistic=comparison.statistic,
+        **aucs,
     )
