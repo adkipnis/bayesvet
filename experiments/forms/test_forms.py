@@ -255,8 +255,8 @@ def test_the_classifier_test_with_the_forest_returns_c2st() -> None:
     seeds = np.random.default_rng(1)
     forest = RandomForestClassifier(random_state=int(seeds.integers(2**32)))
     folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=int(seeds.integers(2**32)))
-    _, accuracy, _ = forms.classifierTest(forest, candidate, reference, folds)
-    assert accuracy == agreement.c2st(candidate, reference, np.random.default_rng(1))
+    auc, _, _ = forms.classifierTest(forest, candidate, reference, folds)
+    assert auc == agreement.c2st(candidate, reference, np.random.default_rng(1))
 
 
 def test_the_classifier_test_scores_disjoint_samples_1_by_both_statistics() -> None:
