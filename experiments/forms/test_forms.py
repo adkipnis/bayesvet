@@ -1,5 +1,5 @@
-"""The forms experiment's seams: the axes, the challengers, the scoring of a problem,
-the suite's table, the verdict and the continuity with version 1. Run by hand from the repo root:
+"""Tests the seams of the forms experiment: the axes, the PIT distance and the classifiers, the
+scoring of a problem, the table of the suite and the verdict. Run by hand from the repo root:
 
     uv run --group experiments pytest experiments/forms
 """
@@ -39,15 +39,15 @@ def _halves(rng: np.random.Generator, s: int = 2_000) -> tuple[np.ndarray, np.nd
 
 @pytest.mark.parametrize('axis', typing.get_args(forms.Axis))
 def test_an_axis_has_six_sizes_each_double_the_last(axis: forms.Axis) -> None:
-    """For a factor of the SD, its excess over 1 doubles."""
-    sizes = np.array(forms.SIZES[axis])  # (6,)
-    if axis in ('inflate', 'deflate'):
-        sizes = sizes - 1
-    assert sizes[1:] / sizes[:-1] == pytest.approx([2] * 5)
+    """For a factor of the SD, its excess over 1 doubles, as the extension doubles it."""
+    sizes = forms.SIZES[axis]
+    doubled = [forms._step_size(axis, size, 2.0) for size in sizes[:-1]]
+    assert len(sizes) == 6
+    assert doubled == pytest.approx(sizes[1:])
 
 
 def test_a_shift_moves_the_mean_difference_by_its_size() -> None:
-    """The shift is measured in the reference's SDs, the unit of the mean difference."""
+    """The shift is measured in reference SDs, the unit of the mean difference."""
     candidate, reference = _halves(np.random.default_rng(0))
     shifted = forms.perturb(candidate, reference, 'shift', 0.2, np.random.default_rng(1))
     moved = agreement.mean_difference(shifted, reference) - agreement.mean_difference(
@@ -57,22 +57,22 @@ def test_a_shift_moves_the_mean_difference_by_its_size() -> None:
 
 
 @pytest.mark.parametrize(
-    ('perturbation', 'factor'),
+    ('axis', 'factor'),
     [pytest.param('inflate', 1.5, id='inflate'), pytest.param('deflate', 1 / 1.5, id='deflate')],
 )
 def test_a_scale_multiplies_the_sigma_ratio_and_keeps_the_mean(
-    perturbation: forms.Perturbation, factor: float
+    axis: forms.Axis, factor: float
 ) -> None:
     candidate, reference = _halves(np.random.default_rng(0))
-    scaled = forms.perturb(candidate, reference, perturbation, 1.5, np.random.default_rng(1))
+    scaled = forms.perturb(candidate, reference, axis, 1.5, np.random.default_rng(1))
     ratio = agreement.sigma_ratio(scaled, reference) / agreement.sigma_ratio(candidate, reference)
     assert ratio == pytest.approx([factor, factor])
     assert scaled.mean(axis=0) == pytest.approx(candidate.mean(axis=0))
 
 
-@pytest.mark.parametrize('axis', ['permute', 'shrink', 'copula'])
+@pytest.mark.parametrize('axis', forms.JOINT_AXES)
 def test_a_joint_axis_keeps_each_columns_draws(axis: forms.Axis) -> None:
-    """A reordering of each column's own draws keeps every marginal exact."""
+    """Reordering the draws within each column keeps every marginal exact."""
     candidate, reference = _halves(np.random.default_rng(0))
     changed = forms.perturb(
         candidate, reference, axis, forms.SIZES[axis][3], np.random.default_rng(1)
@@ -87,30 +87,32 @@ def test_the_permuted_columns_break_the_correlation() -> None:
     assert abs(stats.spearmanr(permuted[:, 0], permuted[:, 1]).statistic) < 0.1
 
 
-def _correlateNormalScores(draws: np.ndarray) -> float:
-    """The correlation of two columns' normal scores, the linear correlation of their copula."""
-    scores = stats.norm.ppf((stats.rankdata(draws, axis=0) - 0.5) / len(draws))  # (s, 2)
+def _correlate_normal_scores(draws: np.ndarray) -> float:
+    """Correlates the normal scores of two columns (i.e. the linear correlation of their copula)."""
+    scores = forms._compute_normal_scores(draws)  # (s, 2)
     return float(np.corrcoef(scores, rowvar=False)[0, 1])
 
 
 def test_shrinking_by_half_halves_the_normal_score_correlation() -> None:
-    """The first parameter's normal scores are the shared Gaussian term's, so the correlation is 0.71."""
+    """The normal scores of the first parameter are those of the shared Gaussian term, so the
+    correlation is 0.71.
+    """
     candidate, reference = _halves(np.random.default_rng(0))
     shrunk = forms.perturb(candidate, reference, 'shrink', 0.5, np.random.default_rng(1))
-    halved = _correlateNormalScores(candidate) / 2
-    assert _correlateNormalScores(shrunk) == pytest.approx(halved, abs=0.05)
+    halved = _correlate_normal_scores(candidate) / 2
+    assert _correlate_normal_scores(shrunk) == pytest.approx(halved, abs=0.05)
 
 
 def test_the_copula_swap_keeps_the_normal_score_correlation() -> None:
     candidate, reference = _halves(np.random.default_rng(0))
     swapped = forms.perturb(candidate, reference, 'copula', 1.0, np.random.default_rng(1))
-    kept = _correlateNormalScores(candidate)
-    assert _correlateNormalScores(swapped) == pytest.approx(kept, abs=0.05)
+    kept = _correlate_normal_scores(candidate)
+    assert _correlate_normal_scores(swapped) == pytest.approx(kept, abs=0.05)
 
 
 def test_the_copula_swap_breaks_a_curved_dependence() -> None:
     """The second parameter is the first one squared, so their normal scores are uncorrelated
-    while the second follows the first's absolute value.
+    while the second follows the absolute value of the first.
     """
     x = np.random.default_rng(0).standard_normal(2_000)
     candidate = np.column_stack([x, x**2])  # (s, 2)
@@ -151,10 +153,9 @@ BULK_CELLS = [
 
 @pytest.mark.parametrize(('axis', 'size'), BULK_CELLS)
 def test_a_bulk_axis_leaves_no_gap_between_neighboring_draws(axis: forms.Axis, size: float) -> None:
-    """A map that jumps leaves a stretch of the bulk without candidate draws,
-    which a classifier reads as easily as a change of shape.
-    On a standard normal's 2,000 quantiles, the widest gap between neighbors in the central 60%,
-    which spans both quartiles, lies at its edge, and a smooth map at most doubles it.
+    """A map that jumps leaves a gap in the bulk, which a classifier reads as easily as a change
+    of shape. On 2,000 quantiles of a standard normal, the widest gap between neighbors in the
+    central 60% (which spans both quartiles) lies at its edge, and a smooth map at most doubles it.
     """
     s = 2_000
     candidate = stats.norm.ppf((np.arange(s) + 0.5) / s)[:, None]  # (s, 1)
@@ -199,12 +200,12 @@ def test_a_shape_axis_moves_its_moment_in_its_direction(
 
 
 # =====================================================================================
-# the challengers
+# the PIT distance and the classifiers
 # =====================================================================================
 
-# worked by hand: a reference draw's PIT is the share of the candidate's draws below it,
-# a tie counting half, and the distance is twice the area between the PITs'
-# distribution function and the diagonal
+# worked by hand: the PIT of a reference draw is the share of candidate draws below it (a tie
+# counting half), and the distance is twice the area between the diagonal and the distribution
+# function of the PITs
 WORKED_PIT_DISTANCES = [
     pytest.param(
         [1.0, 2.0, 3.0, 4.0], [2.0, 5.0], 13 / 32, id='a tie: PITs 3/8 and 1, area 9/128 + 17/128'
@@ -224,12 +225,12 @@ WORKED_PIT_DISTANCES = [
 def test_the_pit_distance_is_twice_the_area_between_the_pits_distribution_and_the_diagonal(
     candidate: list[float], reference: list[float], expected: float
 ) -> None:
-    distance = forms.pitDistance(np.array(candidate)[:, None], np.array(reference)[:, None])
+    distance = forms.pit_distance(np.array(candidate)[:, None], np.array(reference)[:, None])
     assert distance == pytest.approx([expected])
 
 
-# sbibm's network has ten units per parameter in each layer,
-# BayesFlow's the smallest power of two above that
+# sbibm's network has ten units per parameter in each layer, and BayesFlow's network the
+# smallest power of two above that
 NETWORK_WIDTHS = [
     pytest.param('sbibm', 2, 20, id='sbibm, p 2'),
     pytest.param('sbibm', 198, 1_980, id='sbibm, p 198'),
@@ -243,27 +244,27 @@ NETWORK_WIDTHS = [
 def test_a_network_has_two_layers_of_its_width(
     classifier: forms.Classifier, p: int, width: int
 ) -> None:
-    network = forms.buildClassifier(classifier, p)
+    network = forms.build_classifier(classifier, p)
     assert network.hidden_layer_sizes == (width, width)
 
 
-def test_the_classifier_test_with_the_forest_returns_c2st() -> None:
-    """Pins that the networks' C2ST differs from agreement's in its classifier alone,
+def test_c2st_with_the_forest_returns_agreements_c2st() -> None:
+    """Pins that the C2ST of the networks differs from agreement.c2st only in its classifier,
     seeded as agreement.c2st seeds its forest and its folds.
     """
     candidate, reference = _halves(np.random.default_rng(0), s=200)
     seeds = np.random.default_rng(1)
     forest = RandomForestClassifier(random_state=int(seeds.integers(2**32)))
     folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=int(seeds.integers(2**32)))
-    auc, _, _ = forms.classifierTest(forest, candidate, reference, folds)
+    auc, _, _ = forms.score_c2st(forest, candidate, reference, folds)
     assert auc == agreement.c2st(candidate, reference, np.random.default_rng(1))
 
 
-def test_the_classifier_test_scores_disjoint_samples_1_by_both_statistics() -> None:
+def test_c2st_scores_disjoint_samples_1_by_both_statistics() -> None:
     candidate, reference = _halves(np.random.default_rng(0), s=200)
     folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=0)
     forest = RandomForestClassifier(random_state=0)
-    auc, accuracy, seconds = forms.classifierTest(forest, candidate, reference + 100, folds)
+    auc, accuracy, seconds = forms.score_c2st(forest, candidate, reference + 100, folds)
     assert (auc, accuracy) == (1.0, 1.0)
     assert seconds > 0
 
@@ -273,8 +274,8 @@ def test_the_classifier_test_scores_disjoint_samples_1_by_both_statistics() -> N
 # =====================================================================================
 
 
-def _equalChains() -> np.ndarray:
-    """Four copies of one chain, so every split's halves hold the same draws."""
+def _equal_chains() -> np.ndarray:
+    """Four copies of one chain, so both halves of every split hold the same draws."""
     draws = np.random.default_rng(0).standard_normal((50, 2))  # (s, p)
     return np.stack([draws] * 4)  # (4, s, p)
 
@@ -285,10 +286,10 @@ EQUAL_HALVES = {'w1': 0.0, 'pit': 0.01, 'mean_difference': 0.0, 'sigma_ratio': 0
 
 
 def test_four_equal_chains_score_their_floor_at_the_null_by_every_metric_per_parameter() -> None:
-    table = forms.scoreNull(_equalChains(), ['a', 'b'], np.random.default_rng(1))
+    table = forms.score_null(_equal_chains(), ['a', 'b'], np.random.default_rng(1))
     per_parameter = table[table['metric'].isin(forms.PER_PARAMETER)]
     floors = per_parameter['metric'].map(EQUAL_HALVES).to_numpy()  # (8,)
-    for split in ('null_0', 'null_1', 'null_2'):
+    for split in forms.NULLS:
         assert per_parameter[split].to_numpy() == pytest.approx(floors)
 
 
@@ -310,13 +311,15 @@ def test_four_equal_chains_score_a_known_change_by_its_size(
     """Pins that the change falls on the candidate half, averaged over the three splits,
     and that a signed metric is read by its size.
     """
-    table = forms.scoreAxis(_equalChains(), ['a', 'b'], axis, (size,), np.random.default_rng(1))
+    table = forms.score_axis(_equal_chains(), ['a', 'b'], axis, (size,), np.random.default_rng(1))
     scores = table.loc[table['metric'] == metric, 'score']
     assert scores.to_numpy() == pytest.approx([score, score], abs=1e-4)
 
 
 def test_a_joint_axis_is_read_by_the_classifiers_alone_with_each_fits_cpu_seconds() -> None:
-    table = forms.scoreAxis(_equalChains(), ['a', 'b'], 'permute', (1.0,), np.random.default_rng(1))
+    table = forms.score_axis(
+        _equal_chains(), ['a', 'b'], 'permute', (1.0,), np.random.default_rng(1)
+    )
     fits = table.groupby(table['metric'].str.split('_').str[0])['cpu_seconds']
     assert set(table['metric']) == {
         f'{classifier}_{statistic}'
@@ -328,13 +331,13 @@ def test_a_joint_axis_is_read_by_the_classifiers_alone_with_each_fits_cpu_second
 
 
 # =====================================================================================
-# the suite's table
+# the table of the suite
 # =====================================================================================
 
 
-def _writeWork(work: Path, problems: list[str]) -> None:
-    """Each task's null table and its W1 and forest rows on every axis,
-    and an extension of shift for task 0.
+def _write_work(work: Path, problems: list[str]) -> None:
+    """Writes the nulls of each task and its rows of W1 and the forest on every axis, and an
+    extension of shift for task 0.
     """
     for task, problem in enumerate(problems):
         null = pd.DataFrame(
@@ -357,7 +360,7 @@ def _writeWork(work: Path, problems: list[str]) -> None:
 
 def test_collect_joins_each_score_to_its_problems_null_with_the_extension(tmp_path: Path) -> None:
     pd.DataFrame({'id': ['a', 'b']}).to_csv(tmp_path / 'problems.csv', index=False)
-    _writeWork(tmp_path / 'work', ['a', 'b'])
+    _write_work(tmp_path / 'work', ['a', 'b'])
     forms.collect(tmp_path / 'problems.csv', tmp_path / 'work', tmp_path / 'scores.parquet')
     table = pd.read_parquet(tmp_path / 'scores.parquet')
     assert len(table) == 2 * 12 * 2 + 2
@@ -369,12 +372,12 @@ def test_collect_joins_a_joint_axis_whose_rows_name_no_parameter(tmp_path: Path)
     and every row still finds its null.
     """
     pd.DataFrame({'id': ['a']}).to_csv(tmp_path / 'problems.csv', index=False)
-    _writeWork(tmp_path / 'work', ['a'])
-    null = forms.scoreNull(_equalChains(), ['x', 'y'], np.random.default_rng(1))
+    _write_work(tmp_path / 'work', ['a'])
+    null = forms.score_null(_equal_chains(), ['x', 'y'], np.random.default_rng(1))
     null.insert(0, 'problem', 'a')
     null.to_parquet(tmp_path / 'work' / 'null' / '0.parquet')
-    permuted = forms.scoreAxis(
-        _equalChains(), ['x', 'y'], 'permute', (1.0,), np.random.default_rng(1)
+    permuted = forms.score_axis(
+        _equal_chains(), ['x', 'y'], 'permute', (1.0,), np.random.default_rng(1)
     )
     permuted.insert(0, 'problem', 'a')
     permuted.to_parquet(tmp_path / 'work' / 'permute' / '0.parquet')
@@ -382,12 +385,12 @@ def test_collect_joins_a_joint_axis_whose_rows_name_no_parameter(tmp_path: Path)
     table = pd.read_parquet(tmp_path / 'scores.parquet')
     joint = table[table['axis'] == 'permute']
     assert len(joint) == 6
-    assert joint[['null_0', 'null_1', 'null_2']].notna().all(axis=None)
+    assert joint[list(forms.NULLS)].notna().all(axis=None)
 
 
 def test_collect_fails_on_a_missing_task(tmp_path: Path) -> None:
     pd.DataFrame({'id': ['a', 'b']}).to_csv(tmp_path / 'problems.csv', index=False)
-    _writeWork(tmp_path / 'work', ['a', 'b'])
+    _write_work(tmp_path / 'work', ['a', 'b'])
     (tmp_path / 'work' / 'copula' / '1.parquet').unlink()
     with pytest.raises(FileNotFoundError, match='copula'):
         forms.collect(tmp_path / 'problems.csv', tmp_path / 'work', tmp_path / 'scores.parquet')
@@ -397,8 +400,8 @@ def test_collect_fails_on_a_missing_task(tmp_path: Path) -> None:
 # the verdict
 # =====================================================================================
 
-# a cell's interval of the first method's lead in points, read with a margin of 5:
-# version 1's leads as the design reads them, and the edges of each verdict
+# the interval of the lead of the first method in a cell (in points), read with a margin of 5:
+# leads of version 1 as the design reads them, and the edges of each verdict
 CELLS = [
     pytest.param(1.8, 7.2, 'inconclusive', id='the network on permute 0.25: inconclusive'),
     pytest.param(5.4, 16.8, 'better', id='the network on permute 0.25, p <= 5: better'),
@@ -416,10 +419,10 @@ CELLS = [
 def test_a_cell_reads_its_interval_against_a_margin_of_5(
     low: float, high: float, verdict: str
 ) -> None:
-    assert forms.readCell(low, high) == verdict
+    assert forms.read_cell(low, high) == verdict
 
 
-# an axis's verdict from its cells' verdicts, read on the first method of the pair
+# the verdict on an axis from the verdicts on its cells, read on the first method of the pair
 AXES = [
     pytest.param(['equivalent', 'better', 'inconclusive'], 'better', id='better at some size'),
     pytest.param(['inconclusive', 'worse', 'equivalent'], 'worse', id='worse at some size'),
@@ -435,13 +438,13 @@ AXES = [
 def test_an_axis_reads_better_at_some_size_and_worse_at_none(
     cells: list[str], verdict: str
 ) -> None:
-    assert forms.readAxis(cells) == verdict
+    assert forms.read_axis(cells) == verdict
 
 
-# on shift 0.1, problem a's intercept rises above its largest null and its SD only reaches it,
-# and its forest rises above its nulls; problem b's two first fixed effects and its correlation
-# rise above theirs, while SDO and shape, fixed effects despite their names, and sigma do not,
-# and its forest stays below its largest null
+# on shift 0.1, the intercept of problem a rises above its largest null and its SD only reaches
+# it, and its forest rises above its nulls. The first two fixed effects of problem b and its
+# correlation rise above theirs, while SDO and shape (fixed effects despite their names) and sigma
+# do not, and its forest stays below its largest null
 HAND_SCORES = [
     ('a', 'w1', 'Intercept', 0.5, 0.1, 0.2, 0.3),
     ('a', 'w1', 'sd[g]', 0.3, 0.1, 0.3, 0.2),
@@ -474,7 +477,7 @@ HAND_SHARES = {
 }
 
 
-def _sharesByCell(shares: pd.DataFrame) -> dict[tuple[str, str, str], float]:
+def _shares_by_cell(shares: pd.DataFrame) -> dict[tuple[str, str, str], float]:
     cells = zip(shares['subgroup'], shares['problem'], shares['metric'], shares['share'])
     return {(subgroup, problem, metric): share for subgroup, problem, metric, share in cells}
 
@@ -482,10 +485,10 @@ def _sharesByCell(shares: pd.DataFrame) -> dict[tuple[str, str, str], float]:
 def test_a_problem_counts_by_its_share_of_parameters_above_their_largest_null_per_subgroup() -> (
     None
 ):
-    """The classes subdivide the parameters, so a classifier's share has none."""
+    """The classes subdivide the parameters, so a classifier has no share in them."""
     table = pd.DataFrame(HAND_SCORES, columns=HAND_COLUMNS).assign(axis='shift', size=0.1)
-    shares = forms.detectionShares(table)
-    assert _sharesByCell(shares) == HAND_SHARES
+    shares = forms.detect_changes(table)
+    assert _shares_by_cell(shares) == HAND_SHARES
 
 
 # on shift 0.1 the PIT distance leads W1 by 50 points on both problems,
@@ -506,13 +509,13 @@ HAND_LEADS = [
 def test_a_cells_lead_is_the_mean_paired_difference_with_its_bootstrap_interval() -> None:
     shares = pd.DataFrame(HAND_LEADS, columns=['problem', 'size', 'metric', 'share'])
     shares = shares.assign(subgroup='all', axis='shift')
-    cells = forms.compareCells(shares, 'pit', 'w1', np.random.default_rng(0))
+    cells = forms.compare_cells(shares, 'pit', 'w1', np.random.default_rng(0))
     read = cells.set_index('size')[['lead', 'low', 'high', 'verdict']]
     assert read.loc[0.1].tolist() == [50.0, 50.0, 50.0, 'better']
     assert read.loc[0.2].tolist() == [5.0, 0.0, 10.0, 'inconclusive']
 
 
-# each axis's rates of the PIT distance and W1 over its six sizes
+# the rates of the PIT distance and W1 over the six sizes of each axis
 HAND_CURVES = [
     ('shift', [5, 20, 50, 80, 95, 100], [5, 20, 50, 80, 95, 100]),
     ('inflate', [30, 50, 70, 90, 100, 100], [30, 50, 70, 90, 100, 100]),
@@ -521,9 +524,9 @@ HAND_CURVES = [
     ('skew', [20, 25, 30, 35, 40, 50], [20, 25, 30, 35, 40, 50]),
 ]
 
-# the curve averaged over the pair must pass from below 10% to above 90%,
-# else the axis gains one more doubling at each end it falls short of,
-# for a factor of the SD a doubling of its excess over 1, and never past a share axis's cap
+# the curve averaged over the pair must pass from below 10% to above 90%, else the axis gains one
+# more doubling at each end it falls short of (for a factor of the SD, a doubling of its excess
+# over 1), and never past the cap of its axis
 EXTENSIONS = [
     ('inflate', 1.00625),
     ('stuck', 0.32),
@@ -532,7 +535,7 @@ EXTENSIONS = [
 ]
 
 
-def _tabulateCurves() -> pd.DataFrame:
+def _tabulate_curves() -> pd.DataFrame:
     rows = []
     for axis, pit_rates, w1_rates in HAND_CURVES:
         for metric, rates in (('pit', pit_rates), ('w1', w1_rates)):
@@ -542,37 +545,36 @@ def _tabulateCurves() -> pd.DataFrame:
 
 
 def test_an_axis_whose_averaged_rate_misses_10_or_90_percent_gains_a_doubling_at_that_end() -> None:
-    """Stuck: the PIT distance alone passes 90%, but the pair's average stops at 60.
+    """Stuck: the PIT distance alone passes 90%, but the average of the pair stops at 60.
     Copula: it stops at 40 but is capped at a share of 1.
     """
-    assert sorted(forms.extendAxes(_tabulateCurves(), 'pit', 'w1')) == sorted(EXTENSIONS)
+    assert sorted(forms.extend_axes(_tabulate_curves(), 'pit', 'w1')) == sorted(EXTENSIONS)
 
 
-def _tabulateShares(extension: list[tuple[str, float, float, float]]) -> pd.DataFrame:
-    """One problem whose shares are the hand curves' rates, so each interval is its lead,
-    with the extension's rows of the PIT distance and W1.
+def _tabulate_shares(extension: list[tuple[str, float, float, float]]) -> pd.DataFrame:
+    """One problem whose shares are the rates of the hand curves (so each interval is its lead),
+    with rows of the PIT distance and W1 on the extension.
     """
-    table = _tabulateCurves().rename(columns={'rate': 'share'})
+    table = _tabulate_curves().rename(columns={'rate': 'share'})
     rows = []
     for axis, size, pit_share, w1_share in extension:
-        rows.append((axis, size, 'pit', pit_share))
-        rows.append((axis, size, 'w1', w1_share))
+        rows += [(axis, size, 'pit', pit_share), (axis, size, 'w1', w1_share)]
     extended = pd.DataFrame(rows, columns=['axis', 'size', 'metric', 'share'])
     return pd.concat([table, extended.assign(subgroup='all')]).assign(problem='a')
 
 
 def test_a_pair_fails_on_an_extension_it_asks_for_and_nobody_scored() -> None:
-    shares = _tabulateShares([])
+    shares = _tabulate_shares([])
     with pytest.raises(ValueError, match='inflate'):
-        forms.readPair(shares, 'pit', 'w1', np.random.default_rng(0))
+        forms.read_pair(shares, 'pit', 'w1')
 
 
 def test_a_pair_reads_the_grid_and_the_extension_its_own_rule_asks_for() -> None:
-    """Shift's extension to 0.8 was asked for by another pair, so this pair does not read it.
+    """Another pair asked for the extension of shift to 0.8, so this pair does not read it.
     Stuck: the PIT distance leads by 0 to 80 points, so it is better on the axis,
     while on shift the two are equal at every size.
     """
-    shares = _tabulateShares(
+    shares = _tabulate_shares(
         [
             ('inflate', 1.00625, 30.0, 30.0),
             ('stuck', 0.32, 100.0, 20.0),
@@ -581,7 +583,7 @@ def test_a_pair_reads_the_grid_and_the_extension_its_own_rule_asks_for() -> None
             ('shift', 0.8, 100.0, 0.0),
         ]
     )
-    cells, axes = forms.readPair(shares, 'pit', 'w1', np.random.default_rng(0))
+    cells, axes = forms.read_pair(shares, 'pit', 'w1')
     read = set(zip(cells['axis'], cells['size']))
     assert {('inflate', 1.00625), ('stuck', 0.32), ('skew', 2.0)} <= read
     assert ('shift', 0.8) not in read
@@ -589,54 +591,48 @@ def test_a_pair_reads_the_grid_and_the_extension_its_own_rule_asks_for() -> None
     assert (verdicts['stuck'], verdicts['shift']) == ('better', 'equivalent')
 
 
-def test_a_reference_arm_reads_the_grid_alone() -> None:
-    """A reference arm decides nothing, so it asks for no extension:
-    it reads neither another pair's stuck 0.32 nor fails on the inflate 1.00625 nobody scored.
-    """
-    shares = _tabulateShares([('stuck', 0.32, 100.0, 20.0)])
-    cells, axes = forms.readGrid(shares, 'pit', 'w1', np.random.default_rng(0))
-    grid = {(axis, size) for axis, _, _ in HAND_CURVES for size in forms.SIZES[axis]}
-    assert set(zip(cells['axis'], cells['size'])) == grid
-    verdicts = dict(zip(axes['axis'], axes['verdict']))
-    assert (verdicts['stuck'], verdicts['shift']) == ('better', 'equivalent')
-
-
-# problem a has 2 parameters and b 6; each classifier's one fit per problem took these
-# CPU seconds, so on p 2-5 sbibm's 10 exceeds 10 times BayesFlow's 0.5,
-# while the suite's medians 1.5, 7 and 1.75 stay within 10 times 1.5
-HAND_SECONDS = {'a': {'forest': 1.0, 'sbibm': 10.0, 'bayesflow': 0.5}}
-HAND_SECONDS['b'] = {'forest': 2.0, 'sbibm': 4.0, 'bayesflow': 3.0}
+# problem a has 2 parameters and b 6, and each classifier took these CPU seconds for its one fit
+# per problem. Thus, sbibm's 10 on p 2-5 exceeds 10 times BayesFlow's 0.5, while the medians 1.5,
+# 7 and 1.75 in the suite stay within 10 times 1.5
+HAND_SECONDS = {
+    'a': {'forest': 1.0, 'sbibm': 10.0, 'bayesflow': 0.5},
+    'b': {'forest': 2.0, 'sbibm': 4.0, 'bayesflow': 3.0},
+}
 HAND_PARAMETERS = {'a': ['x', 'y'], 'b': ['x', 'y', 'z', 'u', 'v', 'w']}
 
 
-def _tabulateSeconds() -> pd.DataFrame:
+def _tabulate_seconds() -> pd.DataFrame:
     rows = []
     for problem, seconds in HAND_SECONDS.items():
         for parameter in HAND_PARAMETERS[problem]:
             rows.append((problem, 'w1', parameter, np.nan))
         for classifier, cpu_seconds in seconds.items():
-            rows.append((problem, f'{classifier}_auc', None, cpu_seconds))
-            rows.append((problem, f'{classifier}_accuracy', None, cpu_seconds))
+            rows += [
+                (problem, f'{classifier}_auc', None, cpu_seconds),
+                (problem, f'{classifier}_accuracy', None, cpu_seconds),
+            ]
     return pd.DataFrame(rows, columns=['problem', 'metric', 'parameter', 'cpu_seconds'])
 
 
 def test_a_classifier_counts_within_10_times_the_cheapest_median_cpu_time() -> None:
-    ceiling = forms.checkCeiling(_tabulateSeconds())
-    within = dict(zip(zip(ceiling['subgroup'], ceiling['classifier']), ceiling['within']))
+    ceiling = forms.check_ceiling(_tabulate_seconds())
+    within = dict(zip(zip(ceiling['subgroup'], ceiling['metric']), ceiling['within']))
     assert within == {
-        ('all', 'forest'): True,
-        ('all', 'sbibm'): True,
-        ('all', 'bayesflow'): True,
-        ('p_2_5', 'forest'): True,
-        ('p_2_5', 'sbibm'): False,
-        ('p_2_5', 'bayesflow'): True,
-        ('p_6_15', 'forest'): True,
-        ('p_6_15', 'sbibm'): True,
-        ('p_6_15', 'bayesflow'): True,
+        ('all', 'forest_auc'): True,
+        ('all', 'sbibm_auc'): True,
+        ('all', 'bayesflow_auc'): True,
+        ('p_2_5', 'forest_auc'): True,
+        ('p_2_5', 'sbibm_auc'): False,
+        ('p_2_5', 'bayesflow_auc'): True,
+        ('p_6_15', 'forest_auc'): True,
+        ('p_6_15', 'sbibm_auc'): True,
+        ('p_6_15', 'bayesflow_auc'): True,
     }
 
 
-# each pair's verdict on its first method, per subgroup and axis
+VERDICT_COLUMNS = ['first', 'second', 'subgroup', 'axis', 'verdict']
+
+# the verdict of each pair on its first method, per subgroup and axis
 HAND_VERDICTS = [
     ('pit', 'w1', 'all', 'sharpen', 'better'),
     ('pit', 'w1', 'all', 'inflate', 'worse'),
@@ -647,82 +643,57 @@ HAND_VERDICTS = [
     ('forest_auc', 'sbibm_auc', 'p_6_15', 'shrink', 'worse'),
 ]
 
+# a better is the first method's win and a worse the second's,
+# while an inconclusive or equivalent axis is nobody's
+HAND_WINS = {
+    ('pit', 'w1', 'all', 'sharpen'),
+    ('w1', 'pit', 'all', 'inflate'),
+    ('forest_auc', 'sbibm_auc', 'all', 'skew'),
+    ('sbibm_auc', 'forest_auc', 'p_2_5', 'permute'),
+    ('sbibm_auc', 'forest_auc', 'p_6_15', 'shrink'),
+}
 
-def _listHandWins(ceiling: pd.DataFrame) -> set[tuple[str, str, str, str]]:
-    verdicts = pd.DataFrame(
-        HAND_VERDICTS, columns=['first', 'second', 'subgroup', 'axis', 'verdict']
-    )
-    wins = forms.listWins(verdicts, ceiling)
-    return set(zip(wins['method'], wins['rival'], wins['subgroup'], wins['axis']))
-
-
-def test_a_win_is_a_better_for_the_first_method_or_a_worse_for_the_second() -> None:
-    """Every classifier lies within the ceiling, so each better and each worse counts,
-    while an inconclusive or equivalent axis is nobody's win.
-    """
-    ceiling = pd.DataFrame(
-        [('all', 'sbibm', True), ('p_2_5', 'sbibm', True), ('p_6_15', 'sbibm', True)],
-        columns=['subgroup', 'classifier', 'within'],
-    )
-    assert _listHandWins(ceiling) == {
-        ('pit', 'w1', 'all', 'sharpen'),
-        ('w1', 'pit', 'all', 'inflate'),
-        ('forest_auc', 'sbibm_auc', 'all', 'skew'),
-        ('sbibm_auc', 'forest_auc', 'p_2_5', 'permute'),
-        ('sbibm_auc', 'forest_auc', 'p_6_15', 'shrink'),
-    }
-
-
-def test_a_classifiers_win_counts_only_where_it_lies_within_the_ceiling() -> None:
-    """sbibm's network costs too much on p 6-15, so its win on shrink there drops,
-    while its win on p 2-5 and the forest's suite-wide win stay.
-    """
-    ceiling = pd.DataFrame(
-        [('all', 'sbibm', False), ('p_2_5', 'sbibm', True), ('p_6_15', 'sbibm', False)],
-        columns=['subgroup', 'classifier', 'within'],
-    )
-    assert _listHandWins(ceiling) == {
-        ('pit', 'w1', 'all', 'sharpen'),
-        ('w1', 'pit', 'all', 'inflate'),
-        ('forest_auc', 'sbibm_auc', 'all', 'skew'),
-        ('sbibm_auc', 'forest_auc', 'p_2_5', 'permute'),
-    }
-
-
-# =====================================================================================
-# the continuity with version 1
-# =====================================================================================
-
-# version 1's rows of problem a on two shared cells and on shift 0.5, which version 2 drops,
-# and of problem b, which the pilot leaves out; W1 detects shift 0.05 and the PIT distance
-# misses inflate 1.1
-VERSION_1 = [
-    ('a', 'w1', 'x', 'shift', 0.05, 0.5, 0.1, 0.2, 0.3),
-    ('a', 'pit', 'x', 'inflate', 1.1, 0.05, 0.1, 0.1, 0.1),
-    ('a', 'w1', 'x', 'shift', 0.5, 0.05, 0.1, 0.1, 0.1),
-    ('b', 'w1', 'x', 'shift', 0.05, 0.05, 0.1, 0.1, 0.1),
+# whether sbibm's network lies within the ceiling in the suite, on p 2-5 and on p 6-15
+CEILINGS = [
+    pytest.param([True, True, True], HAND_WINS, id='within everywhere: every win counts'),
+    pytest.param(
+        [False, True, False],
+        HAND_WINS - {('sbibm_auc', 'forest_auc', 'p_6_15', 'shrink')},
+        id="past it on p 6-15: its win on shrink there drops, the forest's in the suite stays",
+    ),
 ]
-VERSION_COLUMNS = ['problem', 'metric', 'parameter', 'perturbation', 'size', 'score']
-VERSION_COLUMNS += ['null_0', 'null_1', 'null_2']
 
 
-def _tabulateVersions(w1_score: float) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Version 1's table and version 2's rows of problem a, its W1 on shift 0.05 at the score."""
-    version_1 = pd.DataFrame(VERSION_1, columns=VERSION_COLUMNS)
-    table = version_1[(version_1['problem'] == 'a') & (version_1['size'] != 0.5)]
-    table = table.rename(columns={'perturbation': 'axis'})
-    table.loc[table['metric'] == 'w1', 'score'] = w1_score
-    return version_1, table
+@pytest.mark.parametrize(('within', 'wins'), CEILINGS)
+def test_a_win_counts_unless_its_classifier_lies_past_the_ceiling(
+    within: list[bool], wins: set[tuple[str, str, str, str]]
+) -> None:
+    ceiling = pd.DataFrame(
+        {'subgroup': ['all', 'p_2_5', 'p_6_15'], 'metric': 'sbibm_auc', 'within': within}
+    )
+    verdicts = pd.DataFrame(HAND_VERDICTS, columns=VERDICT_COLUMNS)
+    listed = forms.list_wins(verdicts, ceiling)
+    assert set(zip(listed['method'], listed['rival'], listed['subgroup'], listed['axis'])) == wins
 
 
-def test_version_2_passes_the_continuity_check_with_version_1s_rates() -> None:
-    version_1, table = _tabulateVersions(0.5)
-    rates = forms.checkContinuity(table, version_1)
-    read = dict(zip(zip(rates['axis'], rates['metric']), rates['version_2']))
-    assert read == {('shift', 'w1'): 100.0, ('inflate', 'pit'): 0.0}
+# three classifiers, each paired with the other two in the suite: the forest beats both on skew,
+# BayesFlow's network beats both on shift, and sbibm's network beats the forest on permute
+# but only ties BayesFlow's
+THREE_WAY_VERDICTS = [
+    ('forest_auc', 'sbibm_auc', 'all', 'skew', 'better'),
+    ('forest_auc', 'bayesflow_auc', 'all', 'skew', 'better'),
+    ('forest_auc', 'bayesflow_auc', 'all', 'shift', 'worse'),
+    ('sbibm_auc', 'bayesflow_auc', 'all', 'shift', 'worse'),
+    ('forest_auc', 'sbibm_auc', 'all', 'permute', 'worse'),
+    ('sbibm_auc', 'bayesflow_auc', 'all', 'permute', 'equivalent'),
+]
 
 
-def test_version_2_fails_the_continuity_check_once_a_shared_cells_rate_moves() -> None:
-    version_1, table = _tabulateVersions(0.25)
-    with pytest.raises(ValueError, match='shift'):
-        forms.checkContinuity(table, version_1)
+def test_a_method_is_best_where_it_wins_against_every_rival() -> None:
+    verdicts = pd.DataFrame(THREE_WAY_VERDICTS, columns=VERDICT_COLUMNS)
+    ceiling = pd.DataFrame({'subgroup': ['all'], 'metric': ['sbibm_auc'], 'within': [True]})
+    best = forms.list_best(verdicts, ceiling)
+    assert set(zip(best['method'], best['subgroup'], best['axis'])) == {
+        ('forest_auc', 'all', 'skew'),
+        ('bayesflow_auc', 'all', 'shift'),
+    }
