@@ -194,13 +194,16 @@ STORED = [
 def test_c2st_returns_the_forms_experiments_auc_on_the_stored_samples(
     arguments: dict[str, str], classifier: agreement.Classifier
 ) -> None:
-    """The forms experiment's classifiers scored these samples once (fixtures/c2st.py),
+    """The forms experiment's classifiers scored these samples once on arm64 (fixtures/c2st.py),
     so C2ST trains the classifiers its verdicts rest on, ties included.
+    A tree breaks an exact tie between two splits by rounding, which differs between CPUs:
+    the forest scores 0.56669 on arm64 and 0.56779 on x86-64.
+    The tolerance lies above that gap and below the AUC's SD of 0.012 over seeds.
     """
     stored = np.load(FIXTURES / 'c2st.npz')
     rng = np.random.default_rng(int(stored['seed']))
     auc = agreement.c2st(stored['candidate'], stored['reference'], rng, **arguments)
-    assert auc == stored[classifier]
+    assert auc == pytest.approx(stored[classifier], abs=0.005)
 
 
 def _filled(sample: np.ndarray, value: float) -> np.ndarray:
