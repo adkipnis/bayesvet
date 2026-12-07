@@ -9,7 +9,7 @@
 #       --references ~/mixedbench/references/1.1 --work experiments/tuning/work
 # An extension adds `--size <size>` to the array of its axis.
 #SBATCH --job-name=tuning
-#SBATCH --cpus-per-task=4
+#SBATCH --cpus-per-task=1
 #SBATCH --mem=2G
 #SBATCH --time=24:00:00
 #SBATCH --output=experiments/tuning/work/logs/%A_%a.log
@@ -17,6 +17,6 @@
 # concurrent tasks would race on syncing the shared .venv, so sync it once through Slurm first
 # (`uv sync --group experiments`)
 export UV_NO_SYNC=1
-# the matrix products of the networks and the trees of the forest run on the CPUs of the task alone
+# a C2ST runs on one thread (tuning.THREADS), and the libraries start no more threads than that
 export OMP_NUM_THREADS="$SLURM_CPUS_PER_TASK"
 uv run python -u experiments/tuning/tuning.py score --task "$SLURM_ARRAY_TASK_ID" "$@"
