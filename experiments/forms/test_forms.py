@@ -142,6 +142,28 @@ def test_a_shape_axis_keeps_each_columns_mean_and_sd(axis: forms.Axis) -> None:
     assert changed.std(axis=0, ddof=1) == pytest.approx(candidate.std(axis=0, ddof=1))
 
 
+BULK_CELLS = [
+    pytest.param(axis, size, id=f'{axis} {size}')
+    for axis in ('flatten', 'sharpen')
+    for size in forms.SIZES[axis]
+]
+
+
+@pytest.mark.parametrize(('axis', 'size'), BULK_CELLS)
+def test_a_bulk_axis_leaves_no_gap_between_neighboring_draws(axis: forms.Axis, size: float) -> None:
+    """A map that jumps leaves a stretch of the bulk without candidate draws,
+    which a classifier reads as easily as a change of shape.
+    On a standard normal's 2,000 quantiles, the widest gap between neighbors in the central 60%,
+    which spans both quartiles, lies at its edge, and a smooth map at most doubles it.
+    """
+    s = 2_000
+    candidate = stats.norm.ppf((np.arange(s) + 0.5) / s)[:, None]  # (s, 1)
+    changed = forms.perturb(candidate, candidate, axis, size, np.random.default_rng(0))
+    central = slice(s // 5, 4 * s // 5)
+    widest = np.diff(candidate[central, 0]).max()
+    assert np.diff(changed[central, 0]).max() < 2 * widest
+
+
 def test_a_stuck_chain_freezes_a_stretch_of_its_share_inside_chain_0_at_its_first_draw() -> None:
     """A candidate half holds chain 0 in its first half, and 4% of its 2,000 draws are 80,
     the first of which stays while the 79 after it repeat it.
@@ -567,6 +589,18 @@ def test_a_pair_reads_the_grid_and_the_extension_its_own_rule_asks_for() -> None
     assert (verdicts['stuck'], verdicts['shift']) == ('better', 'equivalent')
 
 
+def test_a_reference_arm_reads_the_grid_alone() -> None:
+    """A reference arm decides nothing, so it asks for no extension:
+    it reads neither another pair's stuck 0.32 nor fails on the inflate 1.00625 nobody scored.
+    """
+    shares = _tabulateShares([('stuck', 0.32, 100.0, 20.0)])
+    cells, axes = forms.readGrid(shares, 'pit', 'w1', np.random.default_rng(0))
+    grid = {(axis, size) for axis, _, _ in HAND_CURVES for size in forms.SIZES[axis]}
+    assert set(zip(cells['axis'], cells['size'])) == grid
+    verdicts = dict(zip(axes['axis'], axes['verdict']))
+    assert (verdicts['stuck'], verdicts['shift']) == ('better', 'equivalent')
+
+
 # problem a has 2 parameters and b 6; each classifier's one fit per problem took these
 # CPU seconds, so on p 2-5 sbibm's 10 exceeds 10 times BayesFlow's 0.5,
 # while the suite's medians 1.5, 7 and 1.75 stay within 10 times 1.5
@@ -599,6 +633,59 @@ def test_a_classifier_counts_within_10_times_the_cheapest_median_cpu_time() -> N
         ('p_6_15', 'forest'): True,
         ('p_6_15', 'sbibm'): True,
         ('p_6_15', 'bayesflow'): True,
+    }
+
+
+# each pair's verdict on its first method, per subgroup and axis
+HAND_VERDICTS = [
+    ('pit', 'w1', 'all', 'sharpen', 'better'),
+    ('pit', 'w1', 'all', 'inflate', 'worse'),
+    ('pit', 'w1', 'sd', 'shift', 'inconclusive'),
+    ('pit', 'w1', 'all', 'skew', 'equivalent'),
+    ('forest_auc', 'sbibm_auc', 'all', 'skew', 'better'),
+    ('forest_auc', 'sbibm_auc', 'p_2_5', 'permute', 'worse'),
+    ('forest_auc', 'sbibm_auc', 'p_6_15', 'shrink', 'worse'),
+]
+
+
+def _listHandWins(ceiling: pd.DataFrame) -> set[tuple[str, str, str, str]]:
+    verdicts = pd.DataFrame(
+        HAND_VERDICTS, columns=['first', 'second', 'subgroup', 'axis', 'verdict']
+    )
+    wins = forms.listWins(verdicts, ceiling)
+    return set(zip(wins['method'], wins['rival'], wins['subgroup'], wins['axis']))
+
+
+def test_a_win_is_a_better_for_the_first_method_or_a_worse_for_the_second() -> None:
+    """Every classifier lies within the ceiling, so each better and each worse counts,
+    while an inconclusive or equivalent axis is nobody's win.
+    """
+    ceiling = pd.DataFrame(
+        [('all', 'sbibm', True), ('p_2_5', 'sbibm', True), ('p_6_15', 'sbibm', True)],
+        columns=['subgroup', 'classifier', 'within'],
+    )
+    assert _listHandWins(ceiling) == {
+        ('pit', 'w1', 'all', 'sharpen'),
+        ('w1', 'pit', 'all', 'inflate'),
+        ('forest_auc', 'sbibm_auc', 'all', 'skew'),
+        ('sbibm_auc', 'forest_auc', 'p_2_5', 'permute'),
+        ('sbibm_auc', 'forest_auc', 'p_6_15', 'shrink'),
+    }
+
+
+def test_a_classifiers_win_counts_only_where_it_lies_within_the_ceiling() -> None:
+    """sbibm's network costs too much on p 6-15, so its win on shrink there drops,
+    while its win on p 2-5 and the forest's suite-wide win stay.
+    """
+    ceiling = pd.DataFrame(
+        [('all', 'sbibm', False), ('p_2_5', 'sbibm', True), ('p_6_15', 'sbibm', False)],
+        columns=['subgroup', 'classifier', 'within'],
+    )
+    assert _listHandWins(ceiling) == {
+        ('pit', 'w1', 'all', 'sharpen'),
+        ('w1', 'pit', 'all', 'inflate'),
+        ('forest_auc', 'sbibm_auc', 'all', 'skew'),
+        ('sbibm_auc', 'forest_auc', 'p_2_5', 'permute'),
     }
 
 
