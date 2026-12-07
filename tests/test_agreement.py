@@ -1,5 +1,5 @@
-"""The agreement module's seams: the mean difference, the sigma ratio, W1, the PIT distance
-and C2ST, each on a candidate's draws against a reference's draws.
+"""The agreement module's seams: the mean difference, the sigma ratio, W1 and C2ST,
+each on a candidate's draws against a reference's draws.
 """
 
 from __future__ import annotations
@@ -69,37 +69,10 @@ def test_the_sigma_ratio_is_the_scale_of_the_candidate_against_the_reference(
     assert ratio == pytest.approx([expected, expected])
 
 
-# worked by hand: a reference draw's PIT is the share of the candidate's draws below it,
-# a tie counting half, and the distance is twice the area between the PITs'
-# distribution function and the diagonal
-WORKED_PIT_DISTANCES = [
-    pytest.param(
-        [1.0, 2.0, 3.0, 4.0], [2.0, 5.0], 13 / 32, id='a tie: PITs 3/8 and 1, area 9/128 + 17/128'
-    ),
-    pytest.param(
-        [1.0, 2.0, 3.0, 4.0],
-        [1.0, 2.0, 3.0, 4.0],
-        1 / 8,
-        id='equal samples: PITs 1/8, 3/8, 5/8, 7/8, area 1/16, so 1/(2s) and not 0',
-    ),
-    pytest.param([0.0, 1.0], [2.0, 3.0], 1.0, id='disjoint, the reference above: PITs 1, area 1/2'),
-    pytest.param([2.0, 3.0], [0.0, 1.0], 1.0, id='disjoint, the reference below: PITs 0, area 1/2'),
-]
-
-
-@pytest.mark.parametrize(('candidate', 'reference', 'expected'), WORKED_PIT_DISTANCES)
-def test_the_pit_distance_is_twice_the_area_between_the_pits_distribution_and_the_diagonal(
-    candidate: list[float], reference: list[float], expected: float
-) -> None:
-    distance = agreement.pitDistance(np.array(candidate)[:, None], np.array(reference)[:, None])
-    assert distance == pytest.approx([expected])
-
-
 PER_PARAMETER = [
     pytest.param(agreement.mean_difference, id='mean difference'),
     pytest.param(agreement.sigma_ratio, id='sigma ratio'),
     pytest.param(agreement.wasserstein, id='W1'),
-    pytest.param(agreement.pitDistance, id='PIT distance'),
 ]
 
 
@@ -148,55 +121,50 @@ def _samples(
 MONOTONE = st.sampled_from([np.exp, np.cbrt, np.arctan])
 
 
-@given(samples=_samples(), transform=MONOTONE)
-def test_a_monotone_transform_leaves_the_pit_distance_unchanged(
-    samples: tuple[np.ndarray, np.ndarray], transform: np.ufunc
+# the networks train for seconds, so a plain run skips them
+CLASSIFIERS = [
+    pytest.param('forest', id='RF'),
+    pytest.param('mlp', id='MLP', marks=pytest.mark.slow),
+    pytest.param('mlp_early', id='MLP with early stopping', marks=pytest.mark.slow),
+]
+
+
+@pytest.mark.parametrize('classifier', CLASSIFIERS)
+def test_samples_disjoint_on_every_parameter_score_a_c2st_of_1(
+    classifier: agreement.Classifier,
 ) -> None:
-    """The PITs depend only on the order of the draws, ties included."""
-    candidate, reference = samples
-    before = agreement.pitDistance(candidate, reference)
-    after = agreement.pitDistance(transform(candidate), transform(reference))
-    assert np.array_equal(before, after)
-
-
-@st.composite
-def _distinctSamples(draw: st.DrawFn) -> tuple[np.ndarray, np.ndarray]:
-    """A candidate and a reference of one parameter, 2 to 40 draws between them, no two equal."""
-    pooled = draw(st.lists(st.integers(-100, 100), min_size=2, max_size=40, unique=True))
-    s = draw(st.integers(1, len(pooled) - 1))
-    draws = np.array(pooled, dtype=float)[:, None]  # (s + s', 1)
-    return draws[:s], draws[s:]
-
-
-@given(samples=_distinctSamples())
-def test_the_pit_distance_is_symmetric_in_samples_without_ties(
-    samples: tuple[np.ndarray, np.ndarray],
-) -> None:
-    """Ranking either sample among the other traces one path through the pooled order,
-    so without ties both directions enclose the same area with the diagonal.
-    """
-    candidate, reference = samples
-    forward = agreement.pitDistance(candidate, reference)
-    backward = agreement.pitDistance(reference, candidate)
-    assert forward == pytest.approx(backward, abs=1e-12)
-
-
-def test_samples_disjoint_on_every_parameter_score_a_c2st_of_1() -> None:
-    """Every split a tree tries can tell the samples apart, at unequal sizes.
-    A parameter on which they overlap would lower C2ST, since a tree may split on it alone.
+    """Every classifier ranks each reference draw above each candidate draw, at unequal sizes.
+    A parameter on which the samples overlap would lower C2ST, since a tree may split on it alone.
     """
     rng = np.random.default_rng(0)
     candidate = rng.random((60, 2))  # (s, p)
     reference = rng.random((40, 2)) + 2.0  # (s', p)
-    assert agreement.c2st(candidate, reference, rng) == 1.0
+    assert agreement.c2st(candidate, reference, rng, classifier) == 1.0
 
 
-def test_two_samples_of_one_distribution_score_a_c2st_near_half() -> None:
-    """Chance stays at 0.5 at unequal sizes, since the accuracy is balanced."""
+@pytest.mark.parametrize('classifier', CLASSIFIERS)
+def test_two_samples_of_one_distribution_score_a_c2st_near_half(
+    classifier: agreement.Classifier,
+) -> None:
+    """Chance stays at 0.5 at unequal sizes,
+    since the AUC compares each reference draw with each candidate draw.
+    """
     rng = np.random.default_rng(1)
     candidate = rng.standard_normal((150, 3))  # (s, p)
     reference = rng.standard_normal((100, 3))  # (s', p)
-    assert agreement.c2st(candidate, reference, rng) == pytest.approx(0.5, abs=0.1)
+    assert agreement.c2st(candidate, reference, rng, classifier) == pytest.approx(0.5, abs=0.1)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize('classifier', ['mlp', 'mlp_early'])
+def test_the_networks_detect_a_shift_at_unequal_sizes(classifier: agreement.Classifier) -> None:
+    """A shift of 1 SD allows an AUC of at most Φ(1/√2) ≈ 0.76.
+    A network that a majority guess stops early would stay near 0.5 at four draws to one.
+    """
+    rng = np.random.default_rng(8)
+    candidate = rng.standard_normal((2000, 2))  # (s, p)
+    reference = rng.standard_normal((500, 2)) + np.array([1.0, 0.0])  # (s', p)
+    assert agreement.c2st(candidate, reference, rng, classifier) > 0.7
 
 
 def test_one_generator_seed_gives_one_c2st() -> None:
@@ -209,13 +177,33 @@ def test_one_generator_seed_gives_one_c2st() -> None:
     assert first == again != other
 
 
-def test_c2st_returns_tabdgps_statistic_on_the_stored_samples() -> None:
-    """TabDGP's fidelity.c2st scored these samples once (fixtures/c2st.py),
-    so moving C2ST here changes no number, ties and missing values included.
+# the arguments that name each classifier, the forest's none, since it is the default
+STORED = [
+    pytest.param({}, 'forest', id='RF by default'),
+    pytest.param({'classifier': 'mlp'}, 'mlp', id='MLP', marks=pytest.mark.slow),
+    pytest.param(
+        {'classifier': 'mlp_early'},
+        'mlp_early',
+        id='MLP with early stopping',
+        marks=pytest.mark.slow,
+    ),
+]
+
+
+@pytest.mark.parametrize(('arguments', 'classifier'), STORED)
+def test_c2st_returns_the_forms_experiments_auc_on_the_stored_samples(
+    arguments: dict[str, str], classifier: agreement.Classifier
+) -> None:
+    """The forms experiment's classifiers scored these samples once on arm64 (fixtures/c2st.py),
+    so C2ST trains the classifiers its verdicts rest on, ties included.
+    A tree breaks an exact tie between two splits by rounding, which differs between CPUs:
+    the forest scores 0.56669 on arm64 and 0.56779 on x86-64.
+    The tolerance lies above that gap and below the AUC's SD of 0.012 over seeds.
     """
     stored = np.load(FIXTURES / 'c2st.npz')
     rng = np.random.default_rng(int(stored['seed']))
-    assert agreement.c2st(stored['draws'], stored['reference'], rng) == stored['statistic']
+    auc = agreement.c2st(stored['candidate'], stored['reference'], rng, **arguments)
+    assert auc == pytest.approx(stored[classifier], abs=0.005)
 
 
 def _filled(sample: np.ndarray, value: float) -> np.ndarray:
