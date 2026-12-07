@@ -22,6 +22,9 @@ import forms  # noqa: E402
 SAMPLE_SEED = 5
 C2ST_SEED = 1
 
+# agreement.c2st's name for each of the experiment's classifiers
+NAMES = {'forest': 'forest', 'sbibm': 'mlp', 'bayesflow': 'mlp_early'}
+
 
 def draw_samples(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
     """500 draws each of a candidate and a reference on 3 standard normal parameters,
@@ -57,8 +60,8 @@ def score_auc(
 if __name__ == '__main__':
     candidate, reference = draw_samples(np.random.default_rng(SAMPLE_SEED))
     aucs = {}
-    for classifier in ('forest', 'sbibm', 'bayesflow'):
-        aucs[classifier] = score_auc(classifier, candidate, reference)
+    for classifier, name in NAMES.items():
+        aucs[name] = score_auc(classifier, candidate, reference)
     np.savez(
         Path(__file__).with_suffix('.npz'),
         candidate=candidate,
