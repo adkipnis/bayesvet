@@ -121,22 +121,50 @@ def _samples(
 MONOTONE = st.sampled_from([np.exp, np.cbrt, np.arctan])
 
 
-def test_samples_disjoint_on_every_parameter_score_a_c2st_of_1() -> None:
-    """Every split a tree tries can tell the samples apart, at unequal sizes.
-    A parameter on which they overlap would lower C2ST, since a tree may split on it alone.
+# the networks train for seconds, so a plain run skips them
+CLASSIFIERS = [
+    pytest.param('forest', id='forest'),
+    pytest.param('sbibm', id="sbibm's network", marks=pytest.mark.slow),
+    pytest.param('bayesflow', id="BayesFlow's network", marks=pytest.mark.slow),
+]
+
+
+@pytest.mark.parametrize('classifier', CLASSIFIERS)
+def test_samples_disjoint_on_every_parameter_score_a_c2st_of_1(
+    classifier: agreement.Classifier,
+) -> None:
+    """Every classifier ranks each reference draw above each candidate draw, at unequal sizes.
+    A parameter on which the samples overlap would lower C2ST, since a tree may split on it alone.
     """
     rng = np.random.default_rng(0)
     candidate = rng.random((60, 2))  # (s, p)
     reference = rng.random((40, 2)) + 2.0  # (s', p)
-    assert agreement.c2st(candidate, reference, rng) == 1.0
+    assert agreement.c2st(candidate, reference, rng, classifier) == 1.0
 
 
-def test_two_samples_of_one_distribution_score_a_c2st_near_half() -> None:
-    """Chance stays at 0.5 at unequal sizes, since the accuracy is balanced."""
+@pytest.mark.parametrize('classifier', CLASSIFIERS)
+def test_two_samples_of_one_distribution_score_a_c2st_near_half(
+    classifier: agreement.Classifier,
+) -> None:
+    """Chance stays at 0.5 at unequal sizes,
+    since the AUC compares each reference draw with each candidate draw.
+    """
     rng = np.random.default_rng(1)
     candidate = rng.standard_normal((150, 3))  # (s, p)
     reference = rng.standard_normal((100, 3))  # (s', p)
-    assert agreement.c2st(candidate, reference, rng) == pytest.approx(0.5, abs=0.1)
+    assert agreement.c2st(candidate, reference, rng, classifier) == pytest.approx(0.5, abs=0.1)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize('classifier', ['sbibm', 'bayesflow'])
+def test_the_networks_detect_a_shift_at_unequal_sizes(classifier: agreement.Classifier) -> None:
+    """A shift of 1 SD allows an AUC of at most Φ(1/√2) ≈ 0.76.
+    A network that a majority guess stops early would stay near 0.5 at four draws to one.
+    """
+    rng = np.random.default_rng(8)
+    candidate = rng.standard_normal((2000, 2))  # (s, p)
+    reference = rng.standard_normal((500, 2)) + np.array([1.0, 0.0])  # (s', p)
+    assert agreement.c2st(candidate, reference, rng, classifier) > 0.7
 
 
 def test_one_generator_seed_gives_one_c2st() -> None:
@@ -149,13 +177,27 @@ def test_one_generator_seed_gives_one_c2st() -> None:
     assert first == again != other
 
 
-def test_c2st_returns_tabdgps_statistic_on_the_stored_samples() -> None:
-    """TabDGP's fidelity.c2st scored these samples once (fixtures/c2st.py),
-    so moving C2ST here changes no number, ties and missing values included.
+# the arguments that name each classifier, the forest's none, since it is the default
+STORED = [
+    pytest.param({}, 'forest', id='the forest by default'),
+    pytest.param({'classifier': 'sbibm'}, 'sbibm', id="sbibm's network", marks=pytest.mark.slow),
+    pytest.param(
+        {'classifier': 'bayesflow'}, 'bayesflow', id="BayesFlow's network", marks=pytest.mark.slow
+    ),
+]
+
+
+@pytest.mark.parametrize(('arguments', 'classifier'), STORED)
+def test_c2st_returns_the_forms_experiments_auc_on_the_stored_samples(
+    arguments: dict[str, str], classifier: agreement.Classifier
+) -> None:
+    """The forms experiment's classifiers scored these samples once (fixtures/c2st.py),
+    so C2ST trains the classifiers its verdicts rest on, ties included.
     """
     stored = np.load(FIXTURES / 'c2st.npz')
     rng = np.random.default_rng(int(stored['seed']))
-    assert agreement.c2st(stored['draws'], stored['reference'], rng) == stored['statistic']
+    auc = agreement.c2st(stored['candidate'], stored['reference'], rng, **arguments)
+    assert auc == stored[classifier]
 
 
 def _filled(sample: np.ndarray, value: float) -> np.ndarray:
