@@ -17,8 +17,9 @@ a problem's index in the suite's list and an axis, or the null
 -> its scores on the axis's sizes, or its null scores        scoreAxis, scoreNull
 -> the suite's table, each score beside its null             collect
 -> each problem's share of parameters detected per subgroup  detectionShares
--> each pair's leads per cell and verdicts per axis          readPair
+-> each pair's leads per cell and verdicts per axis          readPair, readGrid
 -> each classifier's CPU time against the ceiling            checkCeiling
+-> the wins that count, a classifier's within the ceiling    listWins
 -> W1's and the PIT distance's rates beside version 1's      checkContinuity
 
 Run from the repo root, one problem per cluster task and one array per axis (run.sbatch):
@@ -74,14 +75,14 @@ Axis = Literal[
 
 # six sizes per axis, each double the last (for a factor, its excess over 1),
 # placed so the 50% detection point falls between the third and the fourth:
-# version 1's rates place it for shift, scale, bulk and permute (c457ddf's scores.parquet),
-# and a W1 of 0.04 on a standard normal, near version 1's 50% cells, for tails and skew
+# version 1's rates place it for shift, scale and permute (c457ddf's scores.parquet),
+# and a W1 of 0.04 on a standard normal, near version 1's 50% cells, for bulk, tails and skew
 SIZES: dict[Axis, tuple[float, ...]] = {
     'shift': (0.0125, 0.025, 0.05, 0.1, 0.2, 0.4),  # reference SDs
     'inflate': (1.0125, 1.025, 1.05, 1.1, 1.2, 1.4),  # factor of the SD
     'deflate': (1.0125, 1.025, 1.05, 1.1, 1.2, 1.4),
-    'flatten': (0.015625, 0.03125, 0.0625, 0.125, 0.25, 0.5),  # share of the way moved
-    'sharpen': (0.015625, 0.03125, 0.0625, 0.125, 0.25, 0.5),
+    'flatten': (0.03125, 0.0625, 0.125, 0.25, 0.5, 1.0),  # bend in z ± bend z exp(-z²/2)
+    'sharpen': (0.03125, 0.0625, 0.125, 0.25, 0.5, 1.0),
     'heavier': (0.0625, 0.125, 0.25, 0.5, 1.0, 2.0),  # |log2 δ|
     'lighter': (0.0625, 0.125, 0.25, 0.5, 1.0, 2.0),
     'skew': (0.03125, 0.0625, 0.125, 0.25, 0.5, 1.0),  # ε
@@ -91,11 +92,12 @@ SIZES: dict[Axis, tuple[float, ...]] = {
     'stuck': (0.005, 0.01, 0.02, 0.04, 0.08, 0.16),  # share of the draws
 }
 
-# the largest size of a share axis: a full move of the bulk would break each column's order,
+# the largest size of a bend or a share: a sharpening bend above 1 would break each column's
+# order at its mean, flattening keeps sharpening's cap,
 # and a stuck stretch fits in chain 0, half the candidate's draws
 CAPS: dict[Axis, float] = {
-    'flatten': 0.5,
-    'sharpen': 0.5,
+    'flatten': 1.0,
+    'sharpen': 1.0,
     'permute': 1.0,
     'shrink': 1.0,
     'copula': 1.0,
@@ -295,8 +297,10 @@ def perturb(
             return _scale(candidate, size)
         case 'deflate':
             return _scale(candidate, 1 / size)
-        case 'flatten' | 'sharpen':
-            return _restoreMoments(_moveBulk(candidate, axis, size), candidate)
+        case 'flatten':
+            return _bendBulk(candidate, size)
+        case 'sharpen':
+            return _bendBulk(candidate, -size)
         case 'heavier':
             return _mapSinhArcsinh(candidate, 2**size, 0.0)
         case 'lighter':
@@ -322,24 +326,20 @@ def _scale(
     return mean + factor * (candidate - mean)  # (s, p)
 
 
-def _moveBulk(
+def _bendBulk(
     candidate: np.ndarray,  # (s, p)
-    axis: Literal['flatten', 'sharpen'],
-    share: float,
+    bend: float,
 ) -> np.ndarray:
-    """The candidate's draws between its quartiles moved a share of the way to their targets:
-    the quartile on their side of the median to flatten the peak, the median to sharpen it.
-    Every draw keeps its rank, and the tails stay in place.
+    """Each column of the candidate's draws, scaled to mean 0 and SD 1, mapped by
+    z + bend z exp(-z²/2) and moved back to its mean and SD:
+    a bend above 0 pushes the bulk away from the mean and flattens it,
+    one below 0 pulls it in and sharpens it, while the far tails move only with the SD.
+    The map is smooth, so it leaves no stretch of the bulk empty,
+    and stays increasing for a bend from -1 to e^(3/2)/2.
     """
-    lower, median, upper = np.quantile(candidate, [0.25, 0.5, 0.75], axis=0)  # (p,) each
-    match axis:
-        case 'flatten':
-            targets = np.where(candidate < median, lower, upper)  # (s, p)
-        case 'sharpen':
-            targets = np.broadcast_to(median, candidate.shape)  # (s, p)
-    bulk = (candidate > lower) & (candidate < upper)  # (s, p)
-    moved = candidate + share * (targets - candidate)  # (s, p)
-    return np.where(bulk, moved, candidate)  # (s, p)
+    z = _standardize(candidate)  # (s, p)
+    bent = z + bend * z * np.exp(-(z**2) / 2)  # (s, p)
+    return _restoreMoments(bent, candidate)  # (s, p)
 
 
 def _restoreMoments(
@@ -667,6 +667,29 @@ def readPair(
     missing = [cell for cell in extension if cell not in scored]
     if missing:
         raise ValueError(f'the extension {missing} is not scored')
+    return _readCells(shares, extension, first, second, rng)
+
+
+def readGrid(
+    shares: pd.DataFrame,
+    first: str,
+    second: str,
+    rng: np.random.Generator,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """A reference arm's cells on the grid alone, and its verdict per subgroup and axis,
+    both read on the first metric: an arm decides nothing, so it asks for no extension.
+    """
+    return _readCells(shares, [], first, second, rng)
+
+
+def _readCells(
+    shares: pd.DataFrame,
+    extension: Sequence[tuple[Axis, float]],
+    first: str,
+    second: str,
+    rng: np.random.Generator,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """A pair's cells on the grid and the extension, and its verdict per subgroup and axis."""
     cells = set(extension)
     for axis, sizes in SIZES.items():
         for size in sizes:
@@ -793,6 +816,28 @@ def checkCeiling(table: pd.DataFrame) -> pd.DataFrame:
         ceiling['within'] = medians <= CEILING * cheapest
         tables.append(ceiling.reset_index())
     return pd.concat(tables, ignore_index=True)
+
+
+def listWins(verdicts: pd.DataFrame, ceiling: pd.DataFrame) -> pd.DataFrame:
+    """The wins that count: each subgroup and axis on which a method reads better than its rival,
+    a classifier's only where its CPU time lies within the ceiling,
+    one row per method, rival, subgroup and axis.
+    """
+    # a pair's verdict is on its first method, so a worse is the second's win
+    better = verdicts[verdicts['verdict'] == 'better']
+    worse = verdicts[verdicts['verdict'] == 'worse']
+    wins = pd.concat(
+        [
+            better.rename(columns={'first': 'method', 'second': 'rival'}),
+            worse.rename(columns={'second': 'method', 'first': 'rival'}),
+        ],
+        ignore_index=True,
+    )
+    # a classifier's verdicts are read on its AUC
+    beyond = ceiling[~ceiling['within']]
+    costly = set(zip(beyond['subgroup'], beyond['classifier'] + '_auc'))
+    counted = [cell not in costly for cell in zip(wins['subgroup'], wins['method'])]
+    return wins.loc[counted, ['method', 'rival', 'subgroup', 'axis']].reset_index(drop=True)
 
 
 # =====================================================================================
