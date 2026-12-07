@@ -60,7 +60,7 @@ class Comparison:
 # =====================================================================================
 
 
-def chainSplitNull(
+def chain_split_null(
     metric: Metric,
     chains: np.ndarray,  # (4, s, p)
 ) -> float | np.ndarray:
@@ -70,15 +70,15 @@ def chainSplitNull(
     Each half holds half the reference's draws,
     so the floor lies above the noise of any candidate with the same number of draws.
     """
-    scores = np.array([metric(*split) for split in splitChains(chains)])  # (3, p) or (3,)
-    if metric is agreement.meanDifference:
+    scores = np.array([metric(*split) for split in split_chains(chains)])  # (3, p) or (3,)
+    if metric is agreement.mean_difference:
         return np.abs(scores).mean(axis=0)  # (p,)
-    if metric is agreement.sigmaRatio:
+    if metric is agreement.sigma_ratio:
         return np.exp(np.abs(np.log(scores)).mean(axis=0))  # (p,)
     return scores.mean(axis=0)  # (p,) or a float
 
 
-def splitChains(
+def split_chains(
     chains: np.ndarray,  # (4, s, p)
 ) -> tuple[tuple[np.ndarray, np.ndarray], ...]:
     """The three ways to split four chains two against two, as (candidate, reference) pairs."""
@@ -97,7 +97,7 @@ def splitChains(
 # =====================================================================================
 
 
-def permutationNull(
+def permutation_null(
     metric: Metric,
     candidate: np.ndarray,  # (s, p)
     reference: np.ndarray,  # (s', p)

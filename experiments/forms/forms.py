@@ -180,7 +180,7 @@ def scoreNull(
     """Each metric's score on each of the three chain splits, unperturbed,
     one row per metric and parameter.
     """
-    scores = _scoreSplits(nulls.splitChains(chains), parameters, PER_PARAMETER, rng)
+    scores = _scoreSplits(nulls.split_chains(chains), parameters, PER_PARAMETER, rng)
     table = scores.set_index(['metric', 'parameter', 'split'])['score'].unstack('split')
     table.columns = ['null_0', 'null_1', 'null_2']
     return table.reset_index()
@@ -196,7 +196,7 @@ def scoreAxis(
     """Each metric's score under each size of the axis, averaged over the three chain splits,
     and each classifier's CPU seconds per scoring, one row per size, metric and parameter.
     """
-    splits = nulls.splitChains(chains)
+    splits = nulls.split_chains(chains)
     readers = () if axis in JOINT_AXES else PER_PARAMETER
     tables = []
     for size in sizes:
@@ -271,9 +271,9 @@ def _scorePerParameter(
         case 'pit':
             return pitDistance(candidate, reference)  # (p,)
         case 'mean_difference':
-            return np.abs(agreement.meanDifference(candidate, reference))  # (p,)
+            return np.abs(agreement.mean_difference(candidate, reference))  # (p,)
         case 'sigma_ratio':
-            return np.abs(np.log(agreement.sigmaRatio(candidate, reference)))  # (p,)
+            return np.abs(np.log(agreement.sigma_ratio(candidate, reference)))  # (p,)
 
 
 # =====================================================================================

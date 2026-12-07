@@ -50,7 +50,7 @@ def test_a_shift_moves_the_mean_difference_by_its_size() -> None:
     """The shift is measured in the reference's SDs, the unit of the mean difference."""
     candidate, reference = _halves(np.random.default_rng(0))
     shifted = forms.perturb(candidate, reference, 'shift', 0.2, np.random.default_rng(1))
-    moved = agreement.meanDifference(shifted, reference) - agreement.meanDifference(
+    moved = agreement.mean_difference(shifted, reference) - agreement.mean_difference(
         candidate, reference
     )
     assert moved == pytest.approx([0.2, 0.2])
@@ -65,7 +65,7 @@ def test_a_scale_multiplies_the_sigma_ratio_and_keeps_the_mean(
 ) -> None:
     candidate, reference = _halves(np.random.default_rng(0))
     scaled = forms.perturb(candidate, reference, perturbation, 1.5, np.random.default_rng(1))
-    ratio = agreement.sigmaRatio(scaled, reference) / agreement.sigmaRatio(candidate, reference)
+    ratio = agreement.sigma_ratio(scaled, reference) / agreement.sigma_ratio(candidate, reference)
     assert ratio == pytest.approx([factor, factor])
     assert scaled.mean(axis=0) == pytest.approx(candidate.mean(axis=0))
 
