@@ -27,23 +27,23 @@ from sklearn.model_selection import StratifiedKFold, cross_val_score
 # =====================================================================================
 
 
-def meanDifference(
+def mean_difference(
     candidate: np.ndarray,  # (s, p)
     reference: np.ndarray,  # (s', p)
 ) -> np.ndarray:
     """The candidate's posterior mean minus the reference's (normalized by reference SDs)."""
-    _refuseNonFinite(candidate, reference)
+    _refuse_non_finite(candidate, reference)
     difference = candidate.mean(axis=0) - reference.mean(axis=0)  # (p,)
-    return difference / _measureSd(reference)  # (p,)
+    return difference / _measure_sd(reference)  # (p,)
 
 
-def sigmaRatio(
+def sigma_ratio(
     candidate: np.ndarray,  # (s, p)
     reference: np.ndarray,  # (s', p)
 ) -> np.ndarray:
     """The candidate's posterior SD over the reference's."""
-    _refuseNonFinite(candidate, reference)
-    return _measureSd(candidate) / _measureSd(reference)  # (p,)
+    _refuse_non_finite(candidate, reference)
+    return _measure_sd(candidate) / _measure_sd(reference)  # (p,)
 
 
 def wasserstein(
@@ -51,12 +51,12 @@ def wasserstein(
     reference: np.ndarray,  # (s', p)
 ) -> np.ndarray:
     """The Wasserstein-1 distance per parameter (normalized by reference SDs)."""
-    _refuseNonFinite(candidate, reference)
+    _refuse_non_finite(candidate, reference)
     p = reference.shape[1]
     distance = np.empty(p)  # (p,)
     for parameter in range(p):
         distance[parameter] = wasserstein_distance(candidate[:, parameter], reference[:, parameter])
-    return distance / _measureSd(reference)  # (p,)
+    return distance / _measure_sd(reference)  # (p,)
 
 
 def pitDistance(
@@ -69,7 +69,7 @@ def pitDistance(
     This metric compares the empirical distribution of PITs against the uniform distribution
     (near 0 if equal, 1 if disjoint).
     """
-    _refuseNonFinite(candidate, reference)
+    _refuse_non_finite(candidate, reference)
     pits = _rankAmong(reference, candidate)  # (s', p)
     p = reference.shape[1]
     # the distance is twice the area between the PITs' distribution function and the diagonal.
@@ -123,14 +123,14 @@ def c2st(
 # =====================================================================================
 
 
-def _refuseNonFinite(candidate: np.ndarray, reference: np.ndarray) -> None:
+def _refuse_non_finite(candidate: np.ndarray, reference: np.ndarray) -> None:
     """Raises if a draw is NaN or infinite, since a failed sampler yields no score."""
     for name, sample in (('candidate', candidate), ('reference', reference)):
         if not np.all(np.isfinite(sample)):
             raise ValueError(f'a draw of the {name} is not finite')
 
 
-def _measureSd(sample: np.ndarray) -> np.ndarray:
+def _measure_sd(sample: np.ndarray) -> np.ndarray:
     """A sample's SD per parameter, with ddof=1 as R's sd."""
     return sample.std(axis=0, ddof=1)  # (p,)
 

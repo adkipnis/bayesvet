@@ -38,7 +38,7 @@ def _shifted(delta: float) -> np.ndarray:
 
 @pytest.mark.parametrize('delta', SHIFTS)
 def test_a_shift_by_delta_reference_sds_gives_a_mean_difference_of_delta(delta: float) -> None:
-    difference = agreement.meanDifference(_shifted(delta), REFERENCE)
+    difference = agreement.mean_difference(_shifted(delta), REFERENCE)
     assert difference == pytest.approx([delta, delta])
 
 
@@ -65,7 +65,7 @@ SCALES = [
 def test_the_sigma_ratio_is_the_scale_of_the_candidate_against_the_reference(
     candidate: np.ndarray, expected: float
 ) -> None:
-    ratio = agreement.sigmaRatio(candidate, REFERENCE)
+    ratio = agreement.sigma_ratio(candidate, REFERENCE)
     assert ratio == pytest.approx([expected, expected])
 
 
@@ -96,8 +96,8 @@ def test_the_pit_distance_is_twice_the_area_between_the_pits_distribution_and_th
 
 
 PER_PARAMETER = [
-    pytest.param(agreement.meanDifference, id='mean difference'),
-    pytest.param(agreement.sigmaRatio, id='sigma ratio'),
+    pytest.param(agreement.mean_difference, id='mean difference'),
+    pytest.param(agreement.sigma_ratio, id='sigma ratio'),
     pytest.param(agreement.wasserstein, id='W1'),
     pytest.param(agreement.pitDistance, id='PIT distance'),
 ]
