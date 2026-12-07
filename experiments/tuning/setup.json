@@ -1176,5 +1176,6 @@
       "R2MLwiN/reading1/1",
       "rabe_hesketh/postnatal.dta/1"
     ]
-  }
+  },
+  "threads": 1
 }
