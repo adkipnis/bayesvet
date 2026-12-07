@@ -123,9 +123,9 @@ MONOTONE = st.sampled_from([np.exp, np.cbrt, np.arctan])
 
 # the networks train for seconds, so a plain run skips them
 CLASSIFIERS = [
-    pytest.param('forest', id='forest'),
-    pytest.param('sbibm', id="sbibm's network", marks=pytest.mark.slow),
-    pytest.param('bayesflow', id="BayesFlow's network", marks=pytest.mark.slow),
+    pytest.param('forest', id='RF'),
+    pytest.param('mlp', id='MLP', marks=pytest.mark.slow),
+    pytest.param('mlp_early', id='MLP with early stopping', marks=pytest.mark.slow),
 ]
 
 
@@ -156,7 +156,7 @@ def test_two_samples_of_one_distribution_score_a_c2st_near_half(
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize('classifier', ['sbibm', 'bayesflow'])
+@pytest.mark.parametrize('classifier', ['mlp', 'mlp_early'])
 def test_the_networks_detect_a_shift_at_unequal_sizes(classifier: agreement.Classifier) -> None:
     """A shift of 1 SD allows an AUC of at most Φ(1/√2) ≈ 0.76.
     A network that a majority guess stops early would stay near 0.5 at four draws to one.
@@ -179,10 +179,13 @@ def test_one_generator_seed_gives_one_c2st() -> None:
 
 # the arguments that name each classifier, the forest's none, since it is the default
 STORED = [
-    pytest.param({}, 'forest', id='the forest by default'),
-    pytest.param({'classifier': 'sbibm'}, 'sbibm', id="sbibm's network", marks=pytest.mark.slow),
+    pytest.param({}, 'forest', id='RF by default'),
+    pytest.param({'classifier': 'mlp'}, 'mlp', id='MLP', marks=pytest.mark.slow),
     pytest.param(
-        {'classifier': 'bayesflow'}, 'bayesflow', id="BayesFlow's network", marks=pytest.mark.slow
+        {'classifier': 'mlp_early'},
+        'mlp_early',
+        id='MLP with early stopping',
+        marks=pytest.mark.slow,
     ),
 ]
 
