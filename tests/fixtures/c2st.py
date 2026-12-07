@@ -46,14 +46,14 @@ def score_auc(
     with the classifier's seed and then the folds' drawn as agreement.c2st draws them.
     """
     rng = np.random.default_rng(C2ST_SEED)
-    model = forms.buildClassifier(classifier, candidate.shape[1])
+    model = forms.build_classifier(classifier, candidate.shape[1])
     # one thread, since the experiment's forest sums its trees' votes over threads in no fixed
     # order, which moves its AUC in the last bit
     if classifier == 'forest':
         model.set_params(n_jobs=None)
     model.set_params(random_state=int(rng.integers(2**32)))
     folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=int(rng.integers(2**32)))
-    auc, _, _ = forms.classifierTest(model, candidate, reference, folds)
+    auc, _, _ = forms.score_c2st(model, candidate, reference, folds)
     return auc
 
 
