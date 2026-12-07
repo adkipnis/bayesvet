@@ -16,7 +16,7 @@ under the curve (AUC) of its C2ST.
 pipeline:
 ---------
 a problem and an axis (or the null)
--> the four chains of its global draws                  _read_chains
+-> the four chains of its global draws                  read_chains
 -> its scores on the sizes of the axis (or its nulls)   score_axis, score_null
 -> one table of the suite, each score beside its null   collect
 -> the share of parameters detected per problem         detect_changes
@@ -75,6 +75,9 @@ Axis = Literal[
     'copula',
     'stuck',
 ]
+
+# the axes and the null (i.e. the unchanged chain splits), each of which a task scores
+AxisOrNull = Literal[Axis, 'null']
 
 # six sizes per axis, each double the last (for a factor, its excess over 1 doubles).
 # The 50% detection point falls between the third and the fourth size. The rates of version 1
@@ -564,7 +567,7 @@ def score_task(
     problems: Path,
     references: Path,
     task: int,
-    axis: Axis | Literal['null'],
+    axis: AxisOrNull,
     size: float | None,
     work: Path,
 ) -> None:
@@ -572,9 +575,9 @@ def score_task(
     writes the table into the directory of the axis.
     """
     problem = pd.read_csv(problems)['id'][task]
-    chains, parameters = _read_chains(references, problem)
+    chains, parameters = read_chains(references, problem)
     # seeded from the problem, the axis and the size, so a rerun of the task gives the same table
-    rng = _seed_generator(f'{problem}/{axis}/{size}')
+    rng = seed_generator(f'{problem}/{axis}/{size}')
     if axis == 'null':
         table = score_null(chains, parameters, rng)
         name = f'{task}.parquet'
@@ -590,7 +593,7 @@ def score_task(
     table.to_parquet(directory / name)
 
 
-def _read_chains(references: Path, problem: str) -> tuple[np.ndarray, list[str]]:
+def read_chains(references: Path, problem: str) -> tuple[np.ndarray, list[str]]:
     """Reads the four chains of global draws of the problem, and the names of its parameters."""
     # MixedBench names the directory of a problem by the first 16 hex digits of its SHA-256
     directory = references / hashlib.sha256(problem.encode()).hexdigest()[:16]
@@ -600,7 +603,7 @@ def _read_chains(references: Path, problem: str) -> tuple[np.ndarray, list[str]]
     return chains, parameters  # (4, s, p)
 
 
-def _seed_generator(key: str) -> np.random.Generator:
+def seed_generator(key: str) -> np.random.Generator:
     """Seeds a generator from the SHA-256 of the key."""
     return np.random.default_rng(int.from_bytes(hashlib.sha256(key.encode()).digest()[:8]))
 
@@ -643,7 +646,7 @@ def detect_changes(table: pd.DataFrame) -> pd.DataFrame:
     detected = 100.0 * (table['score'] > table[list(NULLS)].max(axis=1))
     # the rows of a classifier name no parameter, and so no class
     classes = table['parameter'].dropna().map(_classify_parameter).reindex(table.index)
-    subgroups = (pd.Series('all', index=table.index), classes, _bin_problems(table))
+    subgroups = (pd.Series('all', index=table.index), classes, _bin_rows(table))
     tables = []
     for labels in subgroups:
         keys = [
@@ -667,9 +670,19 @@ def _classify_parameter(name: str) -> ParameterClass:
     return 'fixed_effect'
 
 
-def _bin_problems(table: pd.DataFrame) -> pd.Series:
+def _bin_rows(table: pd.DataFrame) -> pd.Series:
     """Bins the problem of each row by its number of parameters."""
-    p = table.groupby('problem')['parameter'].transform('nunique')
+    p = table['problem'].map(count_parameters(table))
+    return bin_problems(p)
+
+
+def count_parameters(table: pd.DataFrame) -> pd.Series:
+    """Counts the parameters of each problem in a table of scores, in the order of the suite."""
+    return table.groupby('problem', sort=False)['parameter'].nunique()
+
+
+def bin_problems(p: pd.Series) -> pd.Series:
+    """Bins each problem by its number of parameters."""
     return pd.cut(p, bins=P_BINS, labels=P_LABELS).astype(str)
 
 
@@ -789,7 +802,7 @@ def read_pair(shares: pd.DataFrame, first: str, second: str) -> tuple[pd.DataFra
     pair = shares[shares['metric'].isin([first, second])]
     read = [cell in cells for cell in zip(pair['axis'], pair['size'])]
     # the bootstrap of each pair is seeded from its names, so its intervals reproduce
-    compared = compare_cells(pair[read], first, second, _seed_generator(f'{first}/{second}'))
+    compared = compare_cells(pair[read], first, second, seed_generator(f'{first}/{second}'))
     verdicts = compared.groupby(['subgroup', 'axis'])['verdict'].agg(list).map(read_axis)
     return compared, verdicts.reset_index().assign(first=first, second=second)
 
@@ -800,7 +813,7 @@ def check_ceiling(table: pd.DataFrame) -> pd.DataFrame:
     """
     # both statistics of a fit carry its seconds, so the rows of the AUC count each fit once
     fits = table[table['metric'].str.endswith('_auc')]
-    bins = _bin_problems(table)[fits.index]
+    bins = _bin_rows(table)[fits.index]
     tables = []
     for labels in (pd.Series('all', index=fits.index), bins):
         medians = fits['cpu_seconds'].groupby([labels.rename('subgroup'), fits['metric']]).median()
@@ -858,7 +871,7 @@ if __name__ == '__main__':
     score.add_argument('--references', type=Path, required=True,
                        help="the suite's reference directory")
     score.add_argument('--task', type=int, required=True, help="the problem's index in the list")
-    score.add_argument('--axis', choices=[*typing.get_args(Axis), 'null'], required=True,
+    score.add_argument('--axis', choices=typing.get_args(AxisOrNull), required=True,
                        help='the axis a task scores, or null for the unperturbed splits')
     score.add_argument('--size', type=float, help="one size of the axis's extension")
     gather = steps.add_parser('collect', help="joins the tasks' tables into scores.parquet")
