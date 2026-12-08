@@ -340,3 +340,80 @@ def test_the_pick_is_the_fastest_network_within_the_bound_that_ties_with_the_bes
         _tabulate_network('outside', 0, [10.0] * 30 + [500.0] * 10),
     ]
     assert tuning.pick_network(tuning.rank_networks(pd.concat(tables))) == 'equal'
+
+
+# =====================================================================================
+# the test
+# =====================================================================================
+
+
+def _tabulate_permute(
+    classifier: str, problem: int, null: float, smallest: float, seconds: float
+) -> pd.DataFrame:
+    """Three null C2STs of a problem of p 3 at one AUC, and the six sizes of permute on three
+    splits each, at an AUC of 0.6 from the smallest size on and of 0.5 below it. Every C2ST takes
+    the same CPU seconds.
+    """
+    sizes = forms.SIZES['permute']
+    aucs = [0.6 if size >= smallest else 0.5 for size in sizes]
+    return pd.DataFrame(
+        {
+            'classifier': classifier,
+            'problem': f'problem {problem}',
+            'p': 3,
+            'axis': ['null'] * 3 + ['permute'] * 18,
+            'size': [math.nan] * 3 + [size for size in sizes for _ in range(3)],
+            'split': [0, 1, 2] * 7,
+            'auc': [null] * 3 + [auc for auc in aucs for _ in range(3)],
+            'cpu_seconds': seconds,
+        }
+    )
+
+
+def _read_permute(table: pd.DataFrame, pick: str) -> pd.DataFrame:
+    """The test's rows of permute, by subgroup."""
+    test = tuning.read_test(table, pick)
+    return test[test['axis'] == 'permute'].set_index('subgroup')
+
+
+def test_the_pick_reads_better_where_it_detects_what_the_forest_misses_and_is_recommended() -> None:
+    """On four problems, the pick detects permute from 1/8 on and the forest from 1/2 on, so the
+    pick leads by 100 points at 1/8 and 1/4 and ties elsewhere. Every problem lies in the bin of
+    p 2-5, which reads as the suite does.
+    """
+    tables = []
+    for problem in range(4):
+        tables += [
+            _tabulate_permute('pick', problem, null=0.5, smallest=0.125, seconds=8.0),
+            _tabulate_permute('forest', problem, null=0.5, smallest=0.5, seconds=5.0),
+        ]
+    permute = _read_permute(pd.concat(tables), 'pick')
+    assert permute['verdict'].to_dict() == {'all': 'better', 'p_2_5': 'better'}
+    assert permute['recommended'].to_dict() == {'all': 'pick', 'p_2_5': 'pick'}
+
+
+def test_where_both_detect_alike_the_faster_classifier_is_recommended() -> None:
+    """Both detect permute from 1/8 on, so they read equivalent, and the pick runs faster."""
+    tables = []
+    for problem in range(4):
+        tables += [
+            _tabulate_permute('pick', problem, null=0.5, smallest=0.125, seconds=1.0),
+            _tabulate_permute('forest', problem, null=0.5, smallest=0.125, seconds=5.0),
+        ]
+    permute = _read_permute(pd.concat(tables), 'pick')
+    assert permute['verdict'].to_dict() == {'all': 'equivalent', 'p_2_5': 'equivalent'}
+    assert permute['recommended'].to_dict() == {'all': 'pick', 'p_2_5': 'pick'}
+
+
+def test_each_classifier_detects_over_its_own_nulls() -> None:
+    """Both score permute at 0.6 from 1/8 on, but the forest's nulls lie at 0.65, above every AUC
+    it reaches, so the forest detects nothing and the pick reads better.
+    """
+    tables = []
+    for problem in range(4):
+        tables += [
+            _tabulate_permute('pick', problem, null=0.5, smallest=0.125, seconds=8.0),
+            _tabulate_permute('forest', problem, null=0.65, smallest=0.125, seconds=5.0),
+        ]
+    permute = _read_permute(pd.concat(tables), 'pick')
+    assert permute['verdict'].to_dict() == {'all': 'better', 'p_2_5': 'better'}
