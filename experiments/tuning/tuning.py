@@ -168,15 +168,15 @@ PROBED_BATCHES = (64, 512)
 
 
 class Forest:
-    """The random forest of the forms experiment (agreement.c2st's, grown on every CPU of the
-    task), which the test pits against the tuned network.
+    """The random forest of the forms experiment (agreement.c2st's), which the test pits against the
+    tuned network.
     """
 
     name = 'forest'
 
     @staticmethod
     def build(p: int, seed: int) -> ClassifierMixin:
-        return forms.build_classifier('forest', p).set_params(random_state=seed)
+        return forms.build_classifier('forest').set_params(random_state=seed)
 
 
 Classifier = Network | Forest

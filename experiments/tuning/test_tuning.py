@@ -71,12 +71,21 @@ def test_the_grid_crosses_two_widths_two_depths_and_four_schedules() -> None:
     assert len({network.name for network in tuning.GRID}) == 16
 
 
-def test_sbibms_network_is_the_forms_experiments() -> None:
-    """Pins the baseline to today's `mlp`. scikit-learn's batch of 'auto' takes min(200, rows),
-    and every training fold of the suite holds more than 200 rows.
+def test_sbibms_network_is_the_published_one() -> None:
+    """Pins the baseline to sbibm 1.1.0's network: two layers of ten units per parameter, trained
+    until the training loss stalls (https://github.com/sbi-benchmark/sbibm/blob/v1.1.0/sbibm/metrics/
+    c2st.py). scikit-learn's batch of 'auto' takes min(200, rows), and every training fold of the
+    suite holds more than 200 rows.
     """
     network = tuning.Network('per_parameter', 2, 'sbibm').build(p=7, seed=0)
-    published = forms.build_classifier('sbibm', 7).set_params(random_state=0, batch_size=200)
+    published = MLPClassifier(
+        activation='relu',
+        hidden_layer_sizes=(70, 70),
+        max_iter=10_000,
+        solver='adam',
+        random_state=0,
+        batch_size=200,
+    )
     assert network.get_params() == published.get_params()
 
 
