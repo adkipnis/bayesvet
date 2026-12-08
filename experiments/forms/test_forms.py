@@ -229,35 +229,18 @@ def test_the_pit_distance_is_twice_the_area_between_the_pits_distribution_and_th
     assert distance == pytest.approx([expected])
 
 
-# sbibm's network has ten units per parameter in each layer, and BayesFlow's network the
-# smallest power of two above that
-NETWORK_WIDTHS = [
-    pytest.param('sbibm', 2, 20, id='sbibm, p 2'),
-    pytest.param('sbibm', 198, 1_980, id='sbibm, p 198'),
-    pytest.param('bayesflow', 2, 32, id='bayesflow, p 2: 20 rounds up to 32'),
-    pytest.param('bayesflow', 13, 256, id='bayesflow, p 13: 130 rounds up to 256'),
-    pytest.param('bayesflow', 198, 2_048, id='bayesflow, p 198: 1,980 rounds up to 2,048'),
-]
-
-
-@pytest.mark.parametrize(('classifier', 'p', 'width'), NETWORK_WIDTHS)
-def test_a_network_has_two_layers_of_its_width(
-    classifier: forms.Classifier, p: int, width: int
-) -> None:
-    network = forms.build_classifier(classifier, p)
-    assert network.hidden_layer_sizes == (width, width)
-
-
-def test_c2st_with_the_forest_returns_agreements_c2st() -> None:
-    """Pins that the C2ST of the networks differs from agreement.c2st only in its classifier,
-    seeded as agreement.c2st seeds its forest and its folds.
+@pytest.mark.parametrize('classifier', forms.CLASSIFIERS)
+def test_c2st_with_each_classifier_returns_agreements_c2st(classifier: forms.Classifier) -> None:
+    """Pins that the experiment trains agreement.c2st's classifiers,
+    seeded as agreement.c2st seeds its classifier and its folds.
     """
     candidate, reference = _halves(np.random.default_rng(0), s=200)
     seeds = np.random.default_rng(1)
-    forest = RandomForestClassifier(random_state=int(seeds.integers(2**32)))
+    model = forms.build_classifier(classifier)
+    model.set_params(random_state=int(seeds.integers(2**32)))
     folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=int(seeds.integers(2**32)))
-    auc, _, _ = forms.score_c2st(forest, candidate, reference, folds)
-    assert auc == agreement.c2st(candidate, reference, np.random.default_rng(1))
+    auc, _, _ = forms.score_c2st(model, candidate, reference, folds)
+    assert auc == agreement.c2st(candidate, reference, np.random.default_rng(1), classifier)
 
 
 def test_c2st_scores_disjoint_samples_1_by_both_statistics() -> None:
@@ -384,7 +367,8 @@ def test_collect_joins_a_joint_axis_whose_rows_name_no_parameter(tmp_path: Path)
     forms.collect(tmp_path / 'problems.csv', tmp_path / 'work', tmp_path / 'scores.parquet')
     table = pd.read_parquet(tmp_path / 'scores.parquet')
     joint = table[table['axis'] == 'permute']
-    assert len(joint) == 6
+    # each classifier's AUC and balanced accuracy
+    assert len(joint) == 2 * len(forms.CLASSIFIERS)
     assert joint[list(forms.NULLS)].notna().all(axis=None)
 
 
