@@ -59,5 +59,4 @@ quote-style = "single"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--import-mode=importlib -m 'not slow'"
-markers = ["slow: trains a neural network; `uv run pytest -m slow` runs these alone"]
+addopts = "--import-mode=importlib"
