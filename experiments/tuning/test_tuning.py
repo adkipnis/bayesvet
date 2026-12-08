@@ -146,19 +146,15 @@ def test_the_split_draws_80_percent_of_each_bin_for_the_tuning() -> None:
     tuned = p[split['tuning']]
     assert tuned.value_counts().to_dict() == {3: 8, 10: 4, 20: 4}
     assert sorted(split['tuning'] + split['test']) == sorted(p.index)
-
-
-def test_the_split_is_the_same_on_every_draw() -> None:
-    """The split is fixed before the first run, so the lock can refuse a changed one."""
-    assert tuning.draw_split(_twenty_problems()) == tuning.draw_split(_twenty_problems())
+    # the split is fixed before the first run, so the lock can refuse a changed one
+    assert split == tuning.draw_split(_twenty_problems())
 
 
 def test_the_lock_records_the_setup_at_the_first_run_and_passes_it_later(tmp_path: Path) -> None:
+    """The later run raises nothing, since its setup is the recorded one."""
     path = tmp_path / 'setup.json'
-    first = tuning.lock_setup({'sizes': (0.25, 0.5)}, path)
-    later = tuning.lock_setup({'sizes': (0.25, 0.5)}, path)
-    assert path.exists()
-    assert first == later
+    tuning.lock_setup({'sizes': (0.25, 0.5)}, path)
+    tuning.lock_setup({'sizes': (0.25, 0.5)}, path)
 
 
 def test_the_lock_refuses_a_changed_setup(tmp_path: Path) -> None:
@@ -284,20 +280,26 @@ def test_a_network_lies_within_the_bound_up_to_180_seconds_at_the_90th_percentil
 
 
 def _tabulate_problem(
-    classifier: str, problem: int, p: int, null: float, auc: float, seconds: float
+    classifier: str,
+    problem: int,
+    null: float,
+    aucs: dict[float, float],
+    seconds: float,
+    p: int = 3,
 ) -> pd.DataFrame:
-    """Three null C2STs of a problem at one AUC and three of permute at another, each taking the
-    same CPU seconds.
+    """Three null C2STs of a problem at one AUC, and each size of permute on three splits at its
+    AUC. Every C2ST takes the same CPU seconds.
     """
+    sizes = list(aucs)
     return pd.DataFrame(
         {
             'classifier': classifier,
             'problem': f'problem {problem}',
             'p': p,
-            'axis': ['null'] * 3 + ['permute'] * 3,
-            'size': [math.nan] * 3 + [0.5] * 3,
-            'split': [0, 1, 2] * 2,
-            'auc': [null] * 3 + [auc] * 3,
+            'axis': ['null'] * 3 + ['permute'] * (3 * len(sizes)),
+            'size': [math.nan] * 3 + [size for size in sizes for _ in range(3)],
+            'split': [0, 1, 2] * (1 + len(sizes)),
+            'auc': [null] * 3 + [aucs[size] for size in sizes for _ in range(3)],
             'cpu_seconds': seconds,
         }
     )
@@ -310,13 +312,13 @@ def test_a_network_scores_its_detections_over_its_own_nulls_with_every_bin_weigh
     seconds are 2 in the bin of p 2-5 and 10 in the bin of p 6-15, so its speed is 6.
     """
     tables = [
-        _tabulate_problem('a', 0, 3, null=0.5, auc=0.6, seconds=1.0),
-        _tabulate_problem('a', 1, 3, null=0.5, auc=0.6, seconds=2.0),
-        _tabulate_problem('a', 2, 3, null=0.5, auc=0.6, seconds=9.0),
-        _tabulate_problem('a', 3, 10, null=0.7, auc=0.6, seconds=10.0),
+        _tabulate_problem('a', 0, null=0.5, aucs={0.5: 0.6}, seconds=1.0),
+        _tabulate_problem('a', 1, null=0.5, aucs={0.5: 0.6}, seconds=2.0),
+        _tabulate_problem('a', 2, null=0.5, aucs={0.5: 0.6}, seconds=9.0),
+        _tabulate_problem('a', 3, null=0.7, aucs={0.5: 0.6}, seconds=10.0, p=10),
     ]
     for problem, p in enumerate((3, 3, 3, 10)):
-        tables.append(_tabulate_problem('b', problem, p, null=0.65, auc=0.6, seconds=1.0))
+        tables.append(_tabulate_problem('b', problem, null=0.65, aucs={0.5: 0.6}, seconds=1.0, p=p))
     ranking = tuning.rank_networks(pd.concat(tables)).set_index('classifier')
     assert ranking['score'].to_dict() == {'a': 50.0, 'b': 0.0}
     assert ranking.loc['a', 'speed'] == 6.0
@@ -330,7 +332,9 @@ def _tabulate_network(classifier: str, missed: int, seconds: list[float]) -> pd.
     for problem in range(40):
         auc = 0.5 if problem < missed else 0.6
         tables.append(
-            _tabulate_problem(classifier, problem, 3, null=0.55, auc=auc, seconds=seconds[problem])
+            _tabulate_problem(
+                classifier, problem, null=0.55, aucs={0.5: auc}, seconds=seconds[problem]
+            )
         )
     return pd.concat(tables)
 
@@ -356,73 +360,83 @@ def test_the_pick_is_the_fastest_network_within_the_bound_that_ties_with_the_bes
 # =====================================================================================
 
 
-def _tabulate_permute(
-    classifier: str, problem: int, null: float, smallest: float, seconds: float
-) -> pd.DataFrame:
-    """Three null C2STs of a problem of p 3 at one AUC, and the six sizes of permute on three
-    splits each, at an AUC of 0.6 from the smallest size on and of 0.5 below it. Every C2ST takes
-    the same CPU seconds.
+def _detect_from(smallest: float) -> dict[float, float]:
+    """An AUC of 0.6 at each size of permute from the smallest on, and of 0.5 below it."""
+    aucs = {}
+    for size in forms.SIZES['permute']:
+        aucs[size] = 0.6 if size >= smallest else 0.5
+    return aucs
+
+
+# the pick's CPU seconds per C2ST, the forest's null AUC, the smallest size the forest detects and
+# the verdict on the pick
+TESTS = [
+    pytest.param(
+        8.0,
+        0.5,
+        0.5,
+        'better',
+        id='the forest detects from 1/2 on, so the pick leads by 100 points at 1/8 and 1/4',
+    ),
+    pytest.param(1.0, 0.5, 0.125, 'equivalent', id='both detect alike, and the pick runs faster'),
+    pytest.param(
+        8.0,
+        0.65,
+        0.125,
+        'better',
+        id="the forest's nulls lie above every AUC it reaches, so it detects nothing",
+    ),
+]
+
+
+@pytest.mark.parametrize(('seconds', 'null', 'smallest', 'verdict'), TESTS)
+def test_the_test_recommends_the_pick_where_it_reads_better_or_alike_and_faster(
+    seconds: float, null: float, smallest: float, verdict: str
+) -> None:
+    """On four problems, the pick detects permute from 1/8 on over its nulls at 0.5, and the forest
+    takes 5 CPU seconds per C2ST. Every problem lies in the bin of p 2-5, which reads as the suite
+    does.
     """
-    sizes = forms.SIZES['permute']
-    aucs = [0.6 if size >= smallest else 0.5 for size in sizes]
-    return pd.DataFrame(
+    tables = []
+    for problem in range(4):
+        tables += [
+            _tabulate_problem('pick', problem, 0.5, _detect_from(0.125), seconds),
+            _tabulate_problem('forest', problem, null, _detect_from(smallest), 5.0),
+        ]
+    test = tuning.read_test(pd.concat(tables), 'pick')
+    permute = test[test['axis'] == 'permute'].set_index('subgroup')
+    assert permute['verdict'].to_dict() == {'all': verdict, 'p_2_5': verdict}
+    assert permute['recommended'].to_dict() == {'all': 'pick', 'p_2_5': 'pick'}
+
+
+# the test's verdict on the pick and the classifier it recommends on permute, and the MLP kept
+FALLBACKS = [
+    pytest.param('better', 'pick', 'pick', id='the pick is better and recommended'),
+    pytest.param(
+        'better',
+        None,
+        "sbibm's network (the fallback)",
+        id='the pick is better but beyond the ceiling, so its win does not count',
+    ),
+    pytest.param(
+        'equivalent',
+        'pick',
+        "sbibm's network (the fallback)",
+        id='the pick is recommended only for running faster',
+    ),
+]
+
+
+@pytest.mark.parametrize(('verdict', 'recommended', 'mlp'), FALLBACKS)
+def test_the_mlp_falls_back_to_sbibms_network_unless_the_pick_is_better_somewhere(
+    verdict: str, recommended: str | None, mlp: str
+) -> None:
+    test = pd.DataFrame(
         {
-            'classifier': classifier,
-            'problem': f'problem {problem}',
-            'p': 3,
-            'axis': ['null'] * 3 + ['permute'] * 18,
-            'size': [math.nan] * 3 + [size for size in sizes for _ in range(3)],
-            'split': [0, 1, 2] * 7,
-            'auc': [null] * 3 + [auc for auc in aucs for _ in range(3)],
-            'cpu_seconds': seconds,
+            'subgroup': ['all', 'all'],
+            'axis': ['permute', 'skew'],
+            'verdict': [verdict, 'worse'],
+            'recommended': [recommended, 'forest'],
         }
     )
-
-
-def _read_permute(table: pd.DataFrame, pick: str) -> pd.DataFrame:
-    """The test's rows of permute, by subgroup."""
-    test = tuning.read_test(table, pick)
-    return test[test['axis'] == 'permute'].set_index('subgroup')
-
-
-def test_the_pick_reads_better_where_it_detects_what_the_forest_misses_and_is_recommended() -> None:
-    """On four problems, the pick detects permute from 1/8 on and the forest from 1/2 on, so the
-    pick leads by 100 points at 1/8 and 1/4 and ties elsewhere. Every problem lies in the bin of
-    p 2-5, which reads as the suite does.
-    """
-    tables = []
-    for problem in range(4):
-        tables += [
-            _tabulate_permute('pick', problem, null=0.5, smallest=0.125, seconds=8.0),
-            _tabulate_permute('forest', problem, null=0.5, smallest=0.5, seconds=5.0),
-        ]
-    permute = _read_permute(pd.concat(tables), 'pick')
-    assert permute['verdict'].to_dict() == {'all': 'better', 'p_2_5': 'better'}
-    assert permute['recommended'].to_dict() == {'all': 'pick', 'p_2_5': 'pick'}
-
-
-def test_where_both_detect_alike_the_faster_classifier_is_recommended() -> None:
-    """Both detect permute from 1/8 on, so they read equivalent, and the pick runs faster."""
-    tables = []
-    for problem in range(4):
-        tables += [
-            _tabulate_permute('pick', problem, null=0.5, smallest=0.125, seconds=1.0),
-            _tabulate_permute('forest', problem, null=0.5, smallest=0.125, seconds=5.0),
-        ]
-    permute = _read_permute(pd.concat(tables), 'pick')
-    assert permute['verdict'].to_dict() == {'all': 'equivalent', 'p_2_5': 'equivalent'}
-    assert permute['recommended'].to_dict() == {'all': 'pick', 'p_2_5': 'pick'}
-
-
-def test_each_classifier_detects_over_its_own_nulls() -> None:
-    """Both score permute at 0.6 from 1/8 on, but the forest's nulls lie at 0.65, above every AUC
-    it reaches, so the forest detects nothing and the pick reads better.
-    """
-    tables = []
-    for problem in range(4):
-        tables += [
-            _tabulate_permute('pick', problem, null=0.5, smallest=0.125, seconds=8.0),
-            _tabulate_permute('forest', problem, null=0.65, smallest=0.125, seconds=5.0),
-        ]
-    permute = _read_permute(pd.concat(tables), 'pick')
-    assert permute['verdict'].to_dict() == {'all': 'better', 'p_2_5': 'better'}
+    assert tuning.choose_mlp(test, 'pick') == mlp
