@@ -10,7 +10,7 @@ Two methods are compared by their shares of parameters detected, averaged over p
 bootstrap interval over problems and a margin of 5 points.
 The PIT distance (based on the probability integral transform) is compared with W1, and the mean
 difference and the sigma ratio are read beside them.
-The random forest is compared with the networks of sbibm and BayesFlow, each read by the area
+The random forest is compared with the tuned multilayer perceptron (MLP), each read by the area
 under the curve (AUC) of its C2ST.
 
 pipeline:
@@ -29,11 +29,12 @@ Run from the repo root, one problem per cluster task and one array per axis (run
 
     uv run --group experiments python experiments/forms/forms.py score \\
         --problems <mixedbench>/suite/1.1/problems.csv --references <mixedbench>/references/1.1 \\
-        --task 17 --axis shift --work experiments/forms/work/v2
+        --task 17 --axis shift --work experiments/forms/work/v3
     uv run --group experiments python experiments/forms/forms.py collect \\
-        --problems <mixedbench>/suite/1.1/problems.csv --work experiments/forms/work/v2
+        --problems <mixedbench>/suite/1.1/problems.csv --work experiments/forms/work/v3
+    uv run --group experiments python experiments/forms/forms.py extend
 
-An extension adds `--size <size>` to the task of its axis.
+Each size that `extend` prints adds `--size <size>` to a task of its axis, and `collect` runs again.
 """
 
 from __future__ import annotations
@@ -121,7 +122,7 @@ PerParameter = Literal['w1', 'pit', 'mean_difference', 'sigma_ratio']
 PER_PARAMETER: tuple[PerParameter, ...] = typing.get_args(PerParameter)
 
 # the classifiers of C2ST, each scored by its AUC and its balanced accuracy
-Classifier = Literal['forest', 'sbibm', 'bayesflow']
+Classifier = Literal['forest', 'mlp']
 CLASSIFIERS: tuple[Classifier, ...] = typing.get_args(Classifier)
 
 # the scores of a metric on the three unchanged chain splits
@@ -143,6 +144,9 @@ RESAMPLES = 10_000
 
 # a win of a classifier counts only within this factor of the cheapest median CPU time
 CEILING = 10.0
+
+# the pairs the experiment compares, each of which asks for its own extensions
+PAIRS = (('pit', 'w1'), ('forest_auc', 'mlp_auc'))
 
 Verdict = Literal['better', 'worse', 'equivalent', 'inconclusive']
 
@@ -380,41 +384,15 @@ def _compute_pits(
     return pits  # (s', p)
 
 
-def build_classifier(classifier: Classifier, p: int) -> ClassifierMixin:
-    """Builds the classifier that C2ST trains on the ranks of p parameters."""
+def build_classifier(classifier: Classifier) -> ClassifierMixin:
+    """Builds the classifier that C2ST trains on the ranks, as agreement.c2st does."""
     match classifier:
         case 'forest':
-            # scikit-learn's defaults, as in agreement.c2st. The trees are built on every CPU of
-            # the task, which leaves them unchanged at a fixed seed
-            return RandomForestClassifier(n_jobs=-1)
-        case 'sbibm':
-            # a multilayer perceptron with two layers of ten ReLU units per parameter, trained until
-            # the training loss stalls (sbibm 1.1.0, https://github.com/sbi-benchmark/sbibm/blob/
-            # v1.1.0/sbibm/metrics/c2st.py)
-            width = 10 * p
-            return MLPClassifier(
-                activation='relu', hidden_layer_sizes=(width, width), max_iter=10_000, solver='adam'
-            )
-        case 'bayesflow':
-            # a multilayer perceptron with two layers of the smallest power of two above ten units
-            # per parameter (BayesFlow 2.1.1, https://github.com/bayesflow-org/bayesflow/blob/
-            # v2.1.1/bayesflow/diagnostics/metrics/classifier_two_sample_test.py).
-            # Training stops once the accuracy on a held-out fifth of the training draws stalls for
-            # 5 epochs (at most 100 epochs, batches of 128 and a learning rate of 5e-4).
-            # Unlike in BayesFlow, it trains with Adam instead of AdamW with weight decay and
-            # clipping, at a constant learning rate instead of a cosine schedule and with ReLU
-            # instead of mish. It has no residual connections or dropout, may stop from the first
-            # epoch on and reads ranks instead of standardized draws
-            width = 2 ** math.ceil(math.log2(10 * p))
-            return MLPClassifier(
-                hidden_layer_sizes=(width, width),
-                early_stopping=True,
-                validation_fraction=0.2,
-                n_iter_no_change=5,
-                max_iter=100,
-                batch_size=128,
-                learning_rate_init=5e-4,
-            )
+            # scikit-learn's defaults
+            return RandomForestClassifier()
+        case 'mlp':
+            # scikit-learn's defaults at the learning rate the tuning picked (experiments/tuning)
+            return MLPClassifier(learning_rate_init=3e-3)
 
 
 def score_c2st(
@@ -490,7 +468,7 @@ def _score_splits(
         folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=int(rng.integers(2**32)))
         for classifier in CLASSIFIERS:
             seed = int(rng.integers(2**32))
-            model = build_classifier(classifier, len(parameters)).set_params(random_state=seed)
+            model = build_classifier(classifier).set_params(random_state=seed)
             auc, accuracy, seconds = score_c2st(model, candidate, reference, folds)
             rows += [
                 {
@@ -878,6 +856,7 @@ if __name__ == '__main__':
     for step in (score, gather):
         step.add_argument('--problems', type=Path, required=True, help="the suite's problems.csv")
         step.add_argument('--work', type=Path, required=True, help="the tasks' tables")
+    steps.add_parser('extend', help='prints the sizes the pairs add to the grid')
     # fmt: on
     args = parser.parse_args()
     match args.step:
@@ -887,3 +866,10 @@ if __name__ == '__main__':
             score_task(args.problems, args.references, args.task, args.axis, args.size, args.work)
         case 'collect':
             collect(args.problems, args.work, SCORES)
+        case 'extend':
+            rates = average_shares(detect_changes(pd.read_parquet(SCORES)))
+            sizes = set()
+            for first, second in PAIRS:
+                sizes |= set(extend_axes(rates, first, second))
+            for axis, size in sorted(sizes):
+                print(axis, size)
