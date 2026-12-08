@@ -24,18 +24,19 @@ then the C2ST that detects it best as a joint change (verdicts in experiments/fo
 
 from __future__ import annotations
 
-import math
+import warnings
 from typing import Literal
 
 import numpy as np
 from scipy.stats import rankdata, wasserstein_distance
 from sklearn.base import ClassifierMixin
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.exceptions import ConvergenceWarning
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.neural_network import MLPClassifier
 
-# C2ST's classifier: a random forest, or a multilayer perceptron with or without early stopping
-Classifier = Literal['forest', 'mlp', 'mlp_early']
+# C2ST's classifier: a random forest or a multilayer perceptron
+Classifier = Literal['forest', 'mlp']
 
 # =====================================================================================
 # the metrics per parameter
@@ -91,9 +92,7 @@ def c2st(
     0.5 when it cannot tell them apart and 1 when it always can, at any sizes.
     The classifier is one of:
     - 'forest': scikit-learn's random forest with its defaults
-    - 'mlp': sbibm 1.1.0's multilayer perceptron, trained until its training loss stalls
-    - 'mlp_early': BayesFlow 2.1.1's multilayer perceptron, stopped once its accuracy on held-out
-      training draws stalls
+    - 'mlp': scikit-learn's multilayer perceptron, tuned on MixedBench's reference draws
     Unlike sbi's c2st (https://github.com/sbi-dev/sbi/blob/v0.27.0/sbi/utils/metrics.py),
     it scores the AUC instead of the accuracy and uses ranks instead of z-scoring.
     A missing draw is ranked below every observed one.
@@ -104,62 +103,39 @@ def c2st(
     # with the missing draws tied below every observed one
     filled = np.where(np.isnan(pooled), -np.inf, pooled)  # (s + s', p)
     features = (rankdata(filled, axis=0) - 0.5) / len(pooled)  # (s + s', p)
-    model = _build_classifier(classifier, pooled.shape[1], int(rng.integers(2**32)))
+    model = _build_classifier(classifier, int(rng.integers(2**32)))
     folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=int(rng.integers(2**32)))
     params = {}
     if classifier != 'forest':
-        # an MLP's loss and early stopping weigh both samples alike, since at unequal sizes
-        # a majority guess would stop its training; the forest's fully grown trees need no weights
+        # the MLP's loss weighs both samples alike at unequal sizes,
+        # while the forest's fully grown trees learn at any sizes
         sizes = np.repeat(
             [len(candidate), len(reference)], [len(candidate), len(reference)]
         )  # (s + s',)
         params = {'sample_weight': len(pooled) / (2 * sizes)}
     # the AUC, which a weak classifier lowers less than the accuracy
-    # (Bansal et al., 2026, https://arxiv.org/abs/2507.17026)
-    scores = cross_val_score(
-        model, features, labels, cv=folds, scoring='roc_auc', error_score='raise', params=params
-    )
+    # (Bansal et al., 2026, https://arxiv.org/abs/2507.17026).
+    # The MLP's cap of 200 epochs is its tuned setting, so reaching it is no failure to converge
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', ConvergenceWarning)
+        scores = cross_val_score(
+            model, features, labels, cv=folds, scoring='roc_auc', error_score='raise', params=params
+        )
     return float(scores.mean())
 
 
-def _build_classifier(classifier: Classifier, p: int, seed: int) -> ClassifierMixin:
-    """The classifier C2ST trains on the ranks of p parameters."""
+def _build_classifier(classifier: Classifier, seed: int) -> ClassifierMixin:
+    """The classifier C2ST trains on the ranks."""
     match classifier:
         case 'forest':
             # scikit-learn's defaults
             return RandomForestClassifier(random_state=seed)
         case 'mlp':
-            # two layers of ten ReLU units per parameter, trained until the training loss stalls
-            # sbibm 1.1.0 (https://github.com/sbi-benchmark/sbibm/blob/v1.1.0/sbibm/metrics/c2st.py)
-            width = 10 * p
-            return MLPClassifier(
-                activation='relu',
-                hidden_layer_sizes=(width, width),
-                max_iter=10_000,
-                solver='adam',
-                random_state=seed,
-            )
-        case 'mlp_early':
-            # BayesFlow 2.1.1's network (https://github.com/bayesflow-org/bayesflow/blob/v2.1.1/
-            # bayesflow/diagnostics/metrics/classifier_two_sample_test.py):
-            # two layers of the smallest power of two above ten units per parameter,
-            # stopped once the accuracy on a held-out fifth of the training draws stalls
-            # for 5 epochs, at most 100 epochs, batches of 128 and a learning rate of 5e-4.
-            # It differs from BayesFlow's in Adam for AdamW with weight decay and clipping,
-            # a constant learning rate for a cosine schedule, ReLU for mish,
-            # no residual connections, dropout or 5 epochs before stopping may begin,
-            # and the ranks for standardized draws
-            width = 2 ** math.ceil(math.log2(10 * p))
-            return MLPClassifier(
-                hidden_layer_sizes=(width, width),
-                early_stopping=True,
-                validation_fraction=0.2,
-                n_iter_no_change=5,
-                max_iter=100,
-                batch_size=128,
-                learning_rate_init=5e-4,
-                random_state=seed,
-            )
+            # scikit-learn's defaults at the learning rate the tuning picked (experiments/tuning):
+            # one layer of 100 ReLU units, trained by Adam with an L2 penalty of 1e-4 on batches of
+            # min(200, n) draws, at most 200 epochs, until the training loss gains less than 1e-4
+            # for 10 epochs
+            return MLPClassifier(learning_rate_init=3e-3, random_state=seed)
 
 
 # =====================================================================================
