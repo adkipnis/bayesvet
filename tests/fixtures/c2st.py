@@ -1,7 +1,7 @@
-"""c2st.py stores two samples and the AUC that the forms experiment's classifiers score on them,
-which agreement.c2st must return too.
+"""c2st.py stores two samples and the AUC that the forms experiment's forest and the tuning's
+pick score on them, which agreement.c2st must return too.
 
-It runs once, from the repository root at commit e9afafb:
+It runs once, from the repository root at commit bb212b0:
     uv run --group experiments python tests/fixtures/c2st.py
 """
 
@@ -13,17 +13,19 @@ from pathlib import Path
 import numpy as np
 from sklearn.model_selection import StratifiedKFold
 
-# forms.py is a script beside its notebook, not a package module
+# forms.py and tuning.py are scripts beside their experiments, not package modules
 sys.path.insert(0, str(Path(__file__).parents[2] / 'experiments' / 'forms'))
+sys.path.insert(0, str(Path(__file__).parents[2] / 'experiments' / 'tuning'))
 
 import forms  # noqa: E402
+import tuning  # noqa: E402
 
 # the samples' generator, and the one C2ST draws the classifier's and the folds' seeds from
 SAMPLE_SEED = 5
 C2ST_SEED = 1
 
-# agreement.c2st's name for each of the experiment's classifiers
-NAMES = {'forest': 'forest', 'sbibm': 'mlp', 'bayesflow': 'mlp_early'}
+# agreement.c2st's name for the forest and for the tuning's pick
+NAMES = {'forest': 'forest', 'scikit_learn-fixed-1-rate0.003': 'mlp'}
 
 
 def draw_samples(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
@@ -38,7 +40,7 @@ def draw_samples(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
 
 
 def score_auc(
-    classifier: forms.Classifier,
+    classifier: tuning.Classifier,
     candidate: np.ndarray,  # (s, p)
     reference: np.ndarray,  # (s', p)
 ) -> float:
@@ -46,12 +48,7 @@ def score_auc(
     with the classifier's seed and then the folds' drawn as agreement.c2st draws them.
     """
     rng = np.random.default_rng(C2ST_SEED)
-    model = forms.build_classifier(classifier, candidate.shape[1])
-    # one thread, since the experiment's forest sums its trees' votes over threads in no fixed
-    # order, which moves its AUC in the last bit
-    if classifier == 'forest':
-        model.set_params(n_jobs=None)
-    model.set_params(random_state=int(rng.integers(2**32)))
+    model = classifier.build(candidate.shape[1], int(rng.integers(2**32)))
     folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=int(rng.integers(2**32)))
     auc, _, _ = forms.score_c2st(model, candidate, reference, folds)
     return auc
@@ -61,7 +58,7 @@ if __name__ == '__main__':
     candidate, reference = draw_samples(np.random.default_rng(SAMPLE_SEED))
     aucs = {}
     for classifier, name in NAMES.items():
-        aucs[name] = score_auc(classifier, candidate, reference)
+        aucs[name] = score_auc(tuning.find_classifier(classifier), candidate, reference)
     np.savez(
         Path(__file__).with_suffix('.npz'),
         candidate=candidate,
