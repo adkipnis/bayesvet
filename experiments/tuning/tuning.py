@@ -48,6 +48,7 @@ import subprocess
 import sys
 import typing
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -383,12 +384,13 @@ def collect(work: Path, tasks: int) -> pd.DataFrame:
     """Joins the tables of every classifier and axis in the work directory of a part, extensions
     included, and fails on a missing task or on tables of two setups.
     """
-    tables = []
+    paths = []
     for directory in sorted(work.glob('*/*/')):
-        for task in range(tasks):
-            tables.append(pd.read_parquet(directory / f'{task}.parquet'))
-        for path in sorted(directory.glob('*-*.parquet')):
-            tables.append(pd.read_parquet(path))
+        paths += [directory / f'{task}.parquet' for task in range(tasks)]
+        paths += sorted(directory.glob('*-*.parquet'))
+    # Lustre opens small files slowly, so many threads read them at once
+    with ThreadPoolExecutor(max_workers=32) as pool:
+        tables = list(pool.map(pd.read_parquet, paths))
     table = pd.concat(tables, ignore_index=True)
     setups = table['setup'].unique()
     if len(setups) > 1:
