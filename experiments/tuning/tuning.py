@@ -23,6 +23,7 @@ a classifier, a problem and an axis (or the null)
 -> the fastest of the ties                           pick_network
 -> the networks of stage 2                           probe
 -> the test's verdicts and recommendations           read_test
+-> the MLP that agreement.c2st keeps                 choose_mlp
 
 Run from the repo root: the lock once, then one problem per cluster task and one array per
 classifier and axis (run.sbatch), then the steps that read the tables:
@@ -46,6 +47,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import hashlib
+import itertools
 import json
 import math
 import subprocess
@@ -131,7 +133,6 @@ class Network:
         return name
 
     def build(self, p: int, seed: int) -> MLPClassifier:
-        """Builds the network for p parameters."""
         units = 100 if self.width == 'fixed' else 10 * p
         settings = dict(SCHEDULES[self.schedule])
         if self.learning_rate is not None:
@@ -148,18 +149,13 @@ class Network:
         )
 
 
-def _build_grid() -> tuple[Network, ...]:
-    """Crosses the two widths, the two depths and the four schedules."""
-    grid = []
-    for width in typing.get_args(Width):
-        for layers in (1, 2):
-            for schedule in typing.get_args(Schedule):
-                grid.append(Network(width, layers, schedule))
-    return tuple(grid)
-
-
-# the 16 networks of stage 1
-GRID = _build_grid()
+# the 16 networks of stage 1, crossing the two widths, the two depths and the four schedules
+GRID = tuple(
+    Network(width, layers, schedule)
+    for width, layers, schedule in itertools.product(
+        typing.get_args(Width), (1, 2), typing.get_args(Schedule)
+    )
+)
 
 # stage 2 changes the learning rate of its pick to the two of these it lacks, or its batch to
 # either of these
@@ -281,7 +277,6 @@ def lock_setup(setup: dict, path: Path) -> str:
 
 
 def _read_split() -> dict[Part, list[str]]:
-    """Reads the split the setup recorded."""
     return json.loads(SETUP.read_text())['split']
 
 
@@ -373,7 +368,6 @@ def score_task(
 
 
 def _read_commit() -> str:
-    """Reads the commit the task runs on."""
     command = ['git', 'rev-parse', 'HEAD']
     done = subprocess.run(command, capture_output=True, check=True, text=True)
     return done.stdout.strip()
@@ -497,9 +491,13 @@ def _bootstrap_deficits(
 
 
 def pick_network(ranking: pd.DataFrame) -> str:
-    """Picks the fastest of the classifiers that tie with the best."""
     tied = ranking[ranking['tied']]
     return tied.loc[tied['speed'].idxmin(), 'classifier']
+
+
+def _read_pick() -> str:
+    """Reads the pick off the tuning's table."""
+    return pick_network(rank_networks(pd.read_parquet(TABLES['tuning'])))
 
 
 # =====================================================================================
@@ -550,6 +548,14 @@ def _label_subgroups(table: pd.DataFrame) -> pd.DataFrame:
     suite = table.assign(subgroup='all')
     bins = table.assign(subgroup=forms.bin_problems(table['p']))
     return pd.concat([suite, bins], ignore_index=True)
+
+
+def choose_mlp(test: pd.DataFrame, pick: str) -> str:
+    """Chooses the MLP of agreement.c2st: the pick if the test recommends it for being better than
+    the forest somewhere, else sbibm's network as the costly alternative.
+    """
+    wins = test[(test['verdict'] == 'better') & (test['recommended'] == pick)]
+    return pick if len(wins) else "sbibm's network (the fallback)"
 
 
 # =====================================================================================
@@ -604,16 +610,14 @@ if __name__ == '__main__':
             print(f'pick: {pick}')
             print('probes:', *[network.name for network in probe(find_classifier(pick))])
         case 'extend':
-            pick = pick_network(rank_networks(pd.read_parquet(TABLES['tuning'])))
+            pick = _read_pick()
             shares = _tabulate_shares(pd.read_parquet(TABLES['test']))
             for axis, size in forms.extend_axes(forms.average_shares(shares), pick, 'forest'):
                 print(axis, size)
         case 'test':
-            pick = pick_network(rank_networks(pd.read_parquet(TABLES['tuning'])))
+            pick = _read_pick()
             table = pd.read_parquet(TABLES['test'])
             test = read_test(table, pick)
             print(test.to_string())
             print(_compare_speeds(table).to_string())
-            # if the pick is better than the forest nowhere, mlp stays sbibm's network
-            wins = test[(test['verdict'] == 'better') & (test['recommended'] == pick)]
-            print(f'mlp: {pick}' if len(wins) else "mlp: sbibm's network (the fallback)")
+            print(f'mlp: {choose_mlp(test, pick)}')
