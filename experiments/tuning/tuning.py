@@ -8,7 +8,8 @@ A network whose 90th percentile of CPU seconds per C2ST exceeds the bound in a b
 perturbation, except sbibm's network, the baseline.
 The others score the joint axes of the forms experiment, on the same draws and folds, and the pick
 is the fastest network whose deficit to the best stays within 5 points.
-The test scores the pick and the forest on all twelve axes.
+The test scores the pick and the forest on all twelve axes and reads their verdict by the rules of
+the forms experiment, recommending the faster one where they are equivalent.
 
 pipeline:
 ---------
@@ -21,6 +22,7 @@ a classifier, a problem and an axis (or the null)
 -> the score, the speed and the ties                 rank_networks
 -> the fastest of the ties                           pick_network
 -> the networks of stage 2                           probe
+-> the test's verdicts and recommendations           read_test
 
 Run from the repo root: the lock once, then one problem per cluster task and one array per
 classifier and axis (run.sbatch), then the steps that read the tables:
@@ -33,6 +35,8 @@ classifier and axis (run.sbatch), then the steps that read the tables:
         --work experiments/tuning/work
     uv run --group experiments python experiments/tuning/tuning.py bound
     uv run --group experiments python experiments/tuning/tuning.py rank
+    uv run --group experiments python experiments/tuning/tuning.py extend
+    uv run --group experiments python experiments/tuning/tuning.py test
 
 An extension of the test adds `--size <size>` to the task of its axis.
 """
@@ -449,17 +453,26 @@ def rank_networks(table: pd.DataFrame) -> pd.DataFrame:
 
 def _detect_changes(table: pd.DataFrame) -> pd.DataFrame:
     """Computes the share of the sizes of the joint axes (in points) that each classifier detects on
-    each problem. A classifier detects a size once its AUC, averaged over the three chain splits,
+    each problem.
+    """
+    cells = _detect_sizes(table)
+    joint = cells[cells['axis'].isin(forms.JOINT_AXES)]
+    shares = joint.groupby(['problem', 'classifier'])['detected'].mean()
+    return shares.unstack('classifier')  # (n, classifiers)
+
+
+def _detect_sizes(table: pd.DataFrame) -> pd.DataFrame:
+    """Tells whether each classifier detects each size of each axis on each problem (in points, so
+    0 or 100). A classifier detects a size once its AUC, averaged over the three chain splits,
     exceeds the largest of its own three null AUCs.
     """
     keys = ['classifier', 'problem']
     null = table[table['axis'] == 'null'].groupby(keys)['auc'].max().rename('null')
-    joint = table[table['axis'].isin(forms.JOINT_AXES)]
-    means = joint.groupby([*keys, 'axis', 'size'])['auc'].mean()
+    perturbed = table[table['axis'] != 'null']
+    means = perturbed.groupby([*keys, 'p', 'axis', 'size'])['auc'].mean()
     cells = means.reset_index().join(null, on=keys)
-    detected = 100.0 * (cells['auc'] > cells['null'])
-    shares = detected.groupby([cells['problem'], cells['classifier']]).mean()
-    return shares.unstack('classifier')  # (n, classifiers)
+    cells['detected'] = 100.0 * (cells['auc'] > cells['null'])
+    return cells
 
 
 def _bootstrap_deficits(
@@ -490,6 +503,56 @@ def pick_network(ranking: pd.DataFrame) -> str:
 
 
 # =====================================================================================
+# the test
+# =====================================================================================
+
+
+def read_test(table: pd.DataFrame, pick: str) -> pd.DataFrame:
+    """Reads the verdict on the pick against the forest per subgroup (the suite and each bin of p)
+    and axis, by the rules of the forms experiment, and the classifier it recommends there.
+    """
+    _, verdicts = forms.read_pair(_tabulate_shares(table), pick, 'forest')
+    speeds = _compare_speeds(table)
+    wins = forms.list_wins(verdicts, speeds)
+    test = verdicts[['subgroup', 'axis', 'verdict']].merge(
+        wins[['subgroup', 'axis', 'method']], how='left', on=['subgroup', 'axis']
+    )
+    # where the two detect alike, the faster one serves
+    seconds = speeds.pivot(index='subgroup', columns='metric', values='seconds')
+    equivalent = test['verdict'] == 'equivalent'
+    test.loc[equivalent, 'method'] = test.loc[equivalent, 'subgroup'].map(seconds.idxmin(axis=1))
+    return test.rename(columns={'method': 'recommended'})
+
+
+def _tabulate_shares(table: pd.DataFrame) -> pd.DataFrame:
+    """Lays out the detections of each classifier as the forms experiment's shares, in the suite
+    and in the bin of p of each problem.
+    """
+    cells = _label_subgroups(_detect_sizes(table))
+    shares = cells.rename(columns={'classifier': 'metric', 'detected': 'share'})
+    return shares[['problem', 'subgroup', 'axis', 'size', 'metric', 'share']]
+
+
+def _compare_speeds(table: pd.DataFrame) -> pd.DataFrame:
+    """Computes the median CPU seconds per C2ST of each classifier per subgroup, and whether it
+    lies within the forms experiment's ceiling of the cheapest.
+    """
+    fits = _label_subgroups(table)
+    medians = fits.groupby(['subgroup', 'classifier'])['cpu_seconds'].median()
+    cheapest = medians.groupby(level='subgroup').transform('min')
+    speeds = medians.rename('seconds').to_frame()
+    speeds['within'] = medians <= forms.CEILING * cheapest
+    return speeds.rename_axis(['subgroup', 'metric']).reset_index()
+
+
+def _label_subgroups(table: pd.DataFrame) -> pd.DataFrame:
+    """Repeats each row of a table once for the suite and once for the bin of p of its problem."""
+    suite = table.assign(subgroup='all')
+    bins = table.assign(subgroup=forms.bin_problems(table['p']))
+    return pd.concat([suite, bins], ignore_index=True)
+
+
+# =====================================================================================
 # main
 # =====================================================================================
 
@@ -513,6 +576,8 @@ if __name__ == '__main__':
         step.add_argument('--work', type=Path, required=True, help="the tasks' tables")
     steps.add_parser('bound', help="prints the tuning's bound and projected CPU hours")
     steps.add_parser('rank', help="prints the tuning's ranking, its pick and the pick's probes")
+    steps.add_parser('extend', help="prints the sizes the test's pair adds to the grid")
+    steps.add_parser('test', help="prints the test's verdicts, speeds and the MLP it keeps")
     # fmt: on
     args = parser.parse_args()
     match args.step:
@@ -538,3 +603,17 @@ if __name__ == '__main__':
             print(ranking.to_string())
             print(f'pick: {pick}')
             print('probes:', *[network.name for network in probe(find_classifier(pick))])
+        case 'extend':
+            pick = pick_network(rank_networks(pd.read_parquet(TABLES['tuning'])))
+            shares = _tabulate_shares(pd.read_parquet(TABLES['test']))
+            for axis, size in forms.extend_axes(forms.average_shares(shares), pick, 'forest'):
+                print(axis, size)
+        case 'test':
+            pick = pick_network(rank_networks(pd.read_parquet(TABLES['tuning'])))
+            table = pd.read_parquet(TABLES['test'])
+            test = read_test(table, pick)
+            print(test.to_string())
+            print(_compare_speeds(table).to_string())
+            # if the pick is better than the forest nowhere, mlp stays sbibm's network
+            wins = test[(test['verdict'] == 'better') & (test['recommended'] == pick)]
+            print(f'mlp: {pick}' if len(wins) else "mlp: sbibm's network (the fallback)")
