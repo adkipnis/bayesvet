@@ -1,5 +1,5 @@
 # The format check and the tests,
-# on Linux and Windows on x86-64 and Linux on arm64, and on the oldest and newest supported Python.
+# on three operating systems and on the oldest and newest supported Python.
 name: CI
 
 # a change to the docs alone runs nothing
@@ -20,9 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux on arm64 stands in for macOS, whose runners GitHub often fails to provide,
-        # so the forest's AUC is still checked on both CPUs
-        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
         python: ['3.12', '3.14']
     name: ${{ matrix.os }}, Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
