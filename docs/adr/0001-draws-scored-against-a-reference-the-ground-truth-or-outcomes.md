@@ -156,7 +156,7 @@ A classifier's win counts only where its median CPU time lies within 10 times th
 - **`forest`:** best on a flatter or sharper bulk, heavier or lighter tails and skew in the suite, on an inflated or deflated spread for p 16-198, and on a stuck chain for p 2-5.
 - **`mlp`:** best on permuted rows, shrunk correlations and the copula in the suite, and on a shift for p 2-5.
 - **Floors:** at the smallest sizes, where nothing visible changed, the two classifiers detect a change on 7.1% to 11.2% of the problems (on the copula at 1/32, 7.1% vs. 8.2%). Every cell behind a win has the winner at 16.5% or more.
-- **Seen:** the tuning chose the perceptron on 799 of these problems and the forest on 210 of them, so their verdicts here read high. The held-out test below reads the perceptron on the other 201.
+- **Seen:** the tuning chose the perceptron on 799 of these problems and the forest on 210 of them, so their verdicts here read high. The held-out test below reads both classifiers on the other 201.
 - **Threads:** on four threads, a network's CPU time mostly counted threads that spun between its small matrix products. Three nulls of sbibm's network on nlme/BodyWeight/1 took 832.3 CPU seconds in 209.5 wall seconds at four threads, and 152.9 in 153.9 at one. So the third version ran on one thread.
 
 Both classifiers lie within the ceiling in the suite and in every bin of p, so all their wins count.
@@ -230,30 +230,32 @@ The two changes that beat the default were then combined, and every forest was r
 - **Default:** a score of 39.79 and a deficit of 2.33 (interval 0.77 to 3.89), at 4.41 CPU seconds.
 - **Rule:** fixed before the run, it kept the default if it tied with the best, which it did. After reading the result, the pick followed the perceptron's rule, so that both classifiers are tuned alike.
 
-The held-out test read the perceptron's pick against scikit-learn's default forest on all twelve changes, by the rules of the forms experiment.
-The pick was better on shrunk correlations and the copula in the suite, and the forest on a flatter or sharper bulk, heavier or lighter tails and skew.
+The held-out test read the perceptron's pick against the forest's pick on all twelve changes, by the rules of the forms experiment.
+The perceptron was better on the copula in the suite and on permuted rows and shrunk correlations for p 6-15.
+The forest was better on a flatter or sharper bulk, heavier or lighter tails and skew in the suite.
 No cell read equivalent.
+Against scikit-learn's default forest, which the test read first, the perceptron was also better on shrunk correlations in the suite.
 
 **`mlp` vs. `forest` on the held-out problems**
 
 | change | suite | p 2-5 | p 6-15 | p 16-198 |
 |---|---|---|---|---|
-| shift | inconclusive | inconclusive | inconclusive | inconclusive |
+| shift | inconclusive | inconclusive | inconclusive | forest |
 | inflate | inconclusive | inconclusive | inconclusive | forest |
 | deflate | inconclusive | inconclusive | inconclusive | forest |
 | flatten | forest | forest | forest | forest |
 | sharpen | forest | inconclusive | forest | forest |
 | heavier | forest | inconclusive | forest | forest |
 | lighter | forest | forest | forest | forest |
-| skew | forest | inconclusive | forest | forest |
-| permute | inconclusive | mlp | mlp | inconclusive |
-| shrink | mlp | mlp | mlp | inconclusive |
-| copula | mlp | inconclusive | mlp | mlp |
+| skew | forest | forest | forest | forest |
+| permute | inconclusive | inconclusive | mlp | inconclusive |
+| shrink | inconclusive | inconclusive | mlp | inconclusive |
+| copula | mlp | inconclusive | inconclusive | mlp |
 | stuck | inconclusive | forest | inconclusive | inconclusive |
 
 | median CPU seconds | `forest` | `mlp` |
 |---|---|---|
-| suite | 5.7 | 8.3 |
-| p 2-5 | 5.1 | 5.8 |
-| p 6-15 | 6.0 | 8.8 |
-| p 16-198 | 8.8 | 10.2 |
+| suite | 3.3 | 8.3 |
+| p 2-5 | 2.9 | 5.8 |
+| p 6-15 | 3.4 | 8.8 |
+| p 16-198 | 5.3 | 10.2 |
