@@ -8,11 +8,11 @@ A network whose 90th percentile of CPU seconds per C2ST exceeds the bound in a b
 perturbation, except sbibm's network, the baseline.
 The others score the joint axes of the forms experiment, on the same draws and folds, and the pick
 is the fastest network whose deficit to the best stays within 5 points.
-The test scores the pick and the forest on all twelve axes and reads their verdict by the rules of
-the forms experiment, recommending the faster one where they are equivalent.
 The pilot tunes the forest too. On 70 problems of each bin of p of the tuning, it scores
 scikit-learn's forest and three changes of it alone on the joint axes, then the changes that beat
 the default combined, and picks the fastest forest that ties with the best, as for the networks.
+The test scores both picks on all twelve axes and reads their verdict by the rules of the forms
+experiment, recommending the faster one where they are equivalent.
 
 pipeline:
 ---------
@@ -25,11 +25,11 @@ a classifier, a problem and an axis (or the null)
 -> the score, the speed and the ties                 rank_networks
 -> the fastest of the ties                           pick_network
 -> the networks of stage 2                           probe
--> the test's verdicts and recommendations           read_test
--> the MLP that agreement.c2st keeps                 choose_mlp
 -> the pilot's problems and setup, recorded once     draw_pilot, lock_setup
 -> the forest of the pilot's stage 2                 combine_changes
 -> the forest that agreement.c2st keeps              pick_network
+-> the test's verdicts and recommendations           read_test
+-> the MLP that agreement.c2st keeps                 choose_mlp
 
 Run from the repo root: the lock once, then one problem per cluster task and one array per
 classifier and axis (run.sbatch), then the steps that read the tables:
@@ -594,9 +594,9 @@ def pick_network(ranking: pd.DataFrame) -> str:
     return tied.loc[tied['speed'].idxmin(), 'classifier']
 
 
-def _read_pick() -> str:
-    """Reads the pick off the tuning's table."""
-    return pick_network(rank_networks(pd.read_parquet(TABLES['tuning'])))
+def _read_pick(part: Part) -> str:
+    """Reads the pick off the table of the tuning or the pilot."""
+    return pick_network(rank_networks(pd.read_parquet(TABLES[part])))
 
 
 # =====================================================================================
@@ -604,11 +604,14 @@ def _read_pick() -> str:
 # =====================================================================================
 
 
-def read_test(table: pd.DataFrame, pick: str) -> pd.DataFrame:
+def read_test(table: pd.DataFrame, pick: str, forest: str) -> pd.DataFrame:
     """Reads the verdict on the pick against the forest per subgroup (the suite and each bin of p)
     and axis, by the rules of the forms experiment, and the classifier it recommends there.
     """
-    _, verdicts = forms.read_pair(_tabulate_shares(table), pick, 'forest')
+    # the table keeps the default forest the test read before the pilot, which must not set the
+    # ceiling or serve where the pair detect alike
+    table = table[table['classifier'].isin([pick, forest])]
+    _, verdicts = forms.read_pair(_tabulate_shares(table), pick, forest)
     speeds = _compare_speeds(table)
     wins = forms.list_wins(verdicts, speeds)
     test = verdicts[['subgroup', 'axis', 'verdict']].merge(
@@ -731,14 +734,16 @@ if __name__ == '__main__':
             print(f'pick: {pick}')
             print('probes:', *[network.name for network in probe(find_classifier(pick))])
         case 'extend':
-            pick = _read_pick()
+            pick = _read_pick('tuning')
+            forest = _read_pick('pilot')
             shares = _tabulate_shares(pd.read_parquet(TABLES['test']))
-            for axis, size in forms.extend_axes(forms.average_shares(shares), pick, 'forest'):
+            for axis, size in forms.extend_axes(forms.average_shares(shares), pick, forest):
                 print(axis, size)
         case 'test':
-            pick = _read_pick()
+            pick = _read_pick('tuning')
+            forest = _read_pick('pilot')
             table = pd.read_parquet(TABLES['test'])
-            test = read_test(table, pick)
+            test = read_test(table, pick, forest)
             print(test.to_string())
             print(_compare_speeds(table).to_string())
             print(f'mlp: {choose_mlp(test, pick)}')
