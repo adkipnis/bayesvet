@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: If you use BayesVet, please cite it as below.
+title: 'BayesVet: scores for the draws of Bayesian methods'
+authors:
+  - family-names: Kipnis
+    given-names: Alex
+repository-code: https://github.com/adkipnis/bayesvet
+license: Apache-2.0
+version: 0.1.0
+date-released: 2026-12-09
