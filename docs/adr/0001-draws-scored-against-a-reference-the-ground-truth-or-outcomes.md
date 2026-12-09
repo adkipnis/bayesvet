@@ -16,7 +16,8 @@ It knows no model, likelihood, prior or pass mark.
    - correctness scores the calibration and recovery of posteriors against the ground truth over many simulated datasets.
    - prediction scores predictive draws or a pointwise log-likelihood against observed outcomes.
 2. BayesVet leaves to its caller what needs the model or the sampler:
-   - the caller computes a model's statistics (e.g. the intraclass correlation of a mixed model), and a posterior predictive check takes the statistic's draws and its observed value.
+   - the caller computes a model's statistics (e.g. the intraclass correlation of a mixed model).
+   - a posterior predictive check takes a statistic's draws and its observed value.
    - the caller computes the negative log-likelihood of the ground truth, since it needs the method's density and not its draws.
    - ArviZ computes the sampler diagnostics: R-hat, the effective sample size and the k̂ of importance weights.
    - a decision panel, which would score a point estimate and its interval, waits until a user needs one.
@@ -38,13 +39,14 @@ It knows no model, likelihood, prior or pass mark.
    - the perceptron weighs each draw by the inverse of its sample's size, so the candidate and the reference count alike.
 8. Two nulls give a score its floor:
    - the chain-split null serves MCMC draws, and the permutation null serves independent draws.
-   - the half of a split that holds chain 0 plays the candidate.
+   - the chain-split null takes the half that holds chain 0 as the candidate.
    - the chain-split null of the mean difference is its mean absolute size. The sigma ratio's is its mean absolute logarithm, reported as a ratio of at least 1.
    - the permutation null's p-value is (k + 1)/(B + 1) for k of B permuted statistics at or above the observed one (see [Phipson and Smyth 2010](https://doi.org/10.2202/1544-6115.1585)).
-9. Two experiments chose agreement's forms, and their code lives in `experiments/`, never in the package:
-   - the [forms experiment](../../experiments/forms/forms.ipynb) chose W1 over the PIT distance, the AUC and both classifiers of C2ST.
+9. Two experiments chose agreement's forms:
+   - the [forms experiment](../../experiments/forms/forms.ipynb) dropped the PIT distance and kept both classifiers of C2ST.
    - the [tuning](../../experiments/tuning/README.md) chose each classifier's settings and confirmed both on held-out problems.
-   - `agreement`'s module docstring names the metric and the C2ST to read for each difference.
+   - `agreement`'s module docstring names the metric and the C2ST they recommend for each difference.
+   - their code lives in `experiments/`, never in the package.
 10. From 0.1.0 on, a change to the numbers a released function returns is a minor release, and a new function is a patch.
 
 ## Considered options
@@ -83,29 +85,34 @@ It knows no model, likelihood, prior or pass mark.
 5. **Metrics per parameter:**
    - The PIT distance ranks each reference draw among the candidate's draws, which is its probability integral transform (PIT), and doubles the area between the ranks' distribution function and the diagonal.
    - It is 0 only for equal distributions, and it stops at 1 once the samples are disjoint, where W1 keeps growing (see the [`pit-distance`](../../experiments/pit-distance/pit-distance.ipynb) notebook).
-   - In the forms experiment, it is better than W1 on no change, and the sigma ratio is better than both on a changed spread.
+   - In the forms experiment, it is better than W1 on no change.
+   - The sigma ratio is better than both on a changed spread.
 6. **Joint metric:**
    - MMD computes its bandwidth from the pooled draws, so the method moves its own yardstick.
    - MMD's value has no unit a reader knows.
 7. **C2ST's statistic:**
    - A weak classifier lowers the AUC less than the accuracy (see [Bansal, Chen and Scott 2026](https://arxiv.org/abs/2507.17026)).
 8. **C2ST's classifier:**
-   - In the forms experiment, the perceptron wins the joint changes in every bin of p, and the forest wins the shape of a marginal in the suite, so a fixed switch by p would lose some of their wins.
+   - In the forms experiment, the perceptron wins the joint changes in every bin of p, and the forest wins the shape of a marginal in the suite.
+   - A fixed switch by p would lose some of these wins.
    - The forest costs least in the suite and in every bin of p, so it is the default.
 9. **The perceptron:**
-   - In the tuning, it was the fastest of the networks that tied with the best.
+   - In the tuning, scikit-learn's default network at a learning rate of 3e-3 was the fastest of the networks that tied with the best.
    - sbibm's network tied too, but it ran slower.
    - No network with BayesFlow's training schedule tied.
 10. **The forest:**
     - In the tuning, leaves of at least 5 draws were the fastest of the forests that tied with the best.
 11. **A missing draw in C2ST:**
-    - The value -1 left a gap below the ranks, which moved the forest's probabilities on held-out draws, so the AUC read it differently from a fill below every value.
+    - The value -1 left a gap below the ranks, which moved the forest's probabilities on held-out draws.
+    - The AUC then read -1 differently from a tie below every observed draw.
 12. **The perceptron's samples:**
     - The weights make the perceptron's training loss count both samples alike.
     - At equal sizes, as in both experiments, every weight is 1.
-    - The forest stays unweighted, since at 1,000 candidate and 600 reference draws, with the reference shifted by 0.5 SD, its AUC was 0.588 without the weights and 0.587 with them, averaged over 10 seeds.
+    - The forest stays unweighted.
+    - At 1,000 candidate and 600 reference draws, with the reference shifted by 0.5 SD, the forest's AUC was 0.588 without the weights and 0.587 with them, averaged over 10 seeds.
 13. **Null for MCMC draws:**
-    - A permutation null treats the draws as exchangeable, but autocorrelated draws are not, so its floor is too low.
+    - A permutation null treats the draws as exchangeable, but autocorrelated draws are not.
+    - Its floor on MCMC draws is too low.
     - The permutation null is exact for independent draws.
 14. **A user's pin:**
     - A package that installs two users of BayesVet would clash if one pinned an exact version.
