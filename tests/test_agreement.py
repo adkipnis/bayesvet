@@ -102,6 +102,20 @@ def test_the_metrics_per_parameter_refuse_a_non_finite_draw(
         metric(candidate, reference)
 
 
+@pytest.mark.parametrize('metric', PER_PARAMETER)
+def test_the_metrics_per_parameter_return_their_stored_numbers(
+    metric: Callable[[np.ndarray, np.ndarray], np.ndarray],
+) -> None:
+    """Release 0.1.0 scored C2ST's stored samples once (fixtures/stored.py),
+    so a change of its numbers fails before a minor release.
+    Sums differ between CPUs only in their last digits.
+    """
+    samples = np.load(FIXTURES / 'c2st.npz')
+    stored = np.load(FIXTURES / 'stored.npz')
+    scores = metric(samples['candidate'], samples['reference'])
+    assert scores == pytest.approx(stored[metric.__name__], rel=1e-12)
+
+
 @st.composite
 def _samples(
     draw: st.DrawFn, fewest_draws: int = 1, missing: bool = False
