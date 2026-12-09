@@ -91,7 +91,7 @@ def c2st(
     The AUC is the chance that the classifier ranks a reference draw above a candidate draw,
     0.5 when it cannot tell them apart and 1 when it always can, at any sizes.
     The classifier is one of:
-    - 'forest': scikit-learn's random forest with its defaults
+    - 'forest': scikit-learn's random forest with leaves of at least 5 draws
     - 'mlp': scikit-learn's multilayer perceptron, tuned on MixedBench's reference draws
     Unlike sbi's c2st (https://github.com/sbi-dev/sbi/blob/v0.27.0/sbi/utils/metrics.py),
     it scores the AUC instead of the accuracy and uses ranks instead of z-scoring.
@@ -108,7 +108,7 @@ def c2st(
     params = {}
     if classifier != 'forest':
         # the MLP's loss weighs both samples alike at unequal sizes,
-        # while the forest's fully grown trees learn at any sizes
+        # while the forest's AUC barely moves with the weights
         sizes = np.repeat(
             [len(candidate), len(reference)], [len(candidate), len(reference)]
         )  # (s + s',)
@@ -128,8 +128,9 @@ def _build_classifier(classifier: Classifier, seed: int) -> ClassifierMixin:
     """The classifier C2ST trains on the ranks."""
     match classifier:
         case 'forest':
-            # scikit-learn's defaults
-            return RandomForestClassifier(random_state=seed)
+            # scikit-learn's defaults with leaves of at least 5 draws, as the tuning picked
+            # (experiments/tuning)
+            return RandomForestClassifier(min_samples_leaf=5, random_state=seed)
         case 'mlp':
             # scikit-learn's defaults at the learning rate the tuning picked (experiments/tuning):
             # one layer of 100 ReLU units, trained by Adam with an L2 penalty of 1e-4 on batches of
