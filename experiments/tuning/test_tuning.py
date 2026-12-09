@@ -476,9 +476,27 @@ def test_the_test_recommends_the_pick_where_it_reads_better_or_alike_and_faster(
             _tabulate_problem('pick', problem, 0.5, _detect_from(0.125), seconds),
             _tabulate_problem('forest', problem, null, _detect_from(smallest), 5.0),
         ]
-    test = tuning.read_test(pd.concat(tables), 'pick')
+    test = tuning.read_test(pd.concat(tables), 'pick', 'forest')
     permute = test[test['axis'] == 'permute'].set_index('subgroup')
     assert permute['verdict'].to_dict() == {'all': verdict, 'p_2_5': verdict}
+    assert permute['recommended'].to_dict() == {'all': 'pick', 'p_2_5': 'pick'}
+
+
+def test_the_test_reads_only_the_pick_and_the_forest_it_names() -> None:
+    """The test's table keeps scikit-learn's default forest, which the test read before the pilot.
+    The pick and the tuned forest detect permute alike, and the pick runs faster. The default
+    forest runs faster still, but the test recommends the pick, since it never reads the default.
+    """
+    tables = []
+    for problem in range(4):
+        tables += [
+            _tabulate_problem('pick', problem, 0.5, _detect_from(0.125), 1.0),
+            _tabulate_problem('forest-leaf_5', problem, 0.5, _detect_from(0.125), 5.0),
+            _tabulate_problem('forest', problem, 0.65, _detect_from(0.125), 0.5),
+        ]
+    test = tuning.read_test(pd.concat(tables), 'pick', 'forest-leaf_5')
+    permute = test[test['axis'] == 'permute'].set_index('subgroup')
+    assert permute['verdict'].to_dict() == {'all': 'equivalent', 'p_2_5': 'equivalent'}
     assert permute['recommended'].to_dict() == {'all': 'pick', 'p_2_5': 'pick'}
 
 
