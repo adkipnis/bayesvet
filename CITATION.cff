@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: If you use BayesVet, please cite it as below.
-title: 'BayesVet: scores for the draws of Bayesian methods'
+title: 'BayesVet: evaluation tools for posterior samples'
 authors:
   - family-names: Kipnis
     given-names: Alex
