@@ -136,7 +136,7 @@ def test_stage_2_changes_the_picks_learning_rate_or_its_batch_alone(
 
 
 def test_the_default_forest_is_scikit_learns() -> None:
-    """The pilot's default is the forest that agreement.c2st and the test score."""
+    """The pilot's default is the forest that the test scores."""
     forest = tuning.Forest()
     default = RandomForestClassifier(random_state=0)
     assert forest.name == 'forest'

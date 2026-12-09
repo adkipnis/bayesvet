@@ -10,9 +10,9 @@ The others score the joint axes of the forms experiment, on the same draws and f
 is the fastest network whose deficit to the best stays within 5 points.
 The test scores the pick and the forest on all twelve axes and reads their verdict by the rules of
 the forms experiment, recommending the faster one where they are equivalent.
-The pilot asks whether the forest gains from tuning too. On 70 problems of each bin of p of the
-tuning, it scores the default forest and three changes of it alone on the joint axes, then the
-changes that beat the default combined, and the default stays if it ties with the best.
+The pilot tunes the forest too. On 70 problems of each bin of p of the tuning, it scores
+scikit-learn's forest and three changes of it alone on the joint axes, then the changes that beat
+the default combined, and picks the fastest forest that ties with the best, as for the networks.
 
 pipeline:
 ---------
@@ -29,6 +29,7 @@ a classifier, a problem and an axis (or the null)
 -> the MLP that agreement.c2st keeps                 choose_mlp
 -> the pilot's problems and setup, recorded once     draw_pilot, lock_setup
 -> the forest of the pilot's stage 2                 combine_changes
+-> the forest that agreement.c2st keeps              pick_network
 
 Run from the repo root: the lock once, then one problem per cluster task and one array per
 classifier and axis (run.sbatch), then the steps that read the tables:
@@ -45,7 +46,7 @@ classifier and axis (run.sbatch), then the steps that read the tables:
     uv run --group experiments python experiments/tuning/tuning.py test
 
 An extension of the test adds `--size <size>` to the task of its axis.
-The pilot scores and collects its forests as `--part pilot`, then prints its reading:
+The pilot scores and collects its forests as `--part pilot`, then prints its ranking and pick:
 
     uv run --group experiments python experiments/tuning/tuning.py pilot
 """
@@ -70,6 +71,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 from sklearn.base import ClassifierMixin
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import StratifiedKFold
 from sklearn.neural_network import MLPClassifier
 from threadpoolctl import threadpool_limits
@@ -177,7 +179,7 @@ Features = Literal['sqrt', 'all']
 
 @dataclass(frozen=True)
 class Forest:
-    """A random forest that C2ST trains on the ranks of the draws. By default it is agreement.c2st's,
+    """A random forest that C2ST trains on the ranks of the draws. By default it is scikit-learn's,
     which the test pits against the tuned network.
     - trees: 100 by default (scikit-learn's)
     - features: the square root of p by default (scikit-learn's and ranger's), or all (bagging)
@@ -200,7 +202,7 @@ class Forest:
 
     def build(self, p: int, seed: int) -> ClassifierMixin:
         features = None if self.features == 'all' else 'sqrt'
-        return forms.build_classifier('forest').set_params(
+        return RandomForestClassifier(
             n_estimators=self.trees,
             max_features=features,
             min_samples_leaf=self.leaf,
@@ -700,7 +702,7 @@ if __name__ == '__main__':
     steps.add_parser('rank', help="prints the tuning's ranking, its pick and the pick's probes")
     steps.add_parser('extend', help="prints the sizes the test's pair adds to the grid")
     steps.add_parser('test', help="prints the test's verdicts, speeds and the MLP it keeps")
-    steps.add_parser('pilot', help="prints the pilot's ranking, its stage 2 and its reading")
+    steps.add_parser('pilot', help="prints the pilot's ranking, its stage 2 and its pick")
     # fmt: on
     args = parser.parse_args()
     match args.step:
@@ -748,5 +750,4 @@ if __name__ == '__main__':
                 print('stage 2: none, since fewer than two changes beat the default')
             else:
                 print(f'stage 2: {combination.name}')
-            tied = ranking.set_index('classifier').loc[Forest().name, 'tied']
-            print(f'the default forest ties with the best: {tied}')
+            print(f'pick: {pick_network(ranking)}')
