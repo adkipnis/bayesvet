@@ -6,8 +6,6 @@
 BayesVet scores the draws of a Bayesian method (e.g. MCMC, variational
 or amortized inference) against a reference posterior, the ground truth or observed outcomes.
 
-> **Beta.** Release 0.1 scores agreement. Correctness and prediction come next.
-
 ## Panels
 
 - **Agreement:** a method's draws against a reference's draws, by the Wasserstein-1 distance, the
@@ -16,6 +14,8 @@ or amortized inference) against a reference posterior, the ground truth or obser
 - **Correctness:** the calibration and recovery of posteriors against the ground truth, over many
   simulated datasets.
 - **Prediction:** predictive draws or a pointwise log-likelihood against observed outcomes.
+
+> **Beta.** Release 0.1 scores agreement. Correctness and prediction come next.
 
 BayesVet takes NumPy arrays with the draws on axis -2 and returns numbers.
 It knows no model, likelihood or prior, so a model's statistics stay with the caller, and ArviZ
