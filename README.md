@@ -6,8 +6,7 @@
 BayesVet scores the draws of a Bayesian method (e.g. MCMC, variational
 or amortized inference) against a reference posterior, the ground truth or observed outcomes.
 
-> **Beta.** Release 0.1 scores agreement, in forms that experiments settled. Its numbers change only
-> in a minor release. Correctness and prediction come next.
+> **Beta.** Release 0.1 scores agreement. Correctness and prediction come next.
 
 ## Panels
 
