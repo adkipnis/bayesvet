@@ -35,15 +35,16 @@ It knows no model, likelihood, prior or pass mark.
 7. The classifier two-sample test (C2ST) scores the parameters jointly, as TabDGP's `c2st` does (see [sbi's `c2st`](https://github.com/sbi-dev/sbi/blob/v0.27.0/sbi/utils/metrics.py)):
    - each column is ranked over both samples, and a missing draw ties below every observed one.
    - the statistic is the area under the receiver operating characteristic curve (AUC), averaged over five stratified folds.
-   - a `classifier` argument chooses scikit-learn's random forest with its default settings (`forest`, the default), sbibm 1.1.0's multilayer perceptron (`mlp`) or BayesFlow 2.1.1's multilayer perceptron with early stopping (`mlp_early`).
-   - the two perceptrons weigh each draw by the inverse of its sample's size, so the candidate and the reference count alike.
+   - a `classifier` argument chooses scikit-learn's random forest with its default settings (`forest`, the default) or scikit-learn's multilayer perceptron with its default settings at a learning rate of 3e-3 (`mlp`).
+   - the perceptron weighs each draw by the inverse of its sample's size, so the candidate and the reference count alike.
 8. Two nulls give a score its floor:
    - the chain-split null serves MCMC draws, and the permutation null serves independent draws.
    - the chain-split null scores two of a reference's four chains against the other two and averages over the three splits. The half that holds chain 0 plays the candidate.
    - the chain-split null of the mean difference is its mean absolute size. The sigma ratio's is its mean absolute logarithm, reported as a ratio of at least 1.
    - the permutation null reruns any metric on shuffled sample labels. Its p-value is (k + 1)/(B + 1) for k of B permuted statistics at or above the observed one (see [Phipson and Smyth 2010](https://doi.org/10.2202/1544-6115.1585)).
 9. An experiment over MixedBench's reference draws chose the metrics per parameter, C2ST's statistic and its classifiers (see [the forms experiment](#the-forms-experiment) below).
-   Its challengers live in `experiments/`, never in the package.
+   A tuning on 80% of the same problems chose the perceptron before it (see [the tuning of the perceptron](#the-tuning-of-the-perceptron) below).
+   Their challengers live in `experiments/`, never in the package.
    `agreement`'s module docstring names the metric and the C2ST to read for each difference.
 10. The first release is 0.1.0, once the experiment settles the forms. From then on, a change to the numbers a released function returns is a minor release (0.1 to 0.2), and a new function is a patch.
 
@@ -61,9 +62,10 @@ It knows no model, likelihood, prior or pass mark.
 | a consumer's pin | a range of patches | an exact version |
 | metrics per parameter | W1, the mean difference, the sigma ratio | the PIT distance |
 | C2ST's statistic | the AUC | the balanced accuracy |
-| C2ST's classifier | an argument of three | one classifier, a switch by p |
+| C2ST's classifier | an argument of two | one classifier, a switch by p |
+| the perceptron | scikit-learn's default at a learning rate of 3e-3 | sbibm's and BayesFlow's networks |
 | a missing draw in C2ST | tied below the observed draws | -1 below the ranks |
-| the perceptrons' samples | weighed alike | unweighted |
+| the perceptron's samples | weighed alike | unweighted |
 
 1. **Home:**
    - A MixedBench module would pull MixedBench's data readers (pyreadr, rdata, pyreadstat) into MetaBeta and TabDGP.
@@ -102,16 +104,23 @@ It knows no model, likelihood, prior or pass mark.
     - A weak classifier lowers the AUC less than the accuracy (see [Bansal, Chen and Scott 2026](https://arxiv.org/abs/2507.17026)).
     - Like the balanced accuracy, the AUC is 0.5 for a classifier that cannot tell the samples apart, at any sizes.
 11. **C2ST's classifier:**
-    - Each of the three classifiers is best on some change in the forms experiment.
-    - Their wins split by change and not by p, so a fixed switch by p would lose some of them.
-    - The forest costs least in the suite and in every bin of p, tied by `mlp_early` for p 2-5, so it is the default.
-12. **A missing draw in C2ST:**
+    - Each of the two classifiers is best on some change in the forms experiment.
+    - The perceptron wins the joint changes in every bin of p, and the forest wins the shape of a marginal in the suite, so a fixed switch by p would lose some of their wins.
+    - The forest costs least in the suite and in every bin of p, so it is the default.
+12. **The perceptron:**
+    - The tuning compared 16 networks from four published setups and four variants of its first pick (see [the tuning of the perceptron](#the-tuning-of-the-perceptron) below).
+    - scikit-learn's default network at a learning rate of 3e-3 tied with the best network, and it was the fastest of the ties.
+    - sbibm's network, which `mlp` was before, tied too, at 45.64 CPU seconds per C2ST against the pick's 8.24.
+    - BayesFlow's training schedule, which `mlp_early` followed, tied with no width or depth.
+    - On the held-out problems, the pick was better than the forest on some joint changes, so the fallback to sbibm's network did not apply.
+13. **A missing draw in C2ST:**
     - The tie gives the same ranks as a fill below every value.
     - The value -1 left a gap below the ranks, which moved the forest's probabilities on held-out draws, so the AUC read it differently from a fill below every value.
-13. **The perceptrons' samples:**
-    - `mlp_early` stops once its accuracy on held-out draws stalls, and at unequal sizes a guess of the larger sample already reaches that accuracy.
+14. **The perceptron's samples:**
+    - BayesFlow's network, which `mlp_early` was, stopped once its accuracy on held-out draws stalled, and at unequal sizes a guess of the larger sample already reaches that accuracy.
     - At 1,000 candidate and 600 reference draws, with the reference shifted by 0.5 SD, its AUC was 0.463 without the weights and 0.617 with them.
-    - At equal sizes, as in the experiment, every weight is 1, and the perceptrons' numbers do not change.
+    - The tuned perceptron stops on its training loss, and it keeps the weights so that its loss weighs both samples alike.
+    - At equal sizes, as in both experiments, every weight is 1, and the perceptron's numbers do not change.
     - The forest stays unweighted, since its fully grown trees learn at any sizes.
 
 ## Consequences
@@ -132,24 +141,26 @@ On each problem, two of the reference's four chains played the candidate and the
 Twelve changes, each at six doubling sizes, changed the candidate half in a known way: a shift, an inflated or deflated spread, a flatter or sharper bulk, heavier or lighter tails, skew, permuted rows, shrunk correlations, a Gaussian copula and a stuck chain.
 A method detected a change on a problem when its score, averaged over the three splits, exceeded the largest of its three null scores.
 A first version (c457ddf) held each challenger to a harsher bar than its default, so the second holds both methods of a pair to one rule.
+The third version replaced the networks of sbibm and BayesFlow by the tuned perceptron, and it ran each task on one CPU instead of four.
 One method of a pair is better when the lower end of the 95% bootstrap interval of their difference in detection rate reaches a margin of 5 points.
 The two are equivalent when the interval lies within 5 points of zero.
 A method stays if it is better than every rival on at least one change, in the whole suite or in a bin of the number of parameters p (2-5, 6-15, 16-198).
 A classifier's win counts only where its median CPU time lies within 10 times the cheapest classifier's.
 
-- **`forest`:** best on an inflated spread, a flatter or sharper bulk, heavier or lighter tails and skew in the suite, on a deflated spread for p 6-15 and 16-198, and on a stuck chain for p 2-5.
-- **`mlp`:** best on permuted rows, shrunk correlations and the copula for p 2-5.
-- **`mlp_early`:** best on a shift in the suite and for p 6-15.
-- **Floors:** at the smallest sizes, `mlp` detects about 3 points more often than the forest where nothing visible changed (on the copula at 1/32, 9.0% vs 5.6%). This lies under the margin, and every cell behind a perceptron's win has the winner at 30.3% or more.
+- **`forest`:** best on a flatter or sharper bulk, heavier or lighter tails and skew in the suite, on an inflated or deflated spread for p 16-198, and on a stuck chain for p 2-5.
+- **`mlp`:** best on a shift, permuted rows, shrunk correlations and the copula in the suite, and on an inflated or deflated spread for p 2-5.
+- **Floors:** at the smallest sizes, where nothing visible changed, the two classifiers detect a change on 7.5% to 12.0% of the problems (on the copula at 1/32, 8.3% vs 8.2%). Every cell behind a win has the winner at 17.6% or more.
+- **Seen:** the tuning chose the perceptron on 799 of these problems, so its verdicts here read high. The held-out test below reads it on the other 201.
+- **Threads:** on four threads, a network's CPU time mostly counted threads that spun between its small matrix products. Three nulls of sbibm's network on nlme/BodyWeight/1 took 832.3 CPU seconds in 209.5 wall seconds at four threads, and 152.9 in 153.9 at one. So the third version ran on one thread.
 
-`mlp` costs more than 10 times the forest beyond five parameters, so its wins there do not count.
+Both classifiers lie within the ceiling in the suite and in every bin of p, so all their wins count.
 
-| median CPU seconds | `forest` | `mlp` | `mlp_early` |
-|---|---|---|---|
-| suite | 5.5 | 93.5 | 8.1 |
-| p 2-5 | 5.1 | 10.2 | 5.1 |
-| p 6-15 | 5.7 | 188.6 | 9.2 |
-| p 16-198 | 8.6 | 403.9 | 33.6 |
+| median CPU seconds | `forest` | `mlp` |
+|---|---|---|
+| suite | 3.6 | 8.4 |
+| p 2-5 | 3.4 | 6.0 |
+| p 6-15 | 3.8 | 8.9 |
+| p 16-198 | 5.9 | 10.2 |
 
 ### Verdicts
 
@@ -174,49 +185,60 @@ The subgroups are the parameter classes for the metrics per parameter and the bi
 
 | change | suite | p 2-5 | p 6-15 | p 16-198 |
 |---|---|---|---|---|
-| shift | equivalent | mlp | inconclusive | inconclusive |
-| inflate | forest | inconclusive | forest | inconclusive |
-| deflate | inconclusive | inconclusive | forest | forest |
-| flatten | forest | forest | forest | forest |
+| shift | mlp | mlp | inconclusive | inconclusive |
+| inflate | inconclusive | mlp | inconclusive | forest |
+| deflate | inconclusive | mlp | inconclusive | forest |
+| flatten | forest | inconclusive | forest | forest |
 | sharpen | forest | inconclusive | forest | forest |
 | heavier | forest | inconclusive | forest | forest |
 | lighter | forest | forest | forest | forest |
-| skew | forest | forest | forest | forest |
-| permute | mlp | mlp | mlp | inconclusive |
+| skew | forest | inconclusive | forest | forest |
+| permute | mlp | mlp | mlp | mlp |
 | shrink | mlp | mlp | mlp | mlp |
 | copula | mlp | mlp | mlp | mlp |
 | stuck | inconclusive | forest | inconclusive | inconclusive |
 
-**`forest` vs `mlp_early`**
+## The tuning of the perceptron
+
+The tuning in [`experiments/tuning`](../../experiments/tuning/tuning.py) chose the perceptron before the third version of the forms experiment ran.
+It drew 799 of the 1,000 problems for the tuning and left 201 for a held-out test, in each bin of p alike.
+The grid crossed two widths (100 units, or 10 per parameter), two depths (one or two layers) and the training schedules of sbibm, scikit-learn, sbi and BayesFlow into 16 networks.
+Four variants of the first pick, scikit-learn's default network, changed its learning rate to 5e-4 or 3e-3 or its batch to 64 or 512.
+Each network scored permuted rows, shrunk correlations and the copula against its own nulls, by the rule of the forms experiment.
+Its score was its share of detections, averaged over the problems of each bin of p and then over the bins.
+Its speed was its median CPU seconds per C2ST in each bin of p, averaged over the bins.
+A network tied with the best while the 95% bootstrap interval of its deficit stayed within 5 points, and the fastest of the ties was picked.
+Every network stayed within the bound of 180 CPU seconds per C2ST at the 90th percentile of each bin of p.
+
+- **Pick:** scikit-learn's default network at a learning rate of 3e-3, with a score of 50.37 and a deficit of 0.17 to the best (interval -1.09 to 1.40), at a speed of 8.24 CPU seconds.
+- **Best:** the same network with batches of 64, with a score of 50.54 at 16.26 CPU seconds.
+- **sbibm's network:** a score of 48.92 at 45.64 CPU seconds.
+- **BayesFlow's schedule:** a score of 39.35 at most.
+
+The held-out test read the pick against the forest on all twelve changes, by the rules of the forms experiment.
+The pick was better on shrunk correlations and the copula in the suite, and the forest on a flatter or sharper bulk, heavier or lighter tails and skew.
+No cell read equivalent.
+
+**`mlp` vs `forest` on the held-out problems**
 
 | change | suite | p 2-5 | p 6-15 | p 16-198 |
 |---|---|---|---|---|
-| shift | mlp_early | mlp_early | mlp_early | inconclusive |
-| inflate | forest | forest | forest | forest |
-| deflate | forest | forest | forest | forest |
+| shift | inconclusive | inconclusive | inconclusive | inconclusive |
+| inflate | inconclusive | inconclusive | inconclusive | forest |
+| deflate | inconclusive | inconclusive | inconclusive | forest |
 | flatten | forest | forest | forest | forest |
-| sharpen | forest | forest | forest | forest |
-| heavier | forest | forest | forest | forest |
+| sharpen | forest | inconclusive | forest | forest |
+| heavier | forest | inconclusive | forest | forest |
 | lighter | forest | forest | forest | forest |
-| skew | forest | forest | forest | forest |
-| permute | forest | inconclusive | forest | inconclusive |
-| shrink | forest | forest | forest | inconclusive |
-| copula | forest | forest | forest | mlp_early |
-| stuck | forest | forest | forest | inconclusive |
+| skew | forest | inconclusive | forest | forest |
+| permute | inconclusive | mlp | mlp | inconclusive |
+| shrink | mlp | mlp | mlp | inconclusive |
+| copula | mlp | inconclusive | mlp | mlp |
+| stuck | inconclusive | forest | inconclusive | inconclusive |
 
-**`mlp` vs `mlp_early`**
-
-| change | suite | p 2-5 | p 6-15 | p 16-198 |
-|---|---|---|---|---|
-| shift | mlp_early | inconclusive | mlp_early | inconclusive |
-| inflate | mlp | mlp | mlp | inconclusive |
-| deflate | mlp | mlp | mlp | inconclusive |
-| flatten | mlp | mlp | mlp | mlp |
-| sharpen | mlp | mlp | mlp | inconclusive |
-| heavier | mlp | mlp | mlp | inconclusive |
-| lighter | mlp | mlp | mlp | inconclusive |
-| skew | mlp | mlp | mlp | mlp |
-| permute | mlp | mlp | mlp | mlp |
-| shrink | mlp | mlp | mlp | mlp |
-| copula | mlp | mlp | mlp | inconclusive |
-| stuck | mlp | mlp | mlp | mlp |
+| median CPU seconds | `forest` | `mlp` |
+|---|---|---|
+| suite | 5.7 | 8.3 |
+| p 2-5 | 5.1 | 5.8 |
+| p 6-15 | 6.0 | 8.8 |
+| p 16-198 | 8.8 | 10.2 |
