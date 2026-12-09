@@ -3,12 +3,10 @@ status: accepted
 date: 2026-12-01
 ---
 
-# 0001 - Draws scored against a reference, the ground truth or outcomes
+# 0001 - Draws are scored against a reference, the ground truth or outcomes
 
-BayesVet scores the draws of a Bayesian method (e.g. Markov chain Monte Carlo (MCMC), variational or amortized inference).
-It replaces the comparisons that TabDGP's `fidelity`, MixedBench's posterior metrics and MetaBeta's `evaluation` each wrote for themselves.
+BayesVet scores the draws of a Bayesian method (e.g. MCMC, variational or amortized inference).
 Its three panels score the draws against a reference, the ground truth or observed outcomes.
-BayesVet takes arrays and returns numbers.
 It knows no model, likelihood, prior or pass mark.
 
 ## Decisions
