@@ -149,7 +149,7 @@ A classifier's win counts only where its median CPU time lies within 10 times th
 
 - **`forest`:** best on a flatter or sharper bulk, heavier or lighter tails and skew in the suite, on an inflated or deflated spread for p 16-198, and on a stuck chain for p 2-5.
 - **`mlp`:** best on a shift, permuted rows, shrunk correlations and the copula in the suite, and on an inflated or deflated spread for p 2-5.
-- **Floors:** at the smallest sizes, where nothing visible changed, the two classifiers detect a change on 7.5% to 12.0% of the problems (on the copula at 1/32, 8.3% vs 8.2%). Every cell behind a win has the winner at 17.6% or more.
+- **Floors:** at the smallest sizes, where nothing visible changed, the two classifiers detect a change on 7.5% to 12.0% of the problems (on the copula at 1/32, 8.3% vs. 8.2%). Every cell behind a win has the winner at 17.6% or more.
 - **Seen:** the tuning chose the perceptron on 799 of these problems, so its verdicts here read high. The held-out test below reads it on the other 201.
 - **Threads:** on four threads, a network's CPU time mostly counted threads that spun between its small matrix products. Three nulls of sbibm's network on nlme/BodyWeight/1 took 832.3 CPU seconds in 209.5 wall seconds at four threads, and 152.9 in 153.9 at one. So the third version ran on one thread.
 
@@ -167,7 +167,7 @@ Both classifiers lie within the ceiling in the suite and in every bin of p, so a
 Each cell names the method that is better on the change in that subgroup, or reads equivalent or inconclusive.
 The subgroups are the parameter classes for the metrics per parameter and the bins of p for every method.
 
-**The PIT distance vs W1**
+**The PIT distance vs. W1**
 
 | change | suite | fixed effects | SDs | correlations | p 2-5 | p 6-15 | p 16-198 |
 |---|---|---|---|---|---|---|---|
@@ -181,7 +181,7 @@ The subgroups are the parameter classes for the metrics per parameter and the bi
 | skew | W1 | W1 | W1 | inconclusive | inconclusive | W1 | W1 |
 | stuck | equivalent | equivalent | equivalent | inconclusive | equivalent | equivalent | equivalent |
 
-**`forest` vs `mlp`**
+**`forest` vs. `mlp`**
 
 | change | suite | p 2-5 | p 6-15 | p 16-198 |
 |---|---|---|---|---|
@@ -219,7 +219,7 @@ The held-out test read the pick against the forest on all twelve changes, by the
 The pick was better on shrunk correlations and the copula in the suite, and the forest on a flatter or sharper bulk, heavier or lighter tails and skew.
 No cell read equivalent.
 
-**`mlp` vs `forest` on the held-out problems**
+**`mlp` vs. `forest` on the held-out problems**
 
 | change | suite | p 2-5 | p 6-15 | p 16-198 |
 |---|---|---|---|---|
