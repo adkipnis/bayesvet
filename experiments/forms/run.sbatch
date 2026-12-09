@@ -8,7 +8,7 @@
 #           permute shrink copula stuck; do
 #       sbatch --array=0-999 experiments/forms/run.sbatch --axis "$axis" \
 #           --problems ~/mixedbench/suite/1.1/problems.csv \
-#           --references ~/mixedbench/references/1.1 --work experiments/forms/work/v3
+#           --references ~/mixedbench/references/1.1 --work experiments/forms/work/v4
 #   done
 # An extension adds `--size <size>` to the array of its axis.
 #SBATCH --job-name=forms

@@ -29,9 +29,9 @@ Run from the repo root, one problem per cluster task and one array per axis (run
 
     uv run --group experiments python experiments/forms/forms.py score \\
         --problems <mixedbench>/suite/1.1/problems.csv --references <mixedbench>/references/1.1 \\
-        --task 17 --axis shift --work experiments/forms/work/v3
+        --task 17 --axis shift --work experiments/forms/work/v4
     uv run --group experiments python experiments/forms/forms.py collect \\
-        --problems <mixedbench>/suite/1.1/problems.csv --work experiments/forms/work/v3
+        --problems <mixedbench>/suite/1.1/problems.csv --work experiments/forms/work/v4
     uv run --group experiments python experiments/forms/forms.py extend
 
 Each size that `extend` prints adds `--size <size>` to a task of its axis, and `collect` runs again.
@@ -388,8 +388,8 @@ def build_classifier(classifier: Classifier) -> ClassifierMixin:
     """Builds the classifier that C2ST trains on the ranks, as agreement.c2st does."""
     match classifier:
         case 'forest':
-            # scikit-learn's defaults
-            return RandomForestClassifier()
+            # scikit-learn's defaults with leaves of at least 5 draws, as the tuning picked
+            return RandomForestClassifier(min_samples_leaf=5)
         case 'mlp':
             # scikit-learn's defaults at the learning rate the tuning picked (experiments/tuning)
             return MLPClassifier(learning_rate_init=3e-3)
