@@ -5,11 +5,14 @@ the permutation null and its comparison.
 from __future__ import annotations
 
 from functools import partial
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from bayesvet import agreement, nulls
+
+FIXTURES = Path(__file__).parent / 'fixtures'
 
 # four chains of two draws of one parameter, chain c drawing 10c and then 10c + 1
 INDEXED_CHAINS = np.array([[[0.0], [1.0]], [[10.0], [11.0]], [[20.0], [21.0]], [[30.0], [31.0]]])
@@ -178,3 +181,37 @@ def test_one_generator_seed_gives_one_comparison() -> None:
     again = _compared_at(candidate, reference, seed=3)
     other = _compared_at(candidate, reference, seed=4)
     assert first == again != other
+
+
+PER_PARAMETER = [
+    pytest.param(agreement.mean_difference, id='mean difference'),
+    pytest.param(agreement.sigma_ratio, id='sigma ratio'),
+    pytest.param(agreement.wasserstein, id='W1'),
+]
+
+
+@pytest.mark.parametrize('metric', PER_PARAMETER)
+def test_the_chain_split_null_returns_its_stored_numbers(metric: nulls.Metric) -> None:
+    """Release 0.1.0 scored the reference of C2ST's stored samples, cut into four chains,
+    once (fixtures/stored.py), so a change of its numbers fails before a minor release.
+    """
+    samples = np.load(FIXTURES / 'c2st.npz')
+    stored = np.load(FIXTURES / 'stored.npz')
+    chains = samples['reference'].reshape(4, 125, 3)  # (4, s'/4, p)
+    null = nulls.chain_split_null(metric, chains)
+    assert null == pytest.approx(stored[f'{metric.__name__}_chain_split_null'], rel=1e-12)
+
+
+@pytest.mark.parametrize('metric', PER_PARAMETER)
+def test_the_permutation_null_returns_its_stored_numbers(metric: nulls.Metric) -> None:
+    """Release 0.1.0 scored C2ST's stored samples once (fixtures/stored.py),
+    so a change of its shuffles or its p-values fails before a minor release.
+    NumPy's generator shuffles alike on every CPU, so the p-values match exactly.
+    """
+    samples = np.load(FIXTURES / 'c2st.npz')
+    stored = np.load(FIXTURES / 'stored.npz')
+    rng = np.random.default_rng(int(stored['seed']))
+    comparison = nulls.permutation_null(metric, samples['candidate'], samples['reference'], rng)
+    name = metric.__name__
+    assert comparison.null == pytest.approx(stored[f'{name}_permutation_null'], rel=1e-12)
+    assert comparison.p_value.tolist() == stored[f'{name}_p_value'].tolist()
