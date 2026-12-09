@@ -1,7 +1,7 @@
-"""c2st.py stores two samples and the AUC that the forms experiment's forest and the tuning's
-pick score on them, which agreement.c2st must return too.
+"""c2st.py stores two samples and the AUC that the tuning's picks of the forest and of the MLP
+score on them, which agreement.c2st must return too.
 
-It runs once, from the repository root at commit bb212b0:
+It runs once, from the repository root at commit 8effc72:
     uv run --group experiments python tests/fixtures/c2st.py
 """
 
@@ -24,8 +24,8 @@ import tuning  # noqa: E402
 SAMPLE_SEED = 5
 C2ST_SEED = 1
 
-# agreement.c2st's name for the forest and for the tuning's pick
-NAMES = {'forest': 'forest', 'scikit_learn-fixed-1-rate0.003': 'mlp'}
+# agreement.c2st's name for each of the tuning's picks
+NAMES = {'forest-leaf_5': 'forest', 'scikit_learn-fixed-1-rate0.003': 'mlp'}
 
 
 def draw_samples(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
