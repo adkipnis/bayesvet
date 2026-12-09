@@ -13,7 +13,7 @@ or a multilayer perceptron (MLP-C2ST).
 Each difference names the metric that detects it best as a marginal change,
 then the C2ST that detects it best as a joint change (verdicts in experiments/forms):
 - location: the mean difference (or W1); MLP-C2ST
-- spread: the sigma ratio; MLP-C2ST up to five parameters, else RF-C2ST
+- spread: the sigma ratio; RF-C2ST
 - bulk shape: W1; RF-C2ST
 - tails: W1; RF-C2ST
 - asymmetry: W1; RF-C2ST
