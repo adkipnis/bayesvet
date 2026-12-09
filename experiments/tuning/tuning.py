@@ -10,6 +10,9 @@ The others score the joint axes of the forms experiment, on the same draws and f
 is the fastest network whose deficit to the best stays within 5 points.
 The test scores the pick and the forest on all twelve axes and reads their verdict by the rules of
 the forms experiment, recommending the faster one where they are equivalent.
+The pilot asks whether the forest gains from tuning too. On 70 problems of each bin of p of the
+tuning, it scores the default forest and three changes of it alone on the joint axes, then the
+changes that beat the default combined, and the default stays if it ties with the best.
 
 pipeline:
 ---------
@@ -24,6 +27,8 @@ a classifier, a problem and an axis (or the null)
 -> the networks of stage 2                           probe
 -> the test's verdicts and recommendations           read_test
 -> the MLP that agreement.c2st keeps                 choose_mlp
+-> the pilot's problems and setup, recorded once     draw_pilot, lock_setup
+-> the forest of the pilot's stage 2                 combine_changes
 
 Run from the repo root: the lock once, then one problem per cluster task and one array per
 classifier and axis (run.sbatch), then the steps that read the tables:
@@ -40,6 +45,9 @@ classifier and axis (run.sbatch), then the steps that read the tables:
     uv run --group experiments python experiments/tuning/tuning.py test
 
 An extension of the test adds `--size <size>` to the task of its axis.
+The pilot scores and collects its forests as `--part pilot`, then prints its reading:
+
+    uv run --group experiments python experiments/tuning/tuning.py pilot
 """
 
 from __future__ import annotations
@@ -53,7 +61,7 @@ import math
 import subprocess
 import sys
 import typing
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -163,16 +171,57 @@ PROBED_RATES = (5e-4, 1e-3, 3e-3)
 PROBED_BATCHES = (64, 512)
 
 
+# the parameters each split of a tree may draw from
+Features = Literal['sqrt', 'all']
+
+
+@dataclass(frozen=True)
 class Forest:
-    """The random forest of the forms experiment (agreement.c2st's), which the test pits against the
-    tuned network.
+    """A random forest that C2ST trains on the ranks of the draws. By default it is agreement.c2st's,
+    which the test pits against the tuned network.
+    - trees: 100 by default (scikit-learn's)
+    - features: the square root of p by default (scikit-learn's and ranger's), or all (bagging)
+    - leaf: the fewest draws in a leaf, 1 by default (scikit-learn's and ranger's for classification)
     """
 
-    name = 'forest'
+    trees: int = 100
+    features: Features = 'sqrt'
+    leaf: int = 1
 
-    @staticmethod
-    def build(p: int, seed: int) -> ClassifierMixin:
-        return forms.build_classifier('forest').set_params(random_state=seed)
+    @property
+    def name(self) -> str:
+        """Names the forest in its seeds and its tables by the settings it changes."""
+        name = 'forest'
+        for field in dataclasses.fields(self):
+            value = getattr(self, field.name)
+            if value != field.default:
+                name += f'-{field.name}_{value}'
+        return name
+
+    def build(self, p: int, seed: int) -> ClassifierMixin:
+        features = None if self.features == 'all' else 'sqrt'
+        return forms.build_classifier('forest').set_params(
+            n_estimators=self.trees,
+            max_features=features,
+            min_samples_leaf=self.leaf,
+            random_state=seed,
+        )
+
+
+# the pilot's change to each setting of the default forest, each a published default:
+# ranger's 500 trees (Wright & Ziegler, 2017), every parameter at each split as bagging draws them
+# (Breiman, 1996), and leaves of at least 5 draws, as ranger and randomForest (Liaw & Wiener, 2002)
+# grow them for regression
+CHANGES: dict[str, int | str] = {'trees': 500, 'features': 'all', 'leaf': 5}
+
+
+def combine_forest(fields: Iterable[str]) -> Forest:
+    """Builds the forest that makes the pilot's changes to the named settings of the default."""
+    return Forest(**{field: CHANGES[field] for field in fields})
+
+
+# stage 1 of the pilot: the default forest and each change alone
+PILOT_FORESTS = (Forest(), *[combine_forest([field]) for field in CHANGES])
 
 
 Classifier = Network | Forest
@@ -181,16 +230,26 @@ Classifier = Network | Forest
 # the study
 # =====================================================================================
 
-# the tuning picks the network on its part of the problems, and the test reads it on the rest
-Part = Literal['tuning', 'test']
+# the tuning picks the network on its part of the problems, and the test reads it on the rest.
+# The pilot reads the forests on some of the tuning's problems
+Part = Literal['tuning', 'test', 'pilot']
 
 # the share of each bin of p that the tuning reads
 TUNING_SHARE = 0.8
 
+# the problems the pilot draws from each bin of p of the tuning's. The score weighs the bins alike,
+# and the bin of p 16-198 holds 86 of the tuning's problems
+PILOT_PROBLEMS = 70
+
 # the setup of the study, recorded at its first run, and the table of each part
 DIR = Path(__file__).parent
 SETUP = DIR / 'setup.json'
-TABLES: dict[Part, Path] = {'tuning': DIR / 'tuning.parquet', 'test': DIR / 'test.parquet'}
+PILOT = DIR / 'pilot.json'
+TABLES: dict[Part, Path] = {
+    'tuning': DIR / 'tuning.parquet',
+    'test': DIR / 'test.parquet',
+    'pilot': DIR / 'pilot.parquet',
+}
 
 # the CPU seconds per C2ST that a network may take at the 90th percentile of every bin of p
 BOUND = 180.0
@@ -222,10 +281,15 @@ def probe(pick: Network) -> tuple[Network, ...]:
 
 
 def find_classifier(name: str) -> Classifier:
-    """Finds the classifier of the name among the forest, the grid and every probe of stage 2."""
-    candidates = [Forest(), *GRID]
+    """Finds the classifier of the name among the grid, every probe of stage 2 and every forest
+    that makes some of the pilot's changes.
+    """
+    candidates = list(GRID)
     for network in GRID:
         candidates += probe(network)
+    for size in range(len(CHANGES) + 1):
+        for fields in itertools.combinations(CHANGES, size):
+            candidates.append(combine_forest(fields))
     for candidate in candidates:
         if candidate.name == name:
             return candidate
@@ -247,6 +311,15 @@ def draw_split(p: pd.Series) -> dict[Part, list[str]]:
     return {'tuning': p.index[tuned].tolist(), 'test': p.index[~tuned].tolist()}
 
 
+def draw_pilot(p: pd.Series) -> list[str]:
+    """Draws the pilot's problems from each bin of p, from the parameters of each of the tuning's
+    problems. The pilot keeps the order of the suite.
+    """
+    rng = forms.seed_generator('tuning/pilot')
+    drawn = p.groupby(forms.bin_problems(p)).sample(n=PILOT_PROBLEMS, random_state=rng)
+    return p.index[p.index.isin(drawn.index)].tolist()
+
+
 def describe_setup(split: dict[Part, list[str]]) -> dict:
     """Describes the setup of the study: the split, the classifiers and the rules that read them."""
     return {
@@ -254,6 +327,22 @@ def describe_setup(split: dict[Part, list[str]]) -> dict:
         'grid': [network.name for network in GRID],
         'schedules': SCHEDULES,
         'probes': {'rates': PROBED_RATES, 'batches': PROBED_BATCHES},
+        'sizes': forms.SIZES,
+        'caps': forms.CAPS,
+        'p_bins': forms.P_BINS,
+        'bound': BOUND,
+        'threads': THREADS,
+        'margin': forms.MARGIN,
+        'resamples': forms.RESAMPLES,
+    }
+
+
+def describe_pilot(problems: list[str]) -> dict:
+    """Describes the setup of the pilot: its problems, its forests and the rules that read them."""
+    return {
+        'problems': problems,
+        'forests': [forest.name for forest in PILOT_FORESTS],
+        'changes': CHANGES,
         'sizes': forms.SIZES,
         'caps': forms.CAPS,
         'p_bins': forms.P_BINS,
@@ -276,8 +365,18 @@ def lock_setup(setup: dict, path: Path) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _read_split() -> dict[Part, list[str]]:
-    return json.loads(SETUP.read_text())['split']
+def lock_part(part: Part) -> tuple[list[str], str]:
+    """Reads the problems of the part and refuses a setup other than the recorded one of its study.
+    Returns the problems and the hash of the setup.
+    """
+    # the setups come from their files, so a task fails without them, and only the lock step writes
+    # them
+    split = json.loads(SETUP.read_text())['split']
+    key = lock_setup(describe_setup(split), SETUP)
+    if part != 'pilot':
+        return split[part], key
+    problems = json.loads(PILOT.read_text())['problems']
+    return problems, lock_setup(describe_pilot(problems), PILOT)
 
 
 # =====================================================================================
@@ -345,10 +444,8 @@ def score_task(
     its extension or on the null, and writes the table into the directory of the axis.
     The task refuses to run under a setup other than the recorded one.
     """
-    # the split comes from setup.json, so a task fails without it, and only the lock step writes it
-    split = _read_split()
-    key = lock_setup(describe_setup(split), SETUP)
-    problem = split[part][task]
+    problems, key = lock_part(part)
+    problem = problems[task]
     chains, _ = forms.read_chains(references, problem)
     if axis == 'null':
         sizes = (math.nan,)
@@ -559,6 +656,25 @@ def choose_mlp(test: pd.DataFrame, pick: str) -> str:
 
 
 # =====================================================================================
+# the pilot
+# =====================================================================================
+
+
+def combine_changes(ranking: pd.DataFrame) -> Forest | None:
+    """Combines the changes whose forests score above the default in the pilot's stage 1, if two
+    or more do, since stage 1 scored each alone.
+    """
+    scores = ranking.set_index('classifier')['score']
+    helpful = []
+    for field in CHANGES:
+        if scores[combine_forest([field]).name] > scores[Forest().name]:
+            helpful.append(field)
+    if len(helpful) < 2:
+        return None
+    return combine_forest(helpful)
+
+
+# =====================================================================================
 # main
 # =====================================================================================
 
@@ -566,12 +682,12 @@ if __name__ == '__main__':
     # fmt: off
     parser = argparse.ArgumentParser(description='The tuning of the MLP of C2ST over suite 1.1.')
     steps = parser.add_subparsers(dest='step', required=True)
-    steps.add_parser('lock', help='draws the split and records the setup in setup.json')
+    steps.add_parser('lock', help="draws the split and the pilot's problems and records the setups")
     score = steps.add_parser('score', help='scores one problem by one classifier on one axis')
     score.add_argument('--references', type=Path, required=True,
                        help="the suite's reference directory")
     score.add_argument('--task', type=int, required=True, help="the problem's index in its part")
-    score.add_argument('--classifier', required=True, help="a network's name, or forest")
+    score.add_argument('--classifier', required=True, help="a network's or a forest's name")
     score.add_argument('--axis', choices=typing.get_args(forms.AxisOrNull), required=True,
                        help='the axis a task scores, or null for the unchanged splits')
     score.add_argument('--size', type=float, help="one size of the axis's extension")
@@ -584,13 +700,16 @@ if __name__ == '__main__':
     steps.add_parser('rank', help="prints the tuning's ranking, its pick and the pick's probes")
     steps.add_parser('extend', help="prints the sizes the test's pair adds to the grid")
     steps.add_parser('test', help="prints the test's verdicts, speeds and the MLP it keeps")
+    steps.add_parser('pilot', help="prints the pilot's ranking, its stage 2 and its reading")
     # fmt: on
     args = parser.parse_args()
     match args.step:
         case 'lock':
             scores = pd.read_parquet(forms.SCORES, columns=['problem', 'parameter'])
-            split = draw_split(forms.count_parameters(scores))
+            p = forms.count_parameters(scores)
+            split = draw_split(p)
             lock_setup(describe_setup(split), SETUP)
+            lock_setup(describe_pilot(draw_pilot(p[split['tuning']])), PILOT)
         case 'score':
             if args.axis == 'null' and args.size is not None:
                 score.error('the null takes no size')
@@ -599,8 +718,8 @@ if __name__ == '__main__':
                 args.references, args.part, args.task, classifier, args.axis, args.size, args.work
             )
         case 'collect':
-            tasks = len(_read_split()[args.part])
-            collect(args.work / args.part, tasks).to_parquet(TABLES[args.part])
+            problems, _ = lock_part(args.part)
+            collect(args.work / args.part, len(problems)).to_parquet(TABLES[args.part])
         case 'bound':
             print(check_bound(pd.read_parquet(TABLES['tuning'])).to_string())
         case 'rank':
@@ -621,3 +740,13 @@ if __name__ == '__main__':
             print(test.to_string())
             print(_compare_speeds(table).to_string())
             print(f'mlp: {choose_mlp(test, pick)}')
+        case 'pilot':
+            ranking = rank_networks(pd.read_parquet(TABLES['pilot']))
+            print(ranking.to_string())
+            combination = combine_changes(ranking)
+            if combination is None:
+                print('stage 2: none, since fewer than two changes beat the default')
+            else:
+                print(f'stage 2: {combination.name}')
+            tied = ranking.set_index('classifier').loc[Forest().name, 'tied']
+            print(f'the default forest ties with the best: {tied}')
