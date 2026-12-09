@@ -35,7 +35,8 @@ It knows no model, likelihood, prior or pass mark.
 7. The classifier two-sample test (C2ST) scores the parameters jointly, as TabDGP's `c2st` does (see [sbi's `c2st`](https://github.com/sbi-dev/sbi/blob/v0.27.0/sbi/utils/metrics.py)):
    - each column is ranked over both samples, and a missing draw ties below every observed one.
    - the statistic is the area under the receiver operating characteristic curve (AUC), averaged over five stratified folds.
-   - a `classifier` argument chooses scikit-learn's random forest with its default settings but leaves of at least 5 draws (`forest`, the default) or scikit-learn's multilayer perceptron with its default settings at a learning rate of 3e-3 (`mlp`).
+   - `classifier='forest'`, the default, is scikit-learn's random forest with leaves of at least 5 draws.
+   - `classifier='mlp'` is scikit-learn's multilayer perceptron at a learning rate of 3e-3.
    - the perceptron weighs each draw by the inverse of its sample's size, so the candidate and the reference count alike.
 8. Two nulls give a score its floor:
    - the chain-split null serves MCMC draws, and the permutation null serves independent draws.
@@ -97,8 +98,7 @@ It knows no model, likelihood, prior or pass mark.
 9. **Metrics per parameter:**
    - The PIT distance ranks each reference draw among the candidate's draws, which is its probability integral transform (PIT), and doubles the area between the ranks' distribution function and the diagonal.
    - It is 0 only for equal distributions, and it stops at 1 once the samples are disjoint, where W1 keeps growing (see the [`pit-distance`](../../experiments/pit-distance/pit-distance.ipynb) notebook).
-   - In the forms experiment, the PIT distance is better than W1 on no change, in the suite or in any subgroup.
-   - W1 is better than the PIT distance on an inflated or deflated spread, a flatter bulk, lighter tails and skew in the suite, and on heavier tails for p 16-198.
+   - In the forms experiment, the PIT distance is better than W1 on no change, in the suite or in any subgroup (see [the verdicts](#verdicts) below).
    - The sigma ratio is better than both on an inflated and on a deflated spread, in the suite and in every subgroup.
    - The mean difference is equivalent to both on a shift and better than neither on any change.
 10. **C2ST's statistic:**
@@ -109,23 +109,20 @@ It knows no model, likelihood, prior or pass mark.
     - The perceptron wins the joint changes in every bin of p, and the forest wins the shape of a marginal in the suite, so a fixed switch by p would lose some of their wins.
     - The forest costs least in the suite and in every bin of p, so it is the default.
 12. **The perceptron:**
-    - The tuning compared 16 networks from four published setups and four variants of its first pick (see [the tuning of the classifiers](#the-tuning-of-the-classifiers) below).
-    - scikit-learn's default network at a learning rate of 3e-3 tied with the best network, and it was the fastest of the ties.
-    - sbibm's network, which `mlp` was before, tied too, at 45.64 CPU seconds per C2ST against the pick's 8.24.
-    - BayesFlow's training schedule, which `mlp_early` followed, tied with no width or depth.
+    - scikit-learn's default network at a learning rate of 3e-3 tied with the best of the tuning's 20 networks, and it was the fastest of the ties (see [the tuning of the classifiers](#the-tuning-of-the-classifiers) below).
+    - sbibm's network was `mlp` before the tuning. It tied too, but it ran slower.
+    - With BayesFlow's training schedule, which `mlp_early` followed, no network tied.
     - On the held-out problems, the pick was better than the forest on some joint changes, so the fallback to sbibm's network did not apply.
 13. **The forest:**
-    - A pilot tuned the forest as the tuning tuned the perceptron (see [the tuning of the classifiers](#the-tuning-of-the-classifiers) below).
-    - Leaves of at least 5 draws tied with the best forest, and they were the fastest of the ties.
-    - The pilot's rule, fixed before its run, kept the default forest if it tied with the best, which it did. After reading the result, the pick followed the perceptron's rule instead, so that both classifiers are tuned alike.
+    - Leaves of at least 5 draws tied with the best of the pilot's five forests, and they were the fastest of the ties (see [the tuning of the classifiers](#the-tuning-of-the-classifiers) below).
 14. **A missing draw in C2ST:**
     - The tie gives the same ranks as a fill below every value.
     - The value -1 left a gap below the ranks, which moved the forest's probabilities on held-out draws, so the AUC read it differently from a fill below every value.
 15. **The perceptron's samples:**
-    - BayesFlow's network, which `mlp_early` was, stopped once its accuracy on held-out draws stalled, and at unequal sizes a guess of the larger sample already reaches that accuracy.
+    - `mlp_early` was BayesFlow's network, which stopped once its accuracy on held-out draws stalled. At unequal sizes, a guess of the larger sample already reaches that accuracy.
     - At 1,000 candidate and 600 reference draws, with the reference shifted by 0.5 SD, its AUC was 0.463 without the weights and 0.617 with them.
     - The tuned perceptron stops on its training loss, and it keeps the weights so that its loss weighs both samples alike.
-    - At equal sizes, as in both experiments, every weight is 1, and the perceptron's numbers do not change.
+    - At equal sizes, as in both experiments, every weight is 1.
     - The forest stays unweighted, since at the same sizes and shift its AUC was 0.588 without the weights and 0.587 with them, averaged over 10 seeds.
 
 ## Consequences
@@ -145,7 +142,7 @@ The experiment in [`experiments/forms`](../../experiments/forms/forms.ipynb) sco
 On each problem, two of the reference's four chains played the candidate and the other two the reference, in each of the three ways to split them.
 Twelve changes, each at six doubling sizes, changed the candidate half in a known way: a shift, an inflated or deflated spread, a flatter or sharper bulk, heavier or lighter tails, skew, permuted rows, shrunk correlations, a Gaussian copula and a stuck chain.
 A method detected a change on a problem when its score, averaged over the three splits, exceeded the largest of its three null scores.
-A first version (c457ddf) held each challenger to a harsher bar than its default, so the second holds both methods of a pair to one rule.
+A first version (c457ddf) held each challenger to a harsher bar than its default, so the second held both methods of a pair to one rule.
 The third version replaced the networks of sbibm and BayesFlow by the tuned perceptron, and it ran each task on one CPU instead of four.
 The fourth version replaced scikit-learn's default forest by the tuned one, with leaves of at least 5 draws.
 One method of a pair is better when the lower end of the 95% bootstrap interval of their difference in detection rate reaches a margin of 5 points.
@@ -153,11 +150,9 @@ The two are equivalent when the interval lies within 5 points of zero.
 A method stays if it is better than every rival on at least one change, in the whole suite or in a bin of the number of parameters p (2-5, 6-15, 16-198).
 A classifier's win counts only where its median CPU time lies within 10 times the cheapest classifier's.
 
-- **`forest`:** best on a flatter or sharper bulk, heavier or lighter tails and skew in the suite, on an inflated or deflated spread for p 16-198, and on a stuck chain for p 2-5.
-- **`mlp`:** best on permuted rows, shrunk correlations and the copula in the suite, and on a shift for p 2-5.
 - **Floors:** at the smallest sizes, where nothing visible changed, the two classifiers detect a change on 7.1% to 11.2% of the problems (on the copula at 1/32, 7.1% vs. 8.2%). Every cell behind a win has the winner at 16.5% or more.
 - **Seen:** the tuning chose the perceptron on 799 of these problems and the forest on 210 of them, so their verdicts here read high. The held-out test below reads both classifiers on the other 201.
-- **Threads:** on four threads, a network's CPU time mostly counted threads that spun between its small matrix products. Three nulls of sbibm's network on nlme/BodyWeight/1 took 832.3 CPU seconds in 209.5 wall seconds at four threads, and 152.9 in 153.9 at one. So the third version ran on one thread.
+- **Threads:** on four threads, a network's CPU time mostly counted threads that spun between its small matrix products. Three nulls of sbibm's network on nlme/BodyWeight/1 took 832.3 CPU seconds in 209.5 wall seconds at four threads, and 152.9 in 153.9 at one.
 
 Both classifiers lie within the ceiling in the suite and in every bin of p, so all their wins count.
 
@@ -228,11 +223,9 @@ The two changes that beat the default were then combined, and every forest was r
 - **Pick:** leaves of at least 5 draws, with a score of 41.96 and a deficit of 0.16 to the best (interval -1.08 to 1.43), at a speed of 3.88 CPU seconds.
 - **Best:** 500 trees with leaves of 5, with a score of 42.12 at 19.21 CPU seconds.
 - **Default:** a score of 39.79 and a deficit of 2.33 (interval 0.77 to 3.89), at 4.41 CPU seconds.
-- **Rule:** fixed before the run, it kept the default if it tied with the best, which it did. After reading the result, the pick followed the perceptron's rule, so that both classifiers are tuned alike.
+- **Rule:** the rule fixed before the run kept the default if it tied with the best, which it did. After reading the result, the pick followed the perceptron's rule instead, so that both classifiers are tuned alike.
 
 The held-out test read the perceptron's pick against the forest's pick on all twelve changes, by the rules of the forms experiment.
-The perceptron was better on the copula in the suite and on permuted rows and shrunk correlations for p 6-15.
-The forest was better on a flatter or sharper bulk, heavier or lighter tails and skew in the suite.
 No cell read equivalent.
 Against scikit-learn's default forest, which the test read first, the perceptron was also better on shrunk correlations in the suite.
 
