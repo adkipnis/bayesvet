@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.neural_network import MLPClassifier
 
 # tuning.py and forms.py are scripts, not package modules
@@ -130,6 +131,49 @@ def test_stage_2_changes_the_picks_learning_rate_or_its_batch_alone(
 
 
 # =====================================================================================
+# the forests of the pilot
+# =====================================================================================
+
+
+def test_the_default_forest_is_scikit_learns() -> None:
+    """The pilot's default is the forest that agreement.c2st and the test score."""
+    forest = tuning.Forest()
+    default = RandomForestClassifier(random_state=0)
+    assert forest.name == 'forest'
+    assert forest.build(p=3, seed=0).get_params() == default.get_params()
+
+
+# each change of the pilot: the forest's field, its value, scikit-learn's setting and its value
+CHANGES = [
+    pytest.param('trees', 500, 'n_estimators', 500, id="ranger's 500 trees"),
+    pytest.param('features', 'all', 'max_features', None, id='every parameter per split'),
+    pytest.param('leaf', 5, 'min_samples_leaf', 5, id='leaves of at least 5 draws'),
+]
+
+
+@pytest.mark.parametrize(('field', 'value', 'setting', 'level'), CHANGES)
+def test_a_change_of_the_pilot_moves_one_setting_of_the_default(
+    field: str, value: object, setting: str, level: object
+) -> None:
+    changed = tuning.Forest(**{field: value}).build(p=3, seed=0).get_params()
+    default = tuning.Forest().build(p=3, seed=0).get_params()
+    assert changed[setting] == level
+    del changed[setting], default[setting]
+    assert changed == default
+
+
+def test_every_forest_of_the_pilot_is_found_by_a_name_of_its_own() -> None:
+    """A forest's name seeds its trees and names its tables, so stage 2's combination of any
+    changes must be found by name too.
+    """
+    forests = [tuning.combine_forest(fields) for fields in ((), ('trees',), ('features', 'leaf'))]
+    forests.append(tuning.combine_forest(tuning.CHANGES))
+    found = [tuning.find_classifier(forest.name) for forest in forests]
+    assert found == forests
+    assert len({forest.name for forest in forests}) == 4
+
+
+# =====================================================================================
 # the split and the setup lock
 # =====================================================================================
 
@@ -148,6 +192,18 @@ def test_the_split_draws_80_percent_of_each_bin_for_the_tuning() -> None:
     assert sorted(split['tuning'] + split['test']) == sorted(p.index)
     # the split is fixed before the first run, so the lock can refuse a changed one
     assert split == tuning.draw_split(_twenty_problems())
+
+
+def test_the_pilot_draws_70_problems_of_each_bin_from_the_tuning() -> None:
+    """The score weighs the bins alike, so each bin gives the pilot as many problems."""
+    p = pd.Series([3] * 100 + [10] * 100 + [20] * 100, index=[f'problem {i}' for i in range(300)])
+    tuned = p[tuning.draw_split(p)['tuning']]
+    problems = tuning.draw_pilot(tuned)
+    assert p[problems].value_counts().to_dict() == {3: 70, 10: 70, 20: 70}
+    assert set(problems) <= set(tuned.index)
+    # the pilot keeps the order of the suite and is fixed before its first run
+    assert problems == tuned.index[tuned.index.isin(problems)].tolist()
+    assert problems == tuning.draw_pilot(tuned)
 
 
 def test_the_lock_records_the_setup_at_the_first_run_and_passes_it_later(tmp_path: Path) -> None:
@@ -353,6 +409,23 @@ def test_the_pick_is_the_fastest_network_within_the_bound_that_ties_with_the_bes
         _tabulate_network('outside', 0, [10.0] * 30 + [500.0] * 10),
     ]
     assert tuning.pick_network(tuning.rank_networks(pd.concat(tables))) == 'equal'
+
+
+# the scores of the three changes in stage 1, against the default's 50, and stage 2's combination
+COMBINATIONS = [
+    pytest.param((60.0, 55.0, 40.0), ('trees', 'features'), id='two changes beat the default'),
+    pytest.param((60.0, 50.0, 40.0), None, id='one change beats it, so stage 1 scored it already'),
+]
+
+
+@pytest.mark.parametrize(('scores', 'fields'), COMBINATIONS)
+def test_stage_2_combines_every_change_that_beats_the_default(
+    scores: tuple[float, ...], fields: tuple[str, ...] | None
+) -> None:
+    names = [forest.name for forest in tuning.PILOT_FORESTS]
+    ranking = pd.DataFrame({'classifier': names, 'score': [50.0, *scores]})
+    combination = tuning.combine_changes(ranking)
+    assert combination == (None if fields is None else tuning.combine_forest(fields))
 
 
 # =====================================================================================
