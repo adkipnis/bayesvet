@@ -6,8 +6,8 @@
 BayesVet scores the draws of a Bayesian method (e.g. Markov chain Monte Carlo (MCMC), variational
 or amortized inference) against a reference posterior, the ground truth or observed outcomes.
 
-> **Pre-alpha.** Release 0.0.1 holds no code yet. Agreement comes first, and an experiment settles
-> the forms of its metrics before 1.0.
+> **Beta.** Release 0.1 scores agreement, in forms that experiments settled. Its numbers change only
+> in a minor release. Correctness and prediction come next.
 
 ## Panels
 
@@ -27,11 +27,6 @@ computes the sampler diagnostics.
 ```
 pip install bayesvet
 ```
-
-## Contributing
-
-Issues and pull requests are welcome, as
-[`CONTRIBUTING.md`](https://github.com/adkipnis/bayesvet/blob/main/CONTRIBUTING.md) describes.
 
 ## License
 
