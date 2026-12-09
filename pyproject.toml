@@ -1,6 +1,6 @@
 [project]
 name = "bayesvet"
-version = "0.0.1"
+version = "0.1.0"
 description = "Scores the draws of a Bayesian method against a reference posterior, the ground truth or observed outcomes"
 readme = "README.md"
 license = "Apache-2.0"
@@ -8,7 +8,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Alex Kipnis", email = "adkipnis@users.noreply.github.com" }]
 requires-python = ">=3.12"
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering",
     "Programming Language :: Python :: 3.12",
