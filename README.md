@@ -1,5 +1,6 @@
 [![CI](https://github.com/adkipnis/bayesvet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/adkipnis/bayesvet/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/bayesvet)](https://pypi.org/project/bayesvet/)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25021953.svg)](https://doi.org/10.5281/zenodo.25021953)
 
 # BayesVet
 
