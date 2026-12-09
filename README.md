@@ -17,10 +17,6 @@ or amortized inference) against a reference posterior, the ground truth or obser
 
 > **Beta.** Release 0.1 scores agreement. Correctness and prediction come next.
 
-BayesVet takes NumPy arrays with the draws on axis -2 and returns numbers.
-It knows no model, likelihood or prior, so a model's statistics stay with the caller, and ArviZ
-computes the sampler diagnostics.
-
 ## Install
 
 ```
