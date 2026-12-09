@@ -57,6 +57,8 @@ After Ousterhout, *A Philosophy of Software Design*.
 - **Closing a spec:** a spec of several tickets ends with two more: an automated simplification
   and code-review pass over the branch (the debloat), then a guided manual review, one file per
   session, with small refactors. Only then is the branch merged.
+- **Deferred review:** a spec whose seams stay provisional until a later spec runs end to end
+  merges after its last ticket, and the later spec's debloat and review cover both.
 - **Releases:** a `vX.Y.Z` tag on `main` with release notes.
 
 ## Names
@@ -197,8 +199,8 @@ Prior             draws fixed effects and variance components
 
 - **Sentences:** short and plain, one idea each, with a subject and a verb. Comments start in
   lower case; docstrings are capitalized.
-- **Line breaks:** a long sentence takes a line of its own; short sentences share one, filled up
-  to the column limit.
+- **Line breaks:** a sentence that continues the previous one runs on in its line, and a new idea
+  starts a new line. A line breaks between phrases, within the column limit.
 - **Docstrings:** only where behavior or design is not obvious: one or two plain sentences that
   start with what the function does or returns and leave out what the code shows, never a chain
   of `;` clauses. Detail goes into inline comments that say why.
@@ -208,7 +210,8 @@ Prior             draws fixed effects and variance components
 - **Config docstrings:** a config or data class's docstring introduces the concepts its fields
   name, a short bullet each. A field's detail goes into a short trailing comment, required where
   its name does not say what it is.
-- **Checks:** a block of checks opens with one plain sentence on what it checks.
+- **Checks:** a block of checks opens with one plain sentence on what it checks, unless its error
+  messages say it at a glance.
 - **No history:** comments explain the code, not its history: the case behind a rule goes to the
   test that pins it, a definition to `CONTEXT.md`, how it was decided to an ADR. Code states its
   rules without citing an ADR.
@@ -306,7 +309,7 @@ agreement -> nulls
 
 | module | owns | imported by |
 |---|---|---|
-| `agreement` | how draws are compared with a reference: the SD unit (ddof=1), the refusal of non-finite draws, and C2ST's pooled ranks (a NaN at -1), forest and folds | `nulls`, the package's `__init__` |
+| `agreement` | how draws are compared with a reference: the SD unit (ddof=1), the refusal of non-finite draws, and C2ST's pooled ranks (a NaN tied below every draw), forest and folds | `nulls`, the package's `__init__` |
 | `nulls` | a score's floor: the three chain splits with chain 0 in the candidate half, the mean difference averaged by its absolute size and the sigma ratio by its absolute logarithm, the shuffles of the pooled draws at the samples' sizes, and `Comparison` with its refusal of a NaN and its p-value (k + 1)/(B + 1) | the package's `__init__` |
 
 ### Changing code
