@@ -50,9 +50,11 @@ Both read the same ranks, so a methods table reports both.
      value does.
    - bayesplot's `ppc_pit_ecdf` also keeps at most 1,000 intervals.
 3. **γ:**
-   - The simulation costs the same at any count of datasets.
-   - bayesplot's optimization is exact for one ECDF, but its cost grows with the count: it took
-     3.3 s in R at 1,000 ranks on 1,000 intervals.
+   - bayesplot's optimization is exact for one ECDF, but its cost grows with the count.
+   - On 999 grid points, the simulation took 0.84 s at b = 1,000 and 1.21 s at b = 4,000, and
+     bayesplot's optimization took 3.3 s and 11.6 s in R.
+   - The simulated γ spreads over seeds, but the bands' level moves little, since it rests on the
+     quantile of 2,000 simulations.
    - On 12 cases, the simulated γ lay between 0.203 below and 0.208 above bayesplot's exact γ,
      relative to it.
    - Over 400 seeds, calibrated ranks left the bands in 0.045 of seeds at level 0.95, both at
