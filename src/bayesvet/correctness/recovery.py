@@ -6,12 +6,14 @@ two score each posterior by its mean and standard deviation (SD).
 A parameter absent from a dataset, marked by a NaN ground truth, scores NaN there and drops out
 of the metrics across datasets.
 
-- root-mean-square error or RMSE (how far the posterior means lie from the ground truth)
-- normalized RMSE or NRMSE (the RMSE over the ground truth's SD)
-- bias (which way the posterior means are off)
-- correlation (whether the posterior means order the datasets as the ground truth does)
-- z-score (how many posterior SDs the posterior mean lies from the ground truth)
-- contraction (how far the posterior narrows the ground truth's spread across datasets)
+contents:
+---------
+rmse          scores the posterior means by their root-mean-square error (RMSE)
+nrmse         scores the posterior means by the RMSE over the ground truth's SD
+bias          scores the posterior means by their mean signed error
+correlation   scores the posterior means by Pearson's r with the ground truth
+z_score       scores each posterior by how many SDs its mean lies from the ground truth
+contraction   scores each posterior by how far it narrows the ground truth's spread
 """
 
 from __future__ import annotations
