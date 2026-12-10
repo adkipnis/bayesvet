@@ -99,6 +99,15 @@ def test_the_metrics_per_parameter_refuse_a_non_finite_draw(
 
 
 @pytest.mark.parametrize('metric', PER_PARAMETER)
+def test_the_metrics_per_parameter_refuse_a_reference_of_one_draw(
+    metric: Callable[[np.ndarray, np.ndarray], np.ndarray],
+) -> None:
+    """One draw leaves no SD with ddof=1, which every metric per parameter divides by."""
+    with pytest.raises(ValueError, match='leaves no SD'):
+        metric(REFERENCE, REFERENCE[:1])
+
+
+@pytest.mark.parametrize('metric', PER_PARAMETER)
 def test_the_metrics_per_parameter_return_their_stored_numbers(
     metric: Callable[[np.ndarray, np.ndarray], np.ndarray],
 ) -> None:
