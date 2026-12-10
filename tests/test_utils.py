@@ -1,4 +1,4 @@
-"""The summaries module's seams: each posterior's weighted mean and SD, and the weights they
+"""The utils module's seams: each posterior's weighted mean and SD, and the weights they
 refuse.
 """
 
@@ -7,13 +7,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from bayesvet import summaries
+from bayesvet import utils
 
 
 def test_equal_weights_give_the_sd_with_ddof_1() -> None:
     draws = np.random.default_rng(0).standard_normal((4, 20, 3))  # (b, s, p)
     weights = np.full((4, 20), 0.3)  # (b, s)
-    sds = summaries.measure_sd(draws, weights)
+    sds = utils.measure_sd(draws, weights)
     np.testing.assert_allclose(sds, draws.std(axis=1, ddof=1))
 
 
@@ -24,8 +24,8 @@ def test_the_weighted_mean_and_sd_of_four_draws_match_their_values_worked_by_han
     """
     draws = np.array([[[0.0], [1.0], [2.0], [3.0]]])  # (b, s, p)
     weights = np.array([[0.1, 0.2, 0.3, 0.4]])  # (b, s)
-    assert summaries.measure_mean(draws, weights) == pytest.approx(np.array([[2.0]]))
-    assert summaries.measure_sd(draws, weights) == pytest.approx(np.sqrt([[1 / 0.7]]))
+    assert utils.measure_mean(draws, weights) == pytest.approx(np.array([[2.0]]))
+    assert utils.measure_sd(draws, weights) == pytest.approx(np.sqrt([[1 / 0.7]]))
 
 
 @pytest.mark.parametrize(
@@ -41,14 +41,14 @@ def test_weights_resting_on_fewer_than_2_draws_raise(weights: np.ndarray) -> Non
     """
     draws = np.zeros((2, 3, 1))  # (b, s, p)
     with pytest.raises(ValueError, match='fewer than 2 draws'):
-        summaries.measure_mean(draws, weights)
+        utils.measure_mean(draws, weights)
 
 
 def test_a_posterior_of_one_draw_has_no_sd_and_raises() -> None:
     """Its SD with ddof=1 is NaN, which would read as an absent parameter."""
     draws = np.zeros((1, 1, 1))  # (b, s, p)
     with pytest.raises(ValueError, match='one draw'):
-        summaries.measure_sd(draws)
+        utils.measure_sd(draws)
 
 
 def test_weights_that_lack_a_leading_axis_of_the_draws_raise() -> None:
@@ -58,7 +58,7 @@ def test_weights_that_lack_a_leading_axis_of_the_draws_raise() -> None:
     draws = np.zeros((3, 3, 4, 1))  # (b, m, s, p)
     weights = np.ones((3, 4))  # (b, s)
     with pytest.raises(ValueError, match='shape'):
-        summaries.measure_mean(draws, weights)
+        utils.measure_mean(draws, weights)
 
 
 def test_draws_of_groups_give_the_sds_of_their_reshape_to_one_posterior_per_group() -> None:
@@ -68,6 +68,6 @@ def test_draws_of_groups_give_the_sds_of_their_reshape_to_one_posterior_per_grou
     rng = np.random.default_rng(0)
     draws = rng.standard_normal((2, 3, 20, 2))  # (b, m, s, p)
     weights = rng.random((2, 3, 20))  # (b, m, s)
-    sds = summaries.measure_sd(draws, weights)  # (b, m, p)
-    flat = summaries.measure_sd(draws.reshape(6, 20, 2), weights.reshape(6, 20))  # (b × m, p)
+    sds = utils.measure_sd(draws, weights)  # (b, m, p)
+    flat = utils.measure_sd(draws.reshape(6, 20, 2), weights.reshape(6, 20))  # (b × m, p)
     np.testing.assert_array_equal(sds, flat.reshape(2, 3, 2))

@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.stats import binom
 
-from bayesvet import summaries
+from bayesvet import utils
 
 # ranks k/s land on the edges of some levels, and the roundoff of k/s, of the level or of a
 # weighted sum would put some of those outside
@@ -77,7 +77,7 @@ def fractional_ranks(
     shares = (draws == truth) / 2  # (b, s, p)
     # the draws below are added in place, which saves an array of their size
     shares += draws < truth
-    ranks = summaries.measure_mean(shares, weights)  # (b, p)
+    ranks = utils.measure_mean(shares, weights)  # (b, p)
     return np.where(np.isnan(ground_truth), np.nan, ranks)  # (b, p)
 
 
@@ -232,9 +232,9 @@ def correlation(
     whatever their shift or scale.
     """
     _refuse_invalid(draws, ground_truth)
-    means = summaries.measure_mean(draws, weights)  # (b, p)
+    means = utils.measure_mean(draws, weights)  # (b, p)
     # an absent parameter's NaN ground truth drops its dataset
-    return summaries.correlate(means, ground_truth)  # (p,)
+    return utils.correlate(means, ground_truth)  # (p,)
 
 
 def z_score(
@@ -248,7 +248,7 @@ def z_score(
     that is off, too narrow, or both.
     """
     errors = _measure_errors(draws, ground_truth, weights)  # (b, p)
-    return errors / summaries.measure_sd(draws, weights)  # (b, p)
+    return errors / utils.measure_sd(draws, weights)  # (b, p)
 
 
 def contraction(
@@ -263,7 +263,7 @@ def contraction(
     """
     _refuse_invalid(draws, ground_truth)
     # 1 - the posterior variance over the ground truths' variance
-    variances = summaries.measure_sd(draws, weights) ** 2  # (b, p)
+    variances = utils.measure_sd(draws, weights) ** 2  # (b, p)
     spread = _measure_truth_variance(ground_truth)  # (p,)
     contractions = 1 - variances / spread  # (b, p)
     return np.where(np.isnan(ground_truth), np.nan, contractions)  # (b, p)
@@ -297,7 +297,7 @@ def _measure_errors(
 ) -> np.ndarray:
     """Each posterior mean minus its ground truth, NaN where the parameter is absent."""
     _refuse_invalid(draws, ground_truth)
-    return summaries.measure_mean(draws, weights) - ground_truth  # (b, p)
+    return utils.measure_mean(draws, weights) - ground_truth  # (b, p)
 
 
 def _measure_truth_variance(ground_truth: np.ndarray) -> np.ndarray:

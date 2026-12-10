@@ -1,4 +1,5 @@
-"""summaries.py defines optionally weighted location, scale and correlation.
+"""utils.py defines the helpers the panels share: optionally weighted location, scale and
+correlation.
 
 Each posterior holds s draws and optionally one weight per draw (from importance sampling).
 The mean and SD take the draws on axis -2 and their weights on axis -1.

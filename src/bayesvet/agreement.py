@@ -37,7 +37,7 @@ from sklearn.exceptions import ConvergenceWarning
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.neural_network import MLPClassifier
 
-from bayesvet import summaries
+from bayesvet import utils
 
 # C2ST's classifier: a random forest or a multilayer perceptron
 Classifier = Literal['forest', 'mlp']
@@ -164,9 +164,9 @@ def correlation(
         finite = np.isfinite(sample).all(axis=1)  # (b, p)
         if not np.all(finite | ~held):
             raise ValueError(f'a draw of the {name} is not finite')
-    candidate_means = summaries.measure_mean(candidate)  # (b, p)
-    reference_means = summaries.measure_mean(reference)  # (b, p), NaN where absent
-    return summaries.correlate(candidate_means, reference_means)  # (p,)
+    candidate_means = utils.measure_mean(candidate)  # (b, p)
+    reference_means = utils.measure_mean(reference)  # (b, p), NaN where absent
+    return utils.correlate(candidate_means, reference_means)  # (p,)
 
 
 # =====================================================================================
