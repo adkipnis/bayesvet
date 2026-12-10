@@ -43,6 +43,18 @@ def test_the_ranks_of_four_draws_with_a_tie_match_their_values_worked_by_hand(
     assert ranks == pytest.approx(np.array([expected]))
 
 
+def test_unweighted_ranks_equal_k_over_s_exactly() -> None:
+    """Without weights a rank is numpy's mean of the shares, which divides an exact sum by s,
+    where weights of 1/s would add their roundoff.
+    """
+    s = 1000
+    draws = np.broadcast_to(np.arange(s, dtype=float)[:, None], (2 * s + 1, s, 1))  # (b, s, p)
+    # ground truths -1/2, 0, 1/2, ..., s - 1/2 leave k = 0, 1/2, 1, ..., s draws below
+    below = np.arange(2 * s + 1) / 2  # (b,)
+    ranks = calibration.fractional_ranks(draws, (below - 1 / 2)[:, None])
+    np.testing.assert_array_equal(ranks[:, 0], below / s)
+
+
 def _draw_posteriors(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
     """Draws of 5 posteriors of 3 parameters and their ground truth,
     rounded to one decimal so ties are common.
@@ -110,9 +122,16 @@ def test_coverage_equals_the_share_of_ground_truths_inside_the_central_intervals
     np.testing.assert_allclose(shares, _measure_interval_coverage(draws, ground_truth, levels))
 
 
-def test_ranks_on_the_edges_of_the_levels_count_inside() -> None:
+@pytest.mark.parametrize(
+    'weights',
+    [
+        pytest.param(None, id='unweighted: the roundoff of k/s and of the level'),
+        pytest.param(np.ones((2, 1000)), id="equal weights: a weighted sum's roundoff besides"),
+    ],
+)
+def test_ranks_on_the_edges_of_the_levels_count_inside(weights: np.ndarray | None) -> None:
     """At s = 1,000 the ranks k/s land on both edges of every level 0.50, 0.51, ..., 0.99,
-    and the roundoff of a weighted sum would put some of them outside.
+    where roundoff would put some of them outside.
     """
     s = 1000
     percents = np.arange(50, 100)  # (l,)
@@ -120,7 +139,7 @@ def test_ranks_on_the_edges_of_the_levels_count_inside() -> None:
     edges = np.stack([5 * (100 - percents), 5 * (100 + percents)])  # (2, l)
     draws = np.broadcast_to(np.arange(s)[:, None], (2, s, len(percents))).astype(float)  # (2, s, l)
     # half a draw below draw k leaves exactly k draws below
-    ranks = calibration.fractional_ranks(draws, edges - 0.5)  # (2, l)
+    ranks = calibration.fractional_ranks(draws, edges - 0.5, weights)  # (2, l)
     shares = calibration.coverage(ranks, percents / 100)  # (l, l)
     np.testing.assert_array_equal(np.diag(shares), 1.0)
 
