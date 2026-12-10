@@ -1,15 +1,17 @@
-"""marginals.py defines how a candidate's draws are compared with a reference's draws, one
-parameter at a time.
+"""marginals.py defines functions to check how closely the marginal posteriors of a candidate
+match those of a reference.
 
-Each metric takes the posterior draws of a candidate method and of a reference method,
-one row per draw and one column per parameter.
-The two may differ in their number of draws.
-Three metrics score each posterior marginal:
-- mean difference (a shift in location, normalized by reference SDs)
-- sigma ratio (the ratio between the candidate and reference SDs)
-- Wasserstein-1 distance or W1 (any difference in distribution, normalized by reference SDs)
-Across datasets, the correlation scores whether the candidate's posterior means track the
-reference's.
+Each metric takes the draws of the candidate and of the reference, with one row per draw and one
+column per parameter. The two may differ in their number of draws.
+We measure the mean difference and the Wasserstein-1 distance (W1) in reference standard
+deviations (SDs), for comparability over parameters. We take each SD with ddof=1, as R's sd does.
+
+contents:
+---------
+mean_difference   measures the difference in location
+sigma_ratio       measures the difference in spread
+wasserstein       measures any difference in distribution
+correlation       measures how faithfully the candidate's posterior means follow the reference's
 """
 
 from __future__ import annotations
@@ -28,7 +30,10 @@ def mean_difference(
     candidate: np.ndarray,  # (s, p)
     reference: np.ndarray,  # (s', p)
 ) -> np.ndarray:
-    """The candidate's posterior mean minus the reference's (normalized by reference SDs)."""
+    """The candidate's posterior mean minus the reference's, in reference SDs.
+    It is 0 for a candidate centered on the reference, positive for one shifted above it and
+    negative for one shifted below it.
+    """
     _refuse_non_finite(candidate, reference)
     difference = measure_mean(candidate) - measure_mean(reference)  # (p,)
     return difference / measure_sd(reference)  # (p,)
@@ -38,7 +43,10 @@ def sigma_ratio(
     candidate: np.ndarray,  # (s, p)
     reference: np.ndarray,  # (s', p)
 ) -> np.ndarray:
-    """The candidate's posterior SD over the reference's."""
+    """The candidate's posterior SD over the reference's.
+    It is 1 for a candidate as wide as the reference, above 1 for a wider one and below 1 for a
+    narrower one.
+    """
     _refuse_non_finite(candidate, reference)
     return measure_sd(candidate) / measure_sd(reference)  # (p,)
 
@@ -47,7 +55,11 @@ def wasserstein(
     candidate: np.ndarray,  # (s, p)
     reference: np.ndarray,  # (s', p)
 ) -> np.ndarray:
-    """The Wasserstein-1 distance per parameter (normalized by reference SDs)."""
+    """W1 (i.e. the earth mover's distance) between the marginal posteriors of the candidate and
+    the reference, in reference SDs.
+    It is 0 for equal marginals and grows with any difference between them (e.g. in location,
+    spread or shape). Note that it equals the absolute mean difference for a pure shift.
+    """
     _refuse_non_finite(candidate, reference)
     # one distance per parameter, between the columns of the two samples
     distances = [wasserstein_distance(c, r) for c, r in zip(candidate.T, reference.T, strict=True)]
@@ -63,11 +75,12 @@ def correlation(
     candidate: np.ndarray,  # (b, s, p)
     reference: np.ndarray,  # (b, s', p)
 ) -> np.ndarray:
-    """Pearson's r of the candidate's posterior means and the reference's across datasets.
-    It is 1 when the candidate's means order and space the datasets as the reference's do,
-    whatever their shift or scale.
-    A parameter whose reference draws in a dataset are all NaN is absent there,
-    and that dataset drops out of its correlation.
+    """Pearson's r of the posterior means of the candidate and the reference across datasets.
+    It is 1 for a candidate whose posterior means order and space the datasets as the reference's
+    do (whatever their shift or scale) and near 0 for one whose posterior means are unrelated to
+    the reference's.
+    A parameter is absent from a dataset where all its reference draws are NaN, and that dataset
+    drops out of its correlation.
     """
     absent = np.all(np.isnan(reference), axis=1)  # (b, p)
     _refuse_non_finite(candidate, reference, absent)
