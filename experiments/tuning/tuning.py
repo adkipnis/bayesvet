@@ -1,54 +1,52 @@
-"""tuning.py tunes the multilayer perceptron (MLP) of the classifier two-sample test (C2ST) on
-80% of MixedBench's suite 1.1 and tests it against the random forest on the other 20%.
+"""tuning.py tunes the two classifiers of the classifier two-sample test (C2ST), the multilayer
+perceptron (MLP) and the random forest, and tests them against each other on MixedBench's suite 1.1.
 
-Stage 1 crosses two widths, two depths and four published training schedules into 16 networks,
-and stage 2 changes the learning rate or the batch of its pick.
-Each network first scores the three unchanged chain splits of every problem (its nulls).
-A network whose 90th percentile of CPU seconds per C2ST exceeds the bound in a bin of p scores no
-perturbation, except sbibm's network, the baseline.
-The others score the joint axes of the forms experiment, on the same draws and folds, and the pick
-is the fastest network whose deficit to the best stays within 5 points.
-The pilot tunes the forest too. On 70 problems of each bin of p of the tuning, it scores
-scikit-learn's forest and three changes of it alone on the joint axes, then the changes that beat
-the default combined, and picks the fastest forest that ties with the best, as for the networks.
-The test scores both picks on all twelve axes and reads their verdict by the rules of the forms
-experiment, recommending the faster one where they are equivalent.
+Two folds split the problems by table and stratify them by bin of p. Each fold picks a network
+among 20 and a forest among 5 on its own problems, and every problem is read by the other fold's
+picks.
+Every candidate first scores the three unchanged chain splits of every problem (its nulls), and a
+candidate whose 90th percentile of CPU seconds per C2ST exceeds the bound in a bin of p scores no
+change. The others score the twelve changes of the forms experiment at 82 sizes, on the same draws
+and folds.
+A candidate ties with the best of its kind while the bootstrap interval of its deficit, over
+tables, includes 0, and the fastest tie is the pick.
+The test reads the out-of-fold picks against each other by the rules of the forms experiment and
+chooses the default of agreement.c2st. Its arms read the picks on 500 draws per chain, on one SD
+changed alone, and by their CPU seconds on 4,000 vs. 4,000 draws.
 
 pipeline:
 ---------
 the parameters of each problem in the forms experiment
--> the split and the setup, recorded once            draw_split, lock_setup
-a classifier, a problem and an axis (or the null)
--> its AUCs and CPU seconds per size and split       score_problem
--> one table of a part                               collect
--> the bound and the projected CPU hours             check_bound
--> the score, the speed and the ties                 rank_networks
--> the fastest of the ties                           pick_network
--> the networks of stage 2                           probe
--> the pilot's problems and setup, recorded once     draw_pilot, lock_setup
--> the forest of the pilot's stage 2                 combine_changes
--> the forest that agreement.c2st keeps              pick_network
--> the test's verdicts and recommendations           read_test
--> the MLP that agreement.c2st keeps                 choose_mlp
+-> the folds and the setup, recorded once           draw_folds, lock_setup
+a round of a problem: the nulls, a candidate's changes or an arm of the picks
+-> its AUCs and CPU seconds per C2ST                score_problem
+-> one table of the round                           collect
+-> the bound and the projected CPU hours            check_bound
+-> the score, the speed and the ties per fold       rank_candidates
+-> the fastest tie of each kind, recorded once      pick_candidates, lock_setup
+-> each problem's picks from the other fold         assign_picks
+-> the rows of each problem's out-of-fold picks     tabulate_out_of_fold
+-> the verdicts on the MLP against the forest       read_test
+-> the default of agreement.c2st                    choose_default
 
-Run from the repo root: the lock once, then one problem per cluster task and one array per
-classifier and axis (run.sbatch), then the steps that read the tables:
+Run from the repo root: the lock once, then one problem per cluster task and one array per round
+(run.sbatch), then the steps that read the tables:
 
     uv run --group experiments python experiments/tuning/tuning.py lock
-    uv run --group experiments python experiments/tuning/tuning.py score --part tuning \\
-        --task 17 --classifier sbibm-per_parameter-2 --axis null \\
-        --references <mixedbench>/references/1.1 --work experiments/tuning/work
-    uv run --group experiments python experiments/tuning/tuning.py collect --part tuning \\
-        --work experiments/tuning/work
+    uv run --group experiments python experiments/tuning/tuning.py score --round nulls \\
+        --task 17 --references <mixedbench>/references/1.1 --work experiments/tuning/work/v2
+    uv run --group experiments python experiments/tuning/tuning.py collect --round nulls \\
+        --work experiments/tuning/work/v2
     uv run --group experiments python experiments/tuning/tuning.py bound
-    uv run --group experiments python experiments/tuning/tuning.py rank
-    uv run --group experiments python experiments/tuning/tuning.py extend
+
+The changes take `--candidate <name>`, one array per candidate within the bound, before the picks:
+
+    uv run --group experiments python experiments/tuning/tuning.py pick
+
+The arms (`--round draws`, `timing` and `sparse`) read the recorded picks, before the test:
+
     uv run --group experiments python experiments/tuning/tuning.py test
-
-An extension of the test adds `--size <size>` to the task of its axis.
-The pilot scores and collects its forests as `--part pilot`, then prints its ranking and pick:
-
-    uv run --group experiments python experiments/tuning/tuning.py pilot
+    uv run --group experiments python experiments/tuning/tuning.py arms
 """
 
 from __future__ import annotations
@@ -62,7 +60,7 @@ import math
 import subprocess
 import sys
 import typing
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -72,7 +70,7 @@ import numpy as np
 import pandas as pd
 from sklearn.base import ClassifierMixin
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.model_selection import StratifiedKFold
+from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
 from sklearn.neural_network import MLPClassifier
 from threadpoolctl import threadpool_limits
 
@@ -159,18 +157,13 @@ class Network:
         )
 
 
-# the 16 networks of stage 1, crossing the two widths, the two depths and the four schedules
+# the 16 networks that cross the two widths, the two depths and the four schedules
 GRID = tuple(
     Network(width, layers, schedule)
     for width, layers, schedule in itertools.product(
         typing.get_args(Width), (1, 2), typing.get_args(Schedule)
     )
 )
-
-# stage 2 changes the learning rate of its pick to the two of these it lacks, or its batch to
-# either of these
-PROBED_RATES = (5e-4, 1e-3, 3e-3)
-PROBED_BATCHES = (64, 512)
 
 
 # the parameters each split of a tree may draw from
@@ -179,8 +172,7 @@ Features = Literal['sqrt', 'all']
 
 @dataclass(frozen=True)
 class Forest:
-    """A random forest that C2ST trains on the ranks of the draws. By default it is scikit-learn's,
-    which the test pits against the tuned network.
+    """A random forest that C2ST trains on the ranks of the draws. By default it is scikit-learn's.
     - trees: 100 by default (scikit-learn's)
     - features: the square root of p by default (scikit-learn's and ranger's), or all (bagging)
     - leaf: the fewest draws in a leaf, 1 by default (scikit-learn's and ranger's for classification)
@@ -210,147 +202,155 @@ class Forest:
         )
 
 
-# the pilot's change to each setting of the default forest, each a published default:
-# ranger's 500 trees (Wright & Ziegler, 2017), every parameter at each split as bagging draws them
+Classifier = Network | Forest
+
+# the two kinds of classifier, each with its own pick
+Kind = Literal['mlp', 'forest']
+
+# the candidates: the grid, four changes of scikit-learn's default network to its learning rate or
+# its batch, and five forests. The forests change scikit-learn's to published defaults: ranger's
+# 500 trees (Wright & Ziegler, 2017), every parameter at each split as bagging draws them
 # (Breiman, 1996), and leaves of at least 5 draws, as ranger and randomForest (Liaw & Wiener, 2002)
 # grow them for regression
-CHANGES: dict[str, int | str] = {'trees': 500, 'features': 'all', 'leaf': 5}
-
-
-def combine_forest(fields: Iterable[str]) -> Forest:
-    """Builds the forest that makes the pilot's changes to the named settings of the default."""
-    return Forest(**{field: CHANGES[field] for field in fields})
-
-
-# stage 1 of the pilot: the default forest and each change alone
-PILOT_FORESTS = (Forest(), *[combine_forest([field]) for field in CHANGES])
-
-
-Classifier = Network | Forest
+CANDIDATES: tuple[Classifier, ...] = (
+    *GRID,
+    Network('fixed', 1, 'scikit_learn', learning_rate=5e-4),
+    Network('fixed', 1, 'scikit_learn', learning_rate=3e-3),
+    Network('fixed', 1, 'scikit_learn', batch=64),
+    Network('fixed', 1, 'scikit_learn', batch=512),
+    Forest(),
+    Forest(trees=500),
+    Forest(features='all'),
+    Forest(leaf=5),
+    Forest(trees=500, leaf=5),
+)
 
 # =====================================================================================
 # the study
 # =====================================================================================
 
-# the tuning picks the network on its part of the problems, and the test reads it on the rest.
-# The pilot reads the forests on some of the tuning's problems
-Part = Literal['tuning', 'test', 'pilot']
+# the rounds of a problem's tasks: the nulls of every candidate, the changes of one candidate, and
+# the arms of the picks
+Round = Literal['nulls', 'changes', 'draws', 'timing', 'sparse']
 
-# the share of each bin of p that the tuning reads
-TUNING_SHARE = 0.8
+# the prefix of every seed, so no candidate meets the noise the first tuning picked on
+PREFIX = 'retune'
 
-# the problems the pilot draws from each bin of p of the tuning's. The score weighs the bins alike,
-# and the bin of p 16-198 holds 86 of the tuning's problems
-PILOT_PROBLEMS = 70
-
-# the setup of the study, recorded at its first run, and the table of each part
-DIR = Path(__file__).parent
-SETUP = DIR / 'setup.json'
-PILOT = DIR / 'pilot.json'
-TABLES: dict[Part, Path] = {
-    'tuning': DIR / 'tuning.parquet',
-    'test': DIR / 'test.parquet',
-    'pilot': DIR / 'pilot.parquet',
+# the sizes that the extension of forms v4 added to its grid (scores.parquet), so the run scores
+# them from the start
+EXTENSION: dict[forms.Axis, tuple[float, ...]] = {
+    'shift': (0.00625,),
+    'inflate': (1.00625,),
+    'deflate': (1.00625,),
+    'heavier': (0.03125,),
+    'lighter': (0.03125, 4.0),
+    'skew': (0.015625,),
+    'permute': (0.015625,),
+    'shrink': (0.015625,),
+    'stuck': (0.0025,),
 }
 
-# the CPU seconds per C2ST that a network may take at the 90th percentile of every bin of p
+# the sizes of each axis: forms' grid and its extension
+SIZES: dict[forms.Axis, tuple[float, ...]] = {}
+for axis, grid in forms.SIZES.items():
+    SIZES[axis] = grid + EXTENSION.get(axis, ())
+
+# the changes of the sparse arm, each made to one SD alone: the eight marginal changes, permute and
+# shrink
+SPARSE_AXES: tuple[forms.Axis, ...] = (
+    'shift',
+    'inflate',
+    'deflate',
+    'flatten',
+    'sharpen',
+    'heavier',
+    'lighter',
+    'skew',
+    'permute',
+    'shrink',
+)
+
+# the draws per chain of the draw-count arm, half of the suite's 1,000
+DRAWS = 500
+
+# the draws per chain of the timing arm, so each half of a chain split holds 4,000
+NORMAL_DRAWS = 2_000
+
+# the setup of the study and the picks, each recorded once, the table of each round (ignored by
+# git), and the rows of each problem's out-of-fold picks in every round (tracked)
+DIR = Path(__file__).parent
+SETUP = DIR / 'setup.json'
+PICKS = DIR / 'picks.json'
+OUT_OF_FOLD = DIR / 'out_of_fold.parquet'
+TABLES: dict[Round, Path] = {
+    'nulls': DIR / 'nulls.parquet',
+    'changes': DIR / 'changes.parquet',
+    'draws': DIR / 'draws.parquet',
+    'timing': DIR / 'timing.parquet',
+    'sparse': DIR / 'sparse.parquet',
+}
+
+# the CPU seconds per C2ST that a candidate may take at the 90th percentile of every bin of p
 BOUND = 180.0
 
 # the threads of a C2ST. More threads mostly spin between the small matrix products of a network,
 # and its CPU seconds would count the spinning
 THREADS = 1
 
-# the C2STs of a problem in the tuning: each size of the joint axes on each of three chain splits
-PERTURBATIONS = 3 * sum(len(forms.SIZES[axis]) for axis in forms.JOINT_AXES)
+# the C2STs of a candidate's changes on a problem: each size of each axis on each of three splits
+CHANGES = 3 * sum(len(sizes) for sizes in SIZES.values())
 
 # =====================================================================================
 # the classifiers by name
 # =====================================================================================
 
 
-def probe(pick: Network) -> tuple[Network, ...]:
-    """Lists the networks of stage 2, each of which changes the learning rate or the batch of the
-    pick of stage 1.
-    """
-    own = SCHEDULES[pick.schedule]['learning_rate_init']
-    probes = []
-    for rate in PROBED_RATES:
-        if rate != own:
-            probes.append(dataclasses.replace(pick, learning_rate=rate))
-    for batch in PROBED_BATCHES:
-        probes.append(dataclasses.replace(pick, batch=batch))
-    return tuple(probes)
-
-
 def find_classifier(name: str) -> Classifier:
-    """Finds the classifier of the name among the grid, every probe of stage 2 and every forest
-    that makes some of the pilot's changes.
-    """
-    candidates = list(GRID)
-    for network in GRID:
-        candidates += probe(network)
-    for size in range(len(CHANGES) + 1):
-        for fields in itertools.combinations(CHANGES, size):
-            candidates.append(combine_forest(fields))
-    for candidate in candidates:
+    for candidate in CANDIDATES:
         if candidate.name == name:
             return candidate
-    raise ValueError(f'no classifier is named {name}')
+    raise ValueError(f'no candidate is named {name}')
+
+
+def find_kind(name: str) -> Kind:
+    return 'mlp' if isinstance(find_classifier(name), Network) else 'forest'
 
 
 # =====================================================================================
-# the split and the setup lock
+# the folds and the setup lock
 # =====================================================================================
 
 
-def draw_split(p: pd.Series) -> dict[Part, list[str]]:
-    """Draws the problems of the tuning from each bin of p, from the parameters of each problem.
-    Each part keeps the order of the suite.
+def draw_folds(p: pd.Series) -> pd.Series:
+    """Draws the fold of each problem, 0 or 1, grouped by table and stratified by bin of p, from the
+    parameters of each problem.
     """
-    rng = forms.seed_generator('tuning/split')
-    drawn = p.groupby(forms.bin_problems(p)).sample(frac=TUNING_SHARE, random_state=rng)
-    tuned = p.index.isin(drawn.index)
-    return {'tuning': p.index[tuned].tolist(), 'test': p.index[~tuned].tolist()}
+    seed = int(forms.seed_generator(f'{PREFIX}/folds').integers(2**32))
+    splitter = StratifiedGroupKFold(n_splits=2, shuffle=True, random_state=seed)
+    bins = forms.bin_problems(p)
+    tables = forms.name_tables(p.index)
+    folds = pd.Series(0, index=p.index, name='fold')
+    for fold, (_, held_out) in enumerate(splitter.split(p, bins, groups=tables)):
+        folds.iloc[held_out] = fold
+    return folds  # (n,)
 
 
-def draw_pilot(p: pd.Series) -> list[str]:
-    """Draws the pilot's problems from each bin of p, from the parameters of each of the tuning's
-    problems. The pilot keeps the order of the suite.
+def describe_setup(folds: pd.Series) -> dict:
+    """Describes the setup of the study: the folds, the candidates, the sizes, the arms and the
+    rules that read them.
     """
-    rng = forms.seed_generator('tuning/pilot')
-    drawn = p.groupby(forms.bin_problems(p)).sample(n=PILOT_PROBLEMS, random_state=rng)
-    return p.index[p.index.isin(drawn.index)].tolist()
-
-
-def describe_setup(split: dict[Part, list[str]]) -> dict:
-    """Describes the setup of the study: the split, the classifiers and the rules that read them."""
     return {
-        'split': split,
-        'grid': [network.name for network in GRID],
+        'folds': folds.to_dict(),
+        'prefix': PREFIX,
+        'candidates': [candidate.name for candidate in CANDIDATES],
         'schedules': SCHEDULES,
-        'probes': {'rates': PROBED_RATES, 'batches': PROBED_BATCHES},
-        'sizes': forms.SIZES,
-        'caps': forms.CAPS,
+        'sizes': SIZES,
+        'arms': {'draws': DRAWS, 'normal_draws': NORMAL_DRAWS, 'sparse': SPARSE_AXES},
         'p_bins': forms.P_BINS,
         'bound': BOUND,
         'threads': THREADS,
         'margin': forms.MARGIN,
-        'resamples': forms.RESAMPLES,
-    }
-
-
-def describe_pilot(problems: list[str]) -> dict:
-    """Describes the setup of the pilot: its problems, its forests and the rules that read them."""
-    return {
-        'problems': problems,
-        'forests': [forest.name for forest in PILOT_FORESTS],
-        'changes': CHANGES,
-        'sizes': forms.SIZES,
-        'caps': forms.CAPS,
-        'p_bins': forms.P_BINS,
-        'bound': BOUND,
-        'threads': THREADS,
-        'margin': forms.MARGIN,
+        'ceiling': forms.CEILING,
         'resamples': forms.RESAMPLES,
     }
 
@@ -367,18 +367,13 @@ def lock_setup(setup: dict, path: Path) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def lock_part(part: Part) -> tuple[list[str], str]:
-    """Reads the problems of the part and refuses a setup other than the recorded one of its study.
-    Returns the problems and the hash of the setup.
+def lock_study() -> tuple[pd.Series, str]:
+    """Reads the fold of each problem and refuses a setup other than the recorded one. Returns the
+    folds, whose order numbers the tasks, and the hash of the setup.
     """
-    # the setups come from their files, so a task fails without them, and only the lock step writes
-    # them
-    split = json.loads(SETUP.read_text())['split']
-    key = lock_setup(describe_setup(split), SETUP)
-    if part != 'pilot':
-        return split[part], key
-    problems = json.loads(PILOT.read_text())['problems']
-    return problems, lock_setup(describe_pilot(problems), PILOT)
+    # only the lock step writes the setup, so a task fails without it
+    folds = pd.Series(json.loads(SETUP.read_text())['folds'], name='fold')
+    return folds, lock_setup(describe_setup(folds), SETUP)
 
 
 # =====================================================================================
@@ -386,46 +381,140 @@ def lock_part(part: Part) -> tuple[list[str], str]:
 # =====================================================================================
 
 
+def draw_column(parameters: list[str], problem: str) -> int:
+    """Draws the column of one SD of the problem, a random effect's or the residual one."""
+    sds = []
+    for column, name in enumerate(parameters):
+        if forms.classify_parameter(name) == 'sd':
+            sds.append(column)
+    rng = forms.seed_generator(f'{PREFIX}/{problem}/column')
+    return int(rng.choice(sds))
+
+
+def perturb_column(
+    candidate: np.ndarray,  # (s, p)
+    reference: np.ndarray,  # (s', p)
+    axis: forms.Axis,
+    size: float,
+    column: int,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Changes one column of the candidate draws by one size of the axis, and leaves the others."""
+    changed = candidate.copy()  # (s, p)
+    single = forms.perturb(
+        candidate[:, [column]], reference[:, [column]], axis, size, rng
+    )  # (s, 1)
+    changed[:, [column]] = single
+    return changed  # (s, p)
+
+
 def score_problem(
     chains: np.ndarray,  # (4, s, p)
+    parameters: list[str],
     problem: str,
-    classifier: Classifier,
-    axis: forms.AxisOrNull,
-    sizes: Sequence[float],
+    round: Round,
+    classifiers: Sequence[Classifier],
 ) -> pd.DataFrame:
-    """Scores each size of the axis on each of the three chain splits by the AUC of C2ST, with its
-    CPU seconds. The null has no size, which its rows give as NaN.
+    """Scores one round of the problem by each classifier, one row per C2ST with its AUC and CPU
+    seconds. A null's size is NaN.
+    """
+    match round:
+        case 'nulls':
+            return _score_splits(chains, problem, round, classifiers, ['null'])
+        case 'changes':
+            return _score_splits(chains, problem, round, classifiers, list(SIZES))
+        case 'draws':
+            # the first draws of each chain, so the chain splits and their nulls stay as they are
+            first = chains[:, :DRAWS]  # (4, DRAWS, p)
+            return _score_splits(first, problem, round, classifiers, ['null', *SIZES])
+        case 'timing':
+            normal = _draw_normal(chains, problem)  # (4, NORMAL_DRAWS, p)
+            return _score_splits(normal, problem, round, classifiers, ['null'])
+        case 'sparse':
+            column = draw_column(parameters, problem)
+            table = _score_splits(chains, problem, round, classifiers, SPARSE_AXES, column)
+            table['column'] = parameters[column]
+            return table
+
+
+def _score_splits(
+    chains: np.ndarray,  # (4, s, p)
+    problem: str,
+    round: Round,
+    classifiers: Sequence[Classifier],
+    axes: Sequence[forms.AxisOrNull],
+    column: int | None = None,
+) -> pd.DataFrame:
+    """Scores each size of each axis on each of the three chain splits by every classifier, with
+    every column changed or the given one alone.
     """
     p = chains.shape[2]
     splits = nulls.split_chains(chains)
     rows = []
-    for size in sizes:
-        for split, (candidate, reference) in enumerate(splits):
-            # the draws and the folds are seeded without the classifier, so every classifier
-            # scores the same draws on the same folds
-            key = f'{problem}/{axis}/{size}/{split}'
-            rng = forms.seed_generator(key)
-            if axis != 'null':
-                candidate = forms.perturb(candidate, reference, axis, size, rng)  # (2s, p)
-            folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=int(rng.integers(2**32)))
-            seed = int(forms.seed_generator(f'{key}/{classifier.name}').integers(2**32))
-            model = classifier.build(p, seed)
-            # both halves hold two chains, so the MLP needs no weights to weigh them alike
-            with threadpool_limits(limits=THREADS):
-                auc, _, seconds = forms.score_c2st(model, candidate, reference, folds)
-            rows.append(
-                {
-                    'problem': problem,
-                    'p': p,
-                    'classifier': classifier.name,
-                    'axis': axis,
-                    'size': size,
-                    'split': split,
-                    'auc': auc,
-                    'cpu_seconds': seconds,
-                }
-            )
+    for axis in axes:
+        sizes = (math.nan,) if axis == 'null' else SIZES[axis]
+        for size in sizes:
+            for split, (candidate, reference) in enumerate(splits):
+                # the draws and the folds are seeded without the classifier, so every classifier
+                # scores the same draws on the same folds
+                key = f'{PREFIX}/{problem}/{round}/{axis}/{size}/{split}'
+                rng = forms.seed_generator(key)
+                if axis == 'null':
+                    changed = candidate  # (2s, p)
+                elif column is None:
+                    changed = forms.perturb(candidate, reference, axis, size, rng)  # (2s, p)
+                else:
+                    changed = perturb_column(candidate, reference, axis, size, column, rng)
+                seed = int(rng.integers(2**32))
+                folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
+                for classifier in classifiers:
+                    auc, seconds = _run_c2st(classifier, changed, reference, folds, key)
+                    rows.append(
+                        {
+                            'problem': problem,
+                            'p': p,
+                            'classifier': classifier.name,
+                            'round': round,
+                            'axis': axis,
+                            'size': size,
+                            'split': split,
+                            'auc': auc,
+                            'cpu_seconds': seconds,
+                        }
+                    )
     return pd.DataFrame(rows)
+
+
+def _run_c2st(
+    classifier: Classifier,
+    candidate: np.ndarray,  # (s, p)
+    reference: np.ndarray,  # (s', p)
+    folds: StratifiedKFold,
+    key: str,
+) -> tuple[float, float]:
+    """Runs C2ST with the classifier, seeded from the key of its draws, and returns its AUC and
+    its CPU seconds.
+    """
+    p = candidate.shape[1]
+    seed = int(forms.seed_generator(f'{key}/{classifier.name}').integers(2**32))
+    model = classifier.build(p, seed)
+    # both halves hold two chains, so the MLP needs no weights to weigh them alike
+    with threadpool_limits(limits=THREADS):
+        auc, _, seconds = forms.score_c2st(model, candidate, reference, folds)
+    return auc, seconds
+
+
+def _draw_normal(
+    chains: np.ndarray,  # (4, s, p)
+    problem: str,
+) -> np.ndarray:
+    """Draws four chains from a normal with the mean and the covariance of the problem's draws."""
+    p = chains.shape[2]
+    draws = chains.reshape(-1, p)  # (4s, p)
+    mean = draws.mean(axis=0)  # (p,)
+    covariance = np.cov(draws, rowvar=False)  # (p, p)
+    rng = forms.seed_generator(f'{PREFIX}/{problem}/normal')
+    return rng.multivariate_normal(mean, covariance, size=(4, NORMAL_DRAWS))  # (4, NORMAL_DRAWS, p)
 
 
 # =====================================================================================
@@ -435,35 +524,35 @@ def score_problem(
 
 def score_task(
     references: Path,
-    part: Part,
+    round: Round,
     task: int,
-    classifier: Classifier,
-    axis: forms.AxisOrNull,
-    size: float | None,
+    candidate: str | None,
     work: Path,
 ) -> None:
-    """Scores one problem of the part by the classifier on the grid of the axis, on one size of
-    its extension or on the null, and writes the table into the directory of the axis.
-    The task refuses to run under a setup other than the recorded one.
+    """Scores one round of one problem and writes its table into the round's directory, or into the
+    candidate's within it for the changes. The task refuses to run under a setup other than the
+    recorded one.
     """
-    problems, key = lock_part(part)
-    problem = problems[task]
-    chains, _ = forms.read_chains(references, problem)
-    if axis == 'null':
-        sizes = (math.nan,)
-        name = f'{task}.parquet'
-    elif size is None:
-        sizes = forms.SIZES[axis]
-        name = f'{task}.parquet'
-    else:
-        sizes = (size,)
-        name = f'{task}-{size}.parquet'
-    table = score_problem(chains, problem, classifier, axis, sizes)
+    folds, key = lock_study()
+    problem = folds.index[task]
+    chains, parameters = forms.read_chains(references, problem)
+    match round:
+        case 'nulls':
+            classifiers = CANDIDATES
+            directory = work / round
+        case 'changes':
+            classifiers = (find_classifier(candidate),)
+            directory = work / round / candidate
+        case 'draws' | 'timing' | 'sparse':
+            # the picks are recorded once, so every task of an arm reads the same ones
+            picks = assign_picks(folds, json.loads(PICKS.read_text())).loc[problem]
+            classifiers = [find_classifier(name) for name in picks]
+            directory = work / round
+    table = score_problem(chains, parameters, problem, round, classifiers)
     table['setup'] = key
     table['commit'] = _read_commit()
-    directory = work / part / classifier.name / axis
     directory.mkdir(parents=True, exist_ok=True)
-    table.to_parquet(directory / name)
+    table.to_parquet(directory / f'{task}.parquet')
 
 
 def _read_commit() -> str:
@@ -473,18 +562,21 @@ def _read_commit() -> str:
 
 
 # =====================================================================================
-# the table of a part
+# the table of a round
 # =====================================================================================
 
 
 def collect(work: Path, tasks: int) -> pd.DataFrame:
-    """Joins the tables of every classifier and axis in the work directory of a part, extensions
-    included, and fails on a missing task or on tables of two setups.
+    """Joins the tables of every task in the work directory of a round, and fails on a missing task
+    or on tables of two setups.
     """
+    # the changes keep a directory per candidate, and the other rounds keep their tables in their own
+    directories = sorted(work.glob('*/'))
+    if not directories:
+        directories = [work]
     paths = []
-    for directory in sorted(work.glob('*/*/')):
+    for directory in directories:
         paths += [directory / f'{task}.parquet' for task in range(tasks)]
-        paths += sorted(directory.glob('*-*.parquet'))
     # Lustre opens small files slowly, so many threads read them at once
     with ThreadPoolExecutor(max_workers=32) as pool:
         tables = list(pool.map(pd.read_parquet, paths))
@@ -496,61 +588,66 @@ def collect(work: Path, tasks: int) -> pd.DataFrame:
 
 
 # =====================================================================================
-# the bound and the pick
+# the bound and the picks
 # =====================================================================================
 
 
 def check_bound(table: pd.DataFrame) -> pd.DataFrame:
     """Computes the 90th percentile of the CPU seconds of the null C2STs of each classifier per bin
-    of p, whether it lies within the bound, and the CPU hours its perturbations would take, each
-    C2ST at the mean of its problem's nulls.
+    of p, whether it lies within the bound, and the CPU hours its changes would take, each C2ST at
+    the mean of its problem's nulls.
     """
     null = table[table['axis'] == 'null']
     keys = ['classifier', forms.bin_problems(null['p']).rename('bin')]
     bound = null.groupby(keys)['cpu_seconds'].quantile(0.9).rename('seconds').to_frame()
     bound['within'] = bound['seconds'] <= BOUND
     means = null.groupby([*keys, 'problem'])['cpu_seconds'].mean()
-    bound['hours'] = means.groupby(level=['classifier', 'bin']).sum() * PERTURBATIONS / 3600
+    bound['hours'] = means.groupby(level=['classifier', 'bin']).sum() * CHANGES / 3600
     return bound.reset_index()
 
 
-def rank_networks(table: pd.DataFrame) -> pd.DataFrame:
-    """Ranks the classifiers by their score and their speed, and tells which tie with the best
-    within the bound. The score is the share of the sizes of the joint axes a classifier detects (in
-    points), averaged over the problems of each bin of p and then over the bins. The speed is the
-    median CPU seconds per C2ST in each bin, averaged over the bins.
-    A classifier ties while the 95% bootstrap interval of its deficit to the best stays within the
-    margin of the forms experiment.
+def rank_candidates(table: pd.DataFrame) -> pd.DataFrame:
+    """Ranks the candidates by their score and their speed, and tells which tie with the best of
+    their kind within the bound. The score is the share of the sizes a candidate detects (in points), averaged
+    over the sizes of each axis, then over the axes, then over the problems of each bin of p and then
+    over the bins. The speed is the median CPU seconds per C2ST in each bin, averaged over the bins.
+    A candidate ties with the best of its kind while the 95% bootstrap interval of its deficit
+    includes 0.
     """
     shares = _detect_changes(table)  # (n, classifiers)
     p = table.groupby('problem')['p'].first()
     bins = forms.bin_problems(p)[shares.index]  # (n,)
-    scores = shares.groupby(bins).mean().mean()
+    scores = shares.groupby(bins).mean().mean()  # (classifiers,)
     within = check_bound(table).groupby('classifier')['within'].all()
-    best = scores[within[scores.index]].idxmax()
-    low, high = _bootstrap_deficits(shares, bins, best)
+    kinds = scores.index.to_series().map(find_kind)  # (classifiers,)
+    eligible = within[scores.index]
+    best = scores[eligible].groupby(kinds[eligible]).idxmax()  # (kinds,)
+    # the best of each candidate's kind
+    rivals = kinds.map(best)  # (classifiers,)
+    low, high = _bootstrap_deficits(shares, bins, rivals)
     medians = table.groupby(['classifier', forms.bin_problems(table['p'])])['cpu_seconds'].median()
     ranking = pd.DataFrame(
         {
+            'kind': kinds,
             'score': scores,
             'speed': medians.groupby(level='classifier').mean(),
             'within': within,
-            'deficit': scores[best] - scores,
+            'deficit': scores[rivals].to_numpy() - scores,
             'low': low,
             'high': high,
         }
     )
-    ranking['tied'] = ranking['within'] & (ranking['high'] < forms.MARGIN)
+    ranking['tied'] = ranking['within'] & (ranking['low'] <= 0) & (ranking['high'] >= 0)
     return ranking.rename_axis('classifier').reset_index()
 
 
 def _detect_changes(table: pd.DataFrame) -> pd.DataFrame:
-    """Computes the share of the sizes of the joint axes (in points) that each classifier detects on
-    each problem.
+    """Computes the share of the sizes (in points) that each classifier detects on each problem,
+    averaged over the sizes of each axis and then over the axes.
     """
     cells = _detect_sizes(table)
-    joint = cells[cells['axis'].isin(forms.JOINT_AXES)]
-    shares = joint.groupby(['problem', 'classifier'])['detected'].mean()
+    axes = cells.groupby(['problem', 'classifier', 'axis'])['detected'].mean()
+    shares = axes.groupby(['problem', 'classifier']).mean()
     return shares.unstack('classifier')  # (n, classifiers)
 
 
@@ -571,32 +668,42 @@ def _detect_sizes(table: pd.DataFrame) -> pd.DataFrame:
 def _bootstrap_deficits(
     shares: pd.DataFrame,  # (n, classifiers)
     bins: pd.Series,  # (n,)
-    best: str,
+    rivals: pd.Series,  # (classifiers,)
 ) -> tuple[pd.Series, pd.Series]:
-    """Computes the 95% percentile bootstrap interval of the deficit of each classifier to the best,
-    with the problems resampled within each bin of p.
+    """Computes the 95% percentile bootstrap interval of the deficit of each classifier to its rival
+    (i.e. the best of its kind).
+    Each resample draws the tables of all problems, and each bin of p averages the problems it
+    drew, so the weight of a problem within its bin changes from resample to resample.
     """
-    rng = forms.seed_generator('tuning/deficits')
-    groups = shares.groupby(bins)
+    rng = forms.seed_generator(f'{PREFIX}/deficits')
+    weights = forms.resample_tables(shares.index, rng)  # (resamples, n)
+    labels = bins.unique()
     scores = np.zeros((forms.RESAMPLES, shares.shape[1]))  # (resamples, classifiers)
-    for _, block in groups:
-        n = len(block)
-        # each resample counts how often it draws each problem of the bin
-        counts = rng.multinomial(n, np.full(n, 1 / n), size=forms.RESAMPLES)  # (resamples, n)
-        scores += counts @ block.to_numpy() / n / groups.ngroups
-    deficits = scores[:, [shares.columns.get_loc(best)]] - scores  # (resamples, classifiers)
+    for label in labels:
+        drawn = weights[:, (bins == label).to_numpy()]  # (resamples, problems of the bin)
+        block = shares[bins == label].to_numpy()  # (problems of the bin, classifiers)
+        means = drawn @ block / drawn.sum(axis=1, keepdims=True)  # (resamples, classifiers)
+        scores += means / len(labels)
+    columns = shares.columns.get_indexer(rivals[shares.columns])  # (classifiers,)
+    deficits = scores[:, columns] - scores  # (resamples, classifiers)
     low, high = np.percentile(deficits, [2.5, 97.5], axis=0)  # (classifiers,) each
     return pd.Series(low, index=shares.columns), pd.Series(high, index=shares.columns)
 
 
-def pick_network(ranking: pd.DataFrame) -> str:
+def pick_candidates(ranking: pd.DataFrame) -> dict[Kind, str]:
+    """Picks the fastest candidate of each kind among the ties with the best of its kind."""
     tied = ranking[ranking['tied']]
-    return tied.loc[tied['speed'].idxmin(), 'classifier']
+    fastest = tied.groupby('kind')['speed'].idxmin()
+    return tied.loc[fastest].set_index('kind')['classifier'].to_dict()
 
 
-def _read_pick(part: Part) -> str:
-    """Reads the pick off the table of the tuning or the pilot."""
-    return pick_network(rank_networks(pd.read_parquet(TABLES[part])))
+def assign_picks(folds: pd.Series, picks: dict[str, dict[Kind, str]]) -> pd.DataFrame:
+    """Gives each problem the pick of each kind tuned on the other fold, so no pick reads a
+    problem it was tuned on.
+    """
+    # the picks are keyed by the fold they were tuned on, as JSON keys them
+    others = [picks[str(1 - fold)] for fold in folds]
+    return pd.DataFrame(others, index=folds.index)  # (n, kinds)
 
 
 # =====================================================================================
@@ -604,24 +711,25 @@ def _read_pick(part: Part) -> str:
 # =====================================================================================
 
 
-def read_test(table: pd.DataFrame, pick: str, forest: str) -> pd.DataFrame:
-    """Reads the verdict on the pick against the forest per subgroup (the suite and each bin of p)
-    and axis, by the rules of the forms experiment, and the classifier it recommends there.
+def select_picks(table: pd.DataFrame, assigned: pd.DataFrame) -> pd.DataFrame:
+    """Keeps each problem's rows of its picks, each named by its kind, so the MLP and the forest
+    read alike across folds whose picks differ. The pick's name moves to its own column.
     """
-    # the table keeps the default forest the test read before the pilot, which must not set the
-    # ceiling or serve where the pair detect alike
-    table = table[table['classifier'].isin([pick, forest])]
-    _, verdicts = forms.read_pair(_tabulate_shares(table), pick, forest)
-    speeds = _compare_speeds(table)
-    wins = forms.list_wins(verdicts, speeds)
-    test = verdicts[['subgroup', 'axis', 'verdict']].merge(
-        wins[['subgroup', 'axis', 'method']], how='left', on=['subgroup', 'axis']
-    )
-    # where the two detect alike, the faster one serves
-    seconds = speeds.pivot(index='subgroup', columns='metric', values='seconds')
-    equivalent = test['verdict'] == 'equivalent'
-    test.loc[equivalent, 'method'] = test.loc[equivalent, 'subgroup'].map(seconds.idxmin(axis=1))
-    return test.rename(columns={'method': 'recommended'})
+    picks = assigned.rename_axis('problem').reset_index()
+    picks = picks.melt(id_vars='problem', var_name='kind', value_name='classifier')
+    selected = table.merge(picks, on=['problem', 'classifier'], validate='many_to_one')
+    return selected.rename(columns={'classifier': 'pick', 'kind': 'classifier'})
+
+
+def read_test(table: pd.DataFrame) -> pd.DataFrame:
+    """Reads the verdict on the MLP against the forest per subgroup (the suite and each bin of p)
+    and axis, by the rules of the forms experiment, on every size the run scored.
+    """
+    shares = _tabulate_shares(table)
+    # the bootstrap is seeded from the pair, so its intervals reproduce
+    cells = forms.compare_cells(shares, 'mlp', 'forest', forms.seed_generator(f'{PREFIX}/test'))
+    verdicts = cells.groupby(['subgroup', 'axis'])['verdict'].agg(list).map(forms.read_axis)
+    return verdicts.reset_index().assign(first='mlp', second='forest')
 
 
 def _tabulate_shares(table: pd.DataFrame) -> pd.DataFrame:
@@ -652,31 +760,29 @@ def _label_subgroups(table: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([suite, bins], ignore_index=True)
 
 
-def choose_mlp(test: pd.DataFrame, pick: str) -> str:
-    """Chooses the MLP of agreement.c2st: the pick if the test recommends it for being better than
-    the forest somewhere, else sbibm's network as the costly alternative.
+def tabulate_out_of_fold(folds: pd.Series, picks: dict[str, dict[Kind, str]]) -> pd.DataFrame:
+    """Joins the rows of each problem's out-of-fold picks in every round, each named by its kind."""
+    tables = []
+    for path in TABLES.values():
+        tables.append(pd.read_parquet(path))
+    return select_picks(pd.concat(tables, ignore_index=True), assign_picks(folds, picks))
+
+
+def choose_default(verdicts: pd.DataFrame, speeds: pd.DataFrame) -> tuple[Kind, bool]:
+    """Chooses the default classifier of agreement.c2st: the kind that wins more axes in the suite,
+    or the cheaper one at a tie. Returns it and whether the other kind stays as an argument, which
+    it does if it wins some axis in the suite too. A win counts as forms.list_wins counts it.
     """
-    wins = test[(test['verdict'] == 'better') & (test['recommended'] == pick)]
-    return pick if len(wins) else "sbibm's network (the fallback)"
-
-
-# =====================================================================================
-# the pilot
-# =====================================================================================
-
-
-def combine_changes(ranking: pd.DataFrame) -> Forest | None:
-    """Combines the changes whose forests score above the default in the pilot's stage 1, if two
-    or more do, since stage 1 scored each alone.
-    """
-    scores = ranking.set_index('classifier')['score']
-    helpful = []
-    for field in CHANGES:
-        if scores[combine_forest([field]).name] > scores[Forest().name]:
-            helpful.append(field)
-    if len(helpful) < 2:
-        return None
-    return combine_forest(helpful)
+    wins = forms.list_wins(verdicts, speeds)
+    suite = wins.loc[wins['subgroup'] == 'all', 'method']
+    counts = suite.value_counts().reindex(typing.get_args(Kind), fill_value=0)  # (kinds,)
+    seconds = speeds[speeds['subgroup'] == 'all'].set_index('metric')['seconds']  # (kinds,)
+    if counts['mlp'] == counts['forest']:
+        default = seconds.idxmin()
+    else:
+        default = counts.idxmax()
+    other = counts.drop(default).iloc[0]
+    return default, bool(other > 0)
 
 
 # =====================================================================================
@@ -685,74 +791,88 @@ def combine_changes(ranking: pd.DataFrame) -> Forest | None:
 
 if __name__ == '__main__':
     # fmt: off
-    parser = argparse.ArgumentParser(description='The tuning of the MLP of C2ST over suite 1.1.')
+    parser = argparse.ArgumentParser(description="The tuning and test of C2ST's classifiers.")
     steps = parser.add_subparsers(dest='step', required=True)
-    steps.add_parser('lock', help="draws the split and the pilot's problems and records the setups")
-    score = steps.add_parser('score', help='scores one problem by one classifier on one axis')
+    steps.add_parser('lock', help='draws the folds and records the setup')
+    score = steps.add_parser('score', help='scores one round of one problem')
     score.add_argument('--references', type=Path, required=True,
                        help="the suite's reference directory")
-    score.add_argument('--task', type=int, required=True, help="the problem's index in its part")
-    score.add_argument('--classifier', required=True, help="a network's or a forest's name")
-    score.add_argument('--axis', choices=typing.get_args(forms.AxisOrNull), required=True,
-                       help='the axis a task scores, or null for the unchanged splits')
-    score.add_argument('--size', type=float, help="one size of the axis's extension")
-    gather = steps.add_parser('collect', help="joins the tasks' tables into <part>.parquet")
+    score.add_argument('--task', type=int, required=True, help="the problem's index in the folds")
+    score.add_argument('--candidate', help="the name of the candidate whose changes a task scores")
+    gather = steps.add_parser('collect', help="joins the tasks' tables into <round>.parquet")
     for step in (score, gather):
-        step.add_argument('--part', choices=typing.get_args(Part), required=True,
-                          help='the problems of the tuning or of the test')
+        step.add_argument('--round', choices=typing.get_args(Round), required=True,
+                          help='the nulls, the changes of one candidate or an arm')
         step.add_argument('--work', type=Path, required=True, help="the tasks' tables")
-    steps.add_parser('bound', help="prints the tuning's bound and projected CPU hours")
-    steps.add_parser('rank', help="prints the tuning's ranking, its pick and the pick's probes")
-    steps.add_parser('extend', help="prints the sizes the test's pair adds to the grid")
-    steps.add_parser('test', help="prints the test's verdicts, speeds and the MLP it keeps")
-    steps.add_parser('pilot', help="prints the pilot's ranking, its stage 2 and its pick")
+    steps.add_parser('bound', help='prints the bound, the candidates within it and their CPU hours')
+    steps.add_parser('pick', help='prints the ranking per fold and on all problems, records the picks')
+    steps.add_parser('test', help='writes the out-of-fold table, prints the verdicts and the default')
+    steps.add_parser('arms', help="prints the arms' verdicts and the timing")
     # fmt: on
     args = parser.parse_args()
     match args.step:
         case 'lock':
             scores = pd.read_parquet(forms.SCORES, columns=['problem', 'parameter'])
-            p = forms.count_parameters(scores)
-            split = draw_split(p)
-            lock_setup(describe_setup(split), SETUP)
-            lock_setup(describe_pilot(draw_pilot(p[split['tuning']])), PILOT)
+            folds = draw_folds(forms.count_parameters(scores))
+            lock_setup(describe_setup(folds), SETUP)
         case 'score':
-            if args.axis == 'null' and args.size is not None:
-                score.error('the null takes no size')
-            classifier = find_classifier(args.classifier)
-            score_task(
-                args.references, args.part, args.task, classifier, args.axis, args.size, args.work
-            )
+            if (args.round == 'changes') != (args.candidate is not None):
+                score.error('the changes, and only they, take a candidate')
+            score_task(args.references, args.round, args.task, args.candidate, args.work)
         case 'collect':
-            problems, _ = lock_part(args.part)
-            collect(args.work / args.part, len(problems)).to_parquet(TABLES[args.part])
+            folds, _ = lock_study()
+            collect(args.work / args.round, len(folds)).to_parquet(TABLES[args.round])
         case 'bound':
-            print(check_bound(pd.read_parquet(TABLES['tuning'])).to_string())
-        case 'rank':
-            ranking = rank_networks(pd.read_parquet(TABLES['tuning']))
-            pick = pick_network(ranking)
-            print(ranking.to_string())
-            print(f'pick: {pick}')
-            print('probes:', *[network.name for network in probe(find_classifier(pick))])
-        case 'extend':
-            pick = _read_pick('tuning')
-            forest = _read_pick('pilot')
-            shares = _tabulate_shares(pd.read_parquet(TABLES['test']))
-            for axis, size in forms.extend_axes(forms.average_shares(shares), pick, forest):
-                print(axis, size)
+            bound = check_bound(pd.read_parquet(TABLES['nulls']))
+            print(bound.to_string())
+            within = bound.groupby('classifier')['within'].all()
+            hours = bound.groupby('classifier')['hours'].sum()
+            print('within:', *within.index[within])
+            print(f'changes: {hours[within].sum():.0f} CPU hours')
+        case 'pick':
+            folds, _ = lock_study()
+            tables = [pd.read_parquet(TABLES['nulls']), pd.read_parquet(TABLES['changes'])]
+            table = pd.concat(tables, ignore_index=True)
+            # each fold picks on its own problems, and the release takes the pick on all of them
+            halves = {
+                '0': folds.index[folds == 0],
+                '1': folds.index[folds == 1],
+                'all': folds.index,
+            }
+            picks = {}
+            for name, problems in halves.items():
+                ranking = rank_candidates(table[table['problem'].isin(problems)])
+                # the bound decided on every problem which candidates score their changes
+                scored = ranking['score'].notna()
+                if not ranking.loc[scored, 'within'].all():
+                    raise ValueError(
+                        f'a candidate that scored its changes lies beyond the bound '
+                        f'on the problems of {name}'
+                    )
+                print(f'problems: {name}')
+                print(ranking.to_string())
+                picks[name] = pick_candidates(ranking)
+            lock_setup(picks, PICKS)
+            print(json.dumps(picks, indent=2))
         case 'test':
-            pick = _read_pick('tuning')
-            forest = _read_pick('pilot')
-            table = pd.read_parquet(TABLES['test'])
-            test = read_test(table, pick, forest)
-            print(test.to_string())
-            print(_compare_speeds(table).to_string())
-            print(f'mlp: {choose_mlp(test, pick)}')
-        case 'pilot':
-            ranking = rank_networks(pd.read_parquet(TABLES['pilot']))
-            print(ranking.to_string())
-            combination = combine_changes(ranking)
-            if combination is None:
-                print('stage 2: none, since fewer than two changes beat the default')
-            else:
-                print(f'stage 2: {combination.name}')
-            print(f'pick: {pick_network(ranking)}')
+            folds, _ = lock_study()
+            table = tabulate_out_of_fold(folds, json.loads(PICKS.read_text()))
+            table.to_parquet(OUT_OF_FOLD)
+            main = table[table['round'].isin(['nulls', 'changes'])]
+            verdicts = read_test(main)
+            speeds = _compare_speeds(main)
+            print(verdicts.pivot(index='axis', columns='subgroup', values='verdict').to_string())
+            print(speeds.to_string())
+            default, both = choose_default(verdicts, speeds)
+            print(f'default: {default}, both stay: {both}')
+        case 'arms':
+            table = pd.read_parquet(OUT_OF_FOLD)
+            # the draw-count arm brings its own nulls, and the sparse arm reads the main run's
+            arms = {'draws': ['draws'], 'sparse': ['nulls', 'sparse']}
+            for arm, rounds in arms.items():
+                verdicts = read_test(table[table['round'].isin(rounds)])
+                print(f'arm: {arm}')
+                print(
+                    verdicts.pivot(index='axis', columns='subgroup', values='verdict').to_string()
+                )
+            print(_compare_speeds(table[table['round'] == 'timing']).to_string())
