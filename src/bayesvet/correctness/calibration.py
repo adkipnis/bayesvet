@@ -3,14 +3,14 @@ ground truth.
 
 The fractional ranks take the draws of b posteriors (one per simulated dataset) and the ground
 truth each dataset was drawn from. A calibrated method's ranks are uniform over the datasets.
+A parameter absent from a dataset, marked by a NaN ground truth, gets a NaN rank there,
+and the functions that read the ranks count only the datasets that hold it.
 
-Four functions read the ranks:
+- fractional ranks (where the ground truth falls within each posterior)
 - simultaneous bands (whether the ranks' distribution stays where a calibrated method's would)
 - coverage (how often the ground truth falls inside the central intervals at each level)
 - coverage error (whether the intervals are too narrow or too wide, averaged over levels)
 - absolute coverage error (how far coverage lies from the level, averaged over levels)
-A parameter absent from a dataset, marked by a NaN ground truth, gets a NaN rank there,
-and the four functions count only the datasets that hold it.
 """
 
 from __future__ import annotations
