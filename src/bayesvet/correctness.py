@@ -8,6 +8,15 @@ and calibration's other functions read the ranks:
 - coverage (how often the ground truth falls inside the central intervals at each level)
 - coverage error (whether the intervals are too narrow or too wide, averaged over levels)
 - absolute coverage error (how far coverage lies from the level, averaged over levels)
+
+Recovery takes the same draws and ground truth and reads each posterior's mean and standard
+deviation (SD):
+- root-mean-square error or RMSE (how far the posterior means lie from the ground truth)
+- normalized RMSE or NRMSE (the RMSE in the ground truth's SD, comparable across parameters)
+- bias (which way the posterior means are off)
+- correlation (whether the posterior means order the datasets as the ground truth does)
+- z-score (how many posterior SDs each posterior mean lies from its ground truth)
+- contraction (how far each posterior narrows the ground truth's spread across datasets)
 """
 
 from __future__ import annotations
@@ -16,6 +25,8 @@ from dataclasses import dataclass
 
 import numpy as np
 from scipy.stats import binom
+
+from bayesvet import summaries
 
 # ranks k/s land on the edges of some levels, and the roundoff of their weighted sum would put
 # some of those outside; the tolerance lies far above that roundoff and far below the gap 1/s
@@ -60,8 +71,8 @@ def fractional_ranks(
     A calibrated method's ranks are uniform over the datasets.
     A parameter absent from a dataset gets a NaN rank there.
     """
-    _refuse_invalid(draws, ground_truth, weights)
-    normalized = _normalize_weights(weights, draws.shape[:2])  # (b, s)
+    _refuse_invalid(draws, ground_truth)
+    normalized = summaries.normalize_weights(weights, draws.shape[:2])  # (b, s)
     truth = ground_truth[:, None, :]  # (b, 1, p)
     shares = (draws < truth) + (draws == truth) / 2  # (b, s, p)
     ranks = np.einsum('bs,bsp->bp', normalized, shares)  # (b, p)
@@ -166,13 +177,109 @@ def _measure_coverage_errors(ranks: np.ndarray) -> np.ndarray:
 
 
 # =====================================================================================
+# recovery
+# =====================================================================================
+
+
+def rmse(
+    draws: np.ndarray,  # (b, s, p)
+    ground_truth: np.ndarray,  # (b, p)
+    weights: np.ndarray | None = None,  # (b, s)
+) -> np.ndarray:
+    """The root of the mean squared error of the posterior mean across datasets,
+    in the parameter's unit. It is 0 when every posterior mean hits its ground truth.
+    """
+    errors = _measure_errors(draws, ground_truth, weights)  # (b, p)
+    return np.sqrt(np.nanmean(errors**2, axis=0))  # (p,)
+
+
+def _measure_errors(
+    draws: np.ndarray, ground_truth: np.ndarray, weights: np.ndarray | None
+) -> np.ndarray:
+    """Each posterior mean minus its ground truth, NaN where the parameter is absent."""
+    _refuse_invalid(draws, ground_truth)
+    return summaries.measure_mean(draws, weights) - ground_truth  # (b, p)
+
+
+def nrmse(
+    draws: np.ndarray,  # (b, s, p)
+    ground_truth: np.ndarray,  # (b, p)
+    weights: np.ndarray | None = None,  # (b, s)
+) -> np.ndarray:
+    """The RMSE in the ground truth's SD across datasets, so that parameters on different scales
+    compare. It is 0 when every posterior mean hits its ground truth, and about 1 when every
+    posterior mean sits at the ground truths' mean.
+    """
+    root_mean_square = rmse(draws, ground_truth, weights)  # (p,)
+    spread = np.nanstd(ground_truth, axis=0, ddof=1)  # (p,)
+    return root_mean_square / spread  # (p,)
+
+
+def bias(
+    draws: np.ndarray,  # (b, s, p)
+    ground_truth: np.ndarray,  # (b, p)
+    weights: np.ndarray | None = None,  # (b, s)
+) -> np.ndarray:
+    """The mean of the posterior mean minus the ground truth across datasets,
+    in the parameter's unit. It is positive for estimates too high and negative for estimates
+    too low, but errors of opposite sign cancel.
+    """
+    return np.nanmean(_measure_errors(draws, ground_truth, weights), axis=0)  # (p,)
+
+
+def correlation(
+    draws: np.ndarray,  # (b, s, p)
+    ground_truth: np.ndarray,  # (b, p)
+    weights: np.ndarray | None = None,  # (b, s)
+) -> np.ndarray:
+    """Pearson's r of the posterior means and the ground truth across datasets.
+    It is 1 when the posterior means order and space the datasets as the ground truth does,
+    whatever their shift or scale.
+    """
+    _refuse_invalid(draws, ground_truth)
+    means = summaries.measure_mean(draws, weights)  # (b, p)
+    # an absent parameter's NaN ground truth drops its dataset
+    return summaries.correlate(means, ground_truth)  # (p,)
+
+
+def z_score(
+    draws: np.ndarray,  # (b, s, p)
+    ground_truth: np.ndarray,  # (b, p)
+    weights: np.ndarray | None = None,  # (b, s)
+) -> np.ndarray:
+    """How many posterior SDs each posterior mean lies from its ground truth
+    (Schad, Betancourt & Vasishth, 2021, https://doi.org/10.1037/met0000275).
+    It is near 0 for a posterior centered on the ground truth, and far from 0 for a posterior
+    that is off, too narrow, or both.
+    """
+    errors = _measure_errors(draws, ground_truth, weights)  # (b, p)
+    return errors / summaries.measure_sd(draws, weights)  # (b, p)
+
+
+def contraction(
+    draws: np.ndarray,  # (b, s, p)
+    ground_truth: np.ndarray,  # (b, p)
+    weights: np.ndarray | None = None,  # (b, s)
+) -> np.ndarray:
+    """How far each posterior narrows the spread of the ground truth across datasets,
+    which stands in for the prior (Schad, Betancourt & Vasishth, 2021).
+    It is 1 for a posterior without uncertainty, 0 for one as wide as the ground truths' spread,
+    and negative for one wider than it.
+    """
+    _refuse_invalid(draws, ground_truth)
+    # 1 - the posterior variance over the ground truths' variance with ddof=1
+    variances = summaries.measure_sd(draws, weights) ** 2  # (b, p)
+    spread = np.nanvar(ground_truth, axis=0, ddof=1)  # (p,)
+    contractions = 1 - variances / spread  # (b, p)
+    return np.where(np.isnan(ground_truth), np.nan, contractions)  # (b, p)
+
+
+# =====================================================================================
 # the inputs
 # =====================================================================================
 
 
-def _refuse_invalid(
-    draws: np.ndarray, ground_truth: np.ndarray, weights: np.ndarray | None
-) -> None:
+def _refuse_invalid(draws: np.ndarray, ground_truth: np.ndarray) -> None:
     """Raises on a value no posterior or ground truth can hold, since a failed sampler yields
     no score. A NaN ground truth marks an absent parameter, whose draws are not read.
     """
@@ -181,13 +288,3 @@ def _refuse_invalid(
         raise ValueError('a draw of a present parameter is not finite')
     if np.any(np.isinf(ground_truth)):
         raise ValueError('a ground truth is infinite')
-    # a weight of 0 drops its draw
-    if weights is not None and not np.all(np.isfinite(weights) & (weights >= 0)):
-        raise ValueError('a weight is negative or not finite')
-
-
-def _normalize_weights(weights: np.ndarray | None, shape: tuple[int, int]) -> np.ndarray:
-    """Each dataset's weights, summing to 1, equal without weights."""
-    if weights is None:
-        return np.full(shape, 1 / shape[1])  # (b, s)
-    return weights / weights.sum(axis=1, keepdims=True)  # (b, s)
