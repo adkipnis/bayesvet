@@ -46,30 +46,37 @@ def test_the_nrmse_is_the_rmse_over_the_ground_truths_sd_with_ddof_1() -> None:
 
 
 @pytest.mark.parametrize(
-    ('draws', 'ground_truth', 'z_scores', 'contractions'),
+    ('draws', 'ground_truth', 'prior_variances', 'z_scores', 'contractions'),
     [
         pytest.param(
             np.array([[[0.0], [2.0], [4.0]], [[3.0], [5.0], [7.0]]]),
             np.array([[1.0], [7.0]]),
+            np.array([[16.0], [8.0]]),
             [[0.5], [-1.0]],
-            [[7 / 9], [7 / 9]],
-            id='means 2 and 5 with SD 2 against 1 and 7: (2 - 1)/2, (5 - 7)/2, 1 - 4/18',
+            [[3 / 4], [1 / 2]],
+            id='means 2 and 5 with SD 2 against 1 and 7: (2 - 1)/2, (5 - 7)/2, 1 - 4/16, 1 - 4/8',
         ),
         pytest.param(
             np.array([[[0.0], [2.0], [4.0]], [[1.0], [3.0], [5.0]]]),
             np.array([[2.0], [3.0]]),
+            np.array([[1.0], [2.0]]),
             [[0.0], [0.0]],
-            [[-7.0], [-7.0]],
-            id='SD 2 wider than the ground truths 2 and 3: 1 - 4/0.5 is negative',
+            [[-3.0], [-1.0]],
+            id='SD 2 wider than the prior SDs 1 and √2: 1 - 4/1 and 1 - 4/2 are negative',
         ),
     ],
 )
 def test_the_z_score_and_contraction_of_two_datasets_match_their_values_worked_by_hand(
-    draws: np.ndarray, ground_truth: np.ndarray, z_scores: list, contractions: list
+    draws: np.ndarray,
+    ground_truth: np.ndarray,
+    prior_variances: np.ndarray,
+    z_scores: list,
+    contractions: list,
 ) -> None:
-    """The ground truths' variance across the datasets has ddof=1."""
+    """Each dataset has a prior variance of its own, since priors may differ across datasets."""
     assert recovery.z_score(draws, ground_truth) == pytest.approx(np.array(z_scores))
-    assert recovery.contraction(draws, ground_truth) == pytest.approx(np.array(contractions))
+    contracted = recovery.contraction(draws, ground_truth, prior_variances)
+    assert contracted == pytest.approx(np.array(contractions))
 
 
 def _draw_posteriors(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
@@ -95,9 +102,19 @@ def _remove_parameter(
     return draws, ground_truth
 
 
+def _contract(
+    draws: np.ndarray, ground_truth: np.ndarray, weights: np.ndarray | None = None
+) -> np.ndarray:
+    """The contraction under prior variances of 2,
+    NaN where a parameter is absent, as a padded array holds them.
+    """
+    prior_variances = np.where(np.isnan(ground_truth), np.nan, 2.0)  # (b, p)
+    return recovery.contraction(draws, ground_truth, prior_variances, weights)
+
+
 PER_DATASET = [
     pytest.param(recovery.z_score, id='z-score'),
-    pytest.param(recovery.contraction, id='contraction'),
+    pytest.param(_contract, id='contraction'),
 ]
 
 PADS = [
@@ -165,3 +182,22 @@ def test_invalid_inputs_raise(
 ) -> None:
     with pytest.raises(ValueError):
         metric(*_spoil(where, value))
+
+
+@pytest.mark.parametrize(
+    'value',
+    [
+        pytest.param(0.0, id='a prior variance of 0'),
+        pytest.param(-1.0, id='a negative prior variance'),
+        pytest.param(np.nan, id='a NaN prior variance of a present parameter'),
+        pytest.param(np.inf, id='an infinite prior variance, as of a half-Cauchy prior'),
+    ],
+)
+def test_a_prior_variance_of_a_present_parameter_that_is_not_positive_and_finite_raises(
+    value: float,
+) -> None:
+    draws, ground_truth = _draw_posteriors(np.random.default_rng(15))
+    prior_variances = np.ones((5, 3))  # (b, p)
+    prior_variances[0, 0] = value
+    with pytest.raises(ValueError, match='prior variance'):
+        recovery.contraction(draws, ground_truth, prior_variances)
