@@ -23,7 +23,7 @@ After Ousterhout, *A Philosophy of Software Design*.
 - **One home per fact:** in code and docs, linked from everywhere else. A rule written twice (a
   truncation, an order, a loop's initial state) becomes one function, one named value or a call
   to the module that owns it.
-- **No utils module:** a helper two modules need lives in the module that owns its fact.
+- **Shared helpers:** a helper two modules need lives in `utils`.
 - **No pass-throughs:** call the target directly, not through a method that forwards its
   arguments unchanged.
 - **Pull complexity down:** the module absorbs the awkward case so callers stay simple; a fixed
@@ -95,8 +95,8 @@ After Ousterhout, *A Philosophy of Software Design*.
   community's convention (`np`, `pd`).
 - **Whole modules:** a module that names nothing by its caller (`likelihood.draw`) is imported
   whole, `from <package> import <module>`, so each call says whose it is.
-- **Packages:** `__init__.py` holds no code: it imports the public names from their modules and
-  lists them in `__all__`.
+- **Packages:** `__init__.py` holds no code and at most a one-line docstring: it imports the
+  public names from their modules and lists them in `__all__`.
 - **Modern typing:** `X | Y`, built-in generics, `from __future__ import annotations`.
 - **Fixed options:** `Literal[...]`, a type alias once it repeats.
 - **Config models:** Pydantic, rejecting unknown fields (`extra='forbid'`).
@@ -186,12 +186,13 @@ Prior             draws fixed effects and variance components
 - **Banners:** `# ====` for globals, classes and main, `# ----` for subsections, named in plain
   words, plus one comment line on why the section exists if neither the name nor a class
   docstring below says it.
-- **Order:** the constants, aliases and data classes the steps use come first, each after any
-  function it is built from. Then the classes and public functions bottom up, each after the ones
-  it uses, and each followed by the steps it calls in run order, under a `# ----` banner naming
-  the pipeline or its stage (`url -> archive -> tree`). A step two public functions call follows
-  its first caller, or, in a module without a pipeline, joins the other shared steps under their
-  own banner after the public functions.
+- **Order:** the constants, aliases and data classes several steps use come first, each after any
+  function it is built from, but a data class that one function returns sits just before it.
+  Then the classes and public functions bottom up, each after the ones it uses, and each followed
+  by the steps it calls in run order, under a `# ----` banner naming the pipeline or its stage
+  (`url -> archive -> tree`). A step two public functions call follows its first caller, or, in a
+  module without a pipeline, joins the other shared steps under their own banner after the public
+  functions.
 - **Scripts:** `__main__` reads as the run's table of contents; for a pipeline class it creates
   the class and calls its steps (`puller = Puller(); puller.get_survset(); ...; puller.flush()`).
 
@@ -304,13 +305,20 @@ The words are [`CONTEXT.md`](../CONTEXT.md)'s.
 The modules form layers: each arrow points to a module that imports it, and no import points back.
 
 ```
-agreement -> nulls
+utils -> agreement.marginals -> nulls
+utils -> correctness.calibration
+utils -> correctness.recovery
+agreement.joint
 ```
 
 | module | owns | imported by |
 |---|---|---|
-| `agreement` | how draws are compared with a reference: the SD unit (ddof=1), the refusal of non-finite draws, and C2ST's pooled ranks (a NaN tied below every draw), forest and folds | `nulls`, the package's `__init__` |
+| `agreement.joint` | how draws are compared with a reference as a whole: C2ST's pooled ranks (a NaN tied below every draw), forest and folds | `agreement`'s `__init__` |
+| `agreement.marginals` | how draws are compared with a reference one parameter at a time: the SD unit (ddof=1), the refusal of non-finite draws, and the correlation's absent parameter, where all reference draws are NaN | `nulls`, `agreement`'s `__init__` |
+| `correctness.calibration` | how posteriors are scored by the ranks of their ground truth: the ranks with a tie counted half, the bands on the ranks' lattice with γ from 2,000 simulations, coverage read off the ranks with an edge counted inside, and the coverage errors' fixed levels | `correctness`'s `__init__` |
+| `correctness.recovery` | how posteriors are scored by their means and SDs against the ground truth: the NRMSE over the ground truth's SD (ddof=1), and the contraction over the caller's prior variance per dataset, unclipped, with the refusal of a present parameter's prior variance that is not positive and finite | `correctness`'s `__init__` |
 | `nulls` | a score's floor: the three chain splits with chain 0 in the candidate half, the mean difference averaged by its absolute size and the sigma ratio by its absolute logarithm, the shuffles of the pooled draws at the samples' sizes, and `Comparison` with its refusal of a NaN and its p-value (k + 1)/(B + 1) | the package's `__init__` |
+| `utils` | the helpers the panels share: the draws on axis -2 and their weights on axis -1, the refusal of weights whose shape differs from the draws' without the parameters or that rest on fewer than 2 draws, the weights divided by their sum, a weight of 0 dropping its draw, numpy's mean and SD without weights, each posterior's weighted mean, its SD over 1 - Σw², Pearson's r over the datasets where neither value is NaN, an absent parameter as a NaN ground truth that scores NaN, and the refusal of a non-finite draw of a present parameter or an infinite ground truth | `agreement.marginals`, `correctness` |
 
 ### Changing code
 
@@ -328,7 +336,8 @@ agreement -> nulls
 
 ### Arrays and tensors
 
-- **Shape letters:** `c` counts a reference's chains and `s'` its draws, beside the shared letters.
+- **Shape letters:** `c` counts a reference's chains and `s'` its draws, `g` the points of the bands'
+  grid, `l` the levels of the intervals and `r` the simulations, beside the shared letters.
 - **Input shapes:** commented on each array parameter's line of a public function, one parameter
   per line.
 

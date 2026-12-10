@@ -117,3 +117,12 @@ It knows no model, likelihood, prior or pass mark.
 14. **A user's pin:**
     - A package that installs two users of BayesVet would clash if one pinned an exact version.
     - A test in a user that scores fixed draws against stored numbers catches a change instead.
+
+## Amendment 2026-12-10: weights on the natural scale
+
+- Decision: a function that reads weights takes them on the natural scale, one per draw as
+  (b, s), and divides them by their sum per posterior. A weight of 0 drops its draw, and a
+  negative or non-finite weight raises.
+- Why not log weights, as ArviZ takes them: MetaBeta's importance sampling returns its weights
+  normalized on the natural scale, and a weight that underflowed is exactly 0. A caller would
+  have to take their log, which warns on every 0.

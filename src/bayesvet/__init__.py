@@ -1,7 +1,5 @@
-"""BayesVet scores the draws of a Bayesian method against a reference posterior,
-the ground truth or observed outcomes.
-"""
+"""BayesVet scores a method's draws against a reference, the ground truth or observed outcomes."""
 
-from bayesvet import agreement, nulls
+from bayesvet import agreement, correctness, nulls
 
-__all__ = ['agreement', 'nulls']
+__all__ = ['agreement', 'correctness', 'nulls']
