@@ -55,43 +55,23 @@ def test_unweighted_ranks_equal_k_over_s_exactly() -> None:
     np.testing.assert_array_equal(ranks[:, 0], below / s)
 
 
-def _draw_posteriors(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
-    """Draws of 5 posteriors of 3 parameters and their ground truth,
-    rounded to one decimal so ties are common.
-    """
-    draws = rng.standard_normal((5, 20, 3)).round(1)  # (b, s, p)
-    ground_truth = rng.standard_normal((5, 3)).round(1)  # (b, p)
-    return draws, ground_truth
-
-
-def test_weights_scaled_per_dataset_give_the_same_ranks() -> None:
-    rng = np.random.default_rng(0)
-    draws, ground_truth = _draw_posteriors(rng)
-    weights = rng.random((5, 20))  # (b, s)
+def test_weights_scaled_per_dataset_give_the_same_ranks(
+    posteriors: tuple[np.ndarray, np.ndarray],
+) -> None:
+    draws, ground_truth = posteriors
+    weights = np.random.default_rng(0).random((5, 20))  # (b, s)
     scales = np.array([[1e-3], [0.5], [1.0], [2.0], [1e3]])  # (b, 1)
     ranks = calibration.fractional_ranks(draws, ground_truth, weights * scales)
     assert ranks == pytest.approx(calibration.fractional_ranks(draws, ground_truth, weights))
 
 
-def test_equal_weights_give_the_unweighted_ranks() -> None:
-    draws, ground_truth = _draw_posteriors(np.random.default_rng(1))
+def test_equal_weights_give_the_unweighted_ranks(
+    posteriors: tuple[np.ndarray, np.ndarray],
+) -> None:
+    draws, ground_truth = posteriors
     weights = np.full((5, 20), 7.3)  # (b, s)
     ranks = calibration.fractional_ranks(draws, ground_truth, weights)
     assert ranks == pytest.approx(calibration.fractional_ranks(draws, ground_truth))
-
-
-def _remove_parameter(
-    draws: np.ndarray, ground_truth: np.ndarray, dataset: int, parameter: int, pad: bool = True
-) -> tuple[np.ndarray, np.ndarray]:
-    """Copies of the draws and the ground truth with one parameter absent from one dataset,
-    its draws NaN as a padded array would hold them, or else left as a network's output.
-    """
-    draws = draws.copy()
-    ground_truth = ground_truth.copy()
-    if pad:
-        draws[dataset, :, parameter] = np.nan
-    ground_truth[dataset, parameter] = np.nan
-    return draws, ground_truth
 
 
 def _measure_interval_coverage(
@@ -144,15 +124,15 @@ def test_ranks_on_the_edges_of_the_levels_count_inside(weights: np.ndarray | Non
     np.testing.assert_array_equal(np.diag(shares), 1.0)
 
 
-def test_coverage_counts_only_the_datasets_that_hold_the_parameter() -> None:
-    draws, ground_truth = _draw_posteriors(np.random.default_rng(5))
+def test_coverage_counts_only_the_datasets_that_hold_the_parameter(
+    posteriors: tuple[np.ndarray, np.ndarray], absent: tuple[np.ndarray, np.ndarray]
+) -> None:
     levels = np.array([0.5, 0.8])  # (l,)
-    absent = _remove_parameter(*_remove_parameter(draws, ground_truth, 0, 1), 3, 1)
     shares = calibration.coverage(calibration.fractional_ranks(*absent), levels)
-    ranks = calibration.fractional_ranks(draws, ground_truth)
-    held = calibration.coverage(ranks[[1, 2, 4]], levels)
-    np.testing.assert_array_equal(shares[:, 1], held[:, 1])
-    np.testing.assert_array_equal(shares[:, [0, 2]], calibration.coverage(ranks, levels)[:, [0, 2]])
+    ranks = calibration.fractional_ranks(*posteriors)
+    held = calibration.coverage(ranks[[0, 2, 3, 4]], levels)
+    np.testing.assert_array_equal(shares[:, 2], held[:, 2])
+    np.testing.assert_array_equal(shares[:, :2], calibration.coverage(ranks, levels)[:, :2])
 
 
 def _place_ranks(centered: int, outside: int) -> np.ndarray:
@@ -276,16 +256,11 @@ def test_calibrated_ranks_leave_the_bands_in_about_1_minus_level_of_seeds(b: int
     assert share == pytest.approx(0.05, abs=0.0327)
 
 
-PADS = [
-    pytest.param(True, id='draws padded with NaN'),
-    pytest.param(False, id="draws left as a network's output"),
-]
-
-
-@pytest.mark.parametrize('pad', PADS)
-def test_an_absent_parameter_ranks_nan_and_the_other_datasets_rank_as_without_it(pad: bool) -> None:
-    draws, ground_truth = _draw_posteriors(np.random.default_rng(13))
-    ranks = calibration.fractional_ranks(*_remove_parameter(draws, ground_truth, 1, 2, pad))
+def test_an_absent_parameter_ranks_nan_and_the_other_datasets_rank_as_without_it(
+    posteriors: tuple[np.ndarray, np.ndarray], absent: tuple[np.ndarray, np.ndarray]
+) -> None:
+    draws, ground_truth = posteriors
+    ranks = calibration.fractional_ranks(*absent)
     held = [0, 2, 3, 4]
     assert np.isnan(ranks[1, 2])
     without = calibration.fractional_ranks(draws[held], ground_truth[held])
@@ -294,26 +269,9 @@ def test_an_absent_parameter_ranks_nan_and_the_other_datasets_rank_as_without_it
     np.testing.assert_allclose(ranks[:, :2], whole[:, :2])
 
 
-def _spoil(where: str, value: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Draws, ground truth and weights with one entry of `where` set to `value`."""
-    draws, ground_truth = _draw_posteriors(np.random.default_rng(3))
-    weights = np.ones((5, 20))  # (b, s)
-    spoiled = {'draws': draws, 'ground_truth': ground_truth, 'weights': weights}
-    spoiled[where].flat[0] = value
-    return draws, ground_truth, weights
-
-
-INVALID = [
-    pytest.param('draws', np.nan, id='a NaN draw of a present parameter: a failed sampler'),
-    pytest.param('draws', np.inf, id='an infinite draw'),
-    pytest.param('ground_truth', -np.inf, id='an infinite ground truth'),
-    pytest.param('weights', np.nan, id='a NaN weight'),
-    pytest.param('weights', np.inf, id='an infinite weight'),
-    pytest.param('weights', -0.1, id='a negative weight'),
-]
-
-
-@pytest.mark.parametrize(('where', 'value'), INVALID)
-def test_invalid_inputs_raise(where: str, value: float) -> None:
-    with pytest.raises(ValueError):
-        calibration.fractional_ranks(*_spoil(where, value))
+def test_invalid_inputs_raise(
+    spoiled: tuple[tuple[np.ndarray, np.ndarray, np.ndarray], str],
+) -> None:
+    inputs, message = spoiled
+    with pytest.raises(ValueError, match=message):
+        calibration.fractional_ranks(*inputs)

@@ -1,4 +1,4 @@
-"""The recovery module's seams: the RMSE, NRMSE, bias, correlation, z-score and contraction,
+"""The recovery module's seams: the bias, RMSE, NRMSE, correlation, z-score and contraction,
 each on the draws of b posteriors against their ground truth.
 """
 
@@ -79,29 +79,6 @@ def test_the_z_score_and_contraction_of_two_datasets_match_their_values_worked_b
     assert contracted == pytest.approx(np.array(contractions))
 
 
-def _draw_posteriors(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
-    """Draws of 5 posteriors of 3 parameters and their ground truth,
-    rounded to one decimal so ties are common.
-    """
-    draws = rng.standard_normal((5, 20, 3)).round(1)  # (b, s, p)
-    ground_truth = rng.standard_normal((5, 3)).round(1)  # (b, p)
-    return draws, ground_truth
-
-
-def _remove_parameter(
-    draws: np.ndarray, ground_truth: np.ndarray, dataset: int, parameter: int, pad: bool = True
-) -> tuple[np.ndarray, np.ndarray]:
-    """Copies of the draws and the ground truth with one parameter absent from one dataset,
-    its draws NaN as a padded array would hold them, or else left as a network's output.
-    """
-    draws = draws.copy()
-    ground_truth = ground_truth.copy()
-    if pad:
-        draws[dataset, :, parameter] = np.nan
-    ground_truth[dataset, parameter] = np.nan
-    return draws, ground_truth
-
-
 def _contract(
     draws: np.ndarray, ground_truth: np.ndarray, weights: np.ndarray | None = None
 ) -> np.ndarray:
@@ -117,19 +94,15 @@ PER_DATASET = [
     pytest.param(_contract, id='contraction'),
 ]
 
-PADS = [
-    pytest.param(True, id='draws padded with NaN'),
-    pytest.param(False, id="draws left as a network's output"),
-]
-
 
 @pytest.mark.parametrize('metric', PER_DATASET)
-@pytest.mark.parametrize('pad', PADS)
 def test_an_absent_parameter_scores_nan_and_the_other_datasets_score_as_without_it(
-    metric: Callable[[np.ndarray, np.ndarray], np.ndarray], pad: bool
+    metric: Callable[[np.ndarray, np.ndarray], np.ndarray],
+    posteriors: tuple[np.ndarray, np.ndarray],
+    absent: tuple[np.ndarray, np.ndarray],
 ) -> None:
-    draws, ground_truth = _draw_posteriors(np.random.default_rng(13))
-    scores = metric(*_remove_parameter(draws, ground_truth, 1, 2, pad))
+    draws, ground_truth = posteriors
+    scores = metric(*absent)
     held = [0, 2, 3, 4]
     assert np.isnan(scores[1, 2])
     np.testing.assert_allclose(scores[held, 2], metric(draws[held], ground_truth[held])[:, 2])
@@ -145,43 +118,29 @@ ACROSS_DATASETS = [
 
 
 @pytest.mark.parametrize('metric', ACROSS_DATASETS)
-@pytest.mark.parametrize('pad', PADS)
-def test_the_statistics_across_datasets_count_only_the_datasets_that_hold_the_parameter(
-    metric: Callable[[np.ndarray, np.ndarray], np.ndarray], pad: bool
+def test_the_scores_across_datasets_count_only_the_datasets_that_hold_the_parameter(
+    metric: Callable[[np.ndarray, np.ndarray], np.ndarray],
+    posteriors: tuple[np.ndarray, np.ndarray],
+    absent: tuple[np.ndarray, np.ndarray],
 ) -> None:
-    draws, ground_truth = _draw_posteriors(np.random.default_rng(14))
-    statistics = metric(*_remove_parameter(draws, ground_truth, 1, 2, pad))
+    draws, ground_truth = posteriors
+    scores = metric(*absent)
     held = [0, 2, 3, 4]
-    np.testing.assert_allclose(statistics[2], metric(draws[held], ground_truth[held])[2])
-    np.testing.assert_allclose(statistics[:2], metric(draws, ground_truth)[:2])
+    np.testing.assert_allclose(scores[2], metric(draws[held], ground_truth[held])[2])
+    np.testing.assert_allclose(scores[:2], metric(draws, ground_truth)[:2])
 
 
-def _spoil(where: str, value: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Draws, ground truth and weights with one entry of `where` set to `value`."""
-    draws, ground_truth = _draw_posteriors(np.random.default_rng(3))
-    weights = np.ones((5, 20))  # (b, s)
-    spoiled = {'draws': draws, 'ground_truth': ground_truth, 'weights': weights}
-    spoiled[where].flat[0] = value
-    return draws, ground_truth, weights
+SCORES = [*ACROSS_DATASETS, *PER_DATASET]
 
 
-@pytest.mark.parametrize(
-    ('where', 'value'),
-    [
-        pytest.param('draws', np.nan, id='a NaN draw of a present parameter: a failed sampler'),
-        pytest.param('draws', np.inf, id='an infinite draw'),
-        pytest.param('ground_truth', -np.inf, id='an infinite ground truth'),
-        pytest.param('weights', np.nan, id='a NaN weight'),
-        pytest.param('weights', np.inf, id='an infinite weight'),
-        pytest.param('weights', -0.1, id='a negative weight'),
-    ],
-)
-@pytest.mark.parametrize('metric', [*ACROSS_DATASETS, *PER_DATASET])
+@pytest.mark.parametrize('metric', SCORES)
 def test_invalid_inputs_raise(
-    metric: Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray], where: str, value: float
+    metric: Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray],
+    spoiled: tuple[tuple[np.ndarray, np.ndarray, np.ndarray], str],
 ) -> None:
-    with pytest.raises(ValueError):
-        metric(*_spoil(where, value))
+    inputs, message = spoiled
+    with pytest.raises(ValueError, match=message):
+        metric(*inputs)
 
 
 @pytest.mark.parametrize(
@@ -194,9 +153,9 @@ def test_invalid_inputs_raise(
     ],
 )
 def test_a_prior_variance_of_a_present_parameter_that_is_not_positive_and_finite_raises(
-    value: float,
+    value: float, posteriors: tuple[np.ndarray, np.ndarray]
 ) -> None:
-    draws, ground_truth = _draw_posteriors(np.random.default_rng(15))
+    draws, ground_truth = posteriors
     prior_variances = np.ones((5, 3))  # (b, p)
     prior_variances[0, 0] = value
     with pytest.raises(ValueError, match='prior variance'):
