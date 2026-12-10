@@ -4,11 +4,13 @@ Each posterior holds s draws and optionally one weight per draw (from importance
 The mean and standard deviation (SD) take the draws on axis -2 and their weights on axis -1.
 A NaN ground truth marks a parameter absent from a dataset.
 
-- measure mean (over draws, per dataset and parameter)
-- measure SD (over draws, per dataset and parameter)
-- correlate (Pearson's r over datasets, per parameter)
-- refuse invalid (a non-finite draw of a present parameter or an infinite ground truth)
-- mask absent (NaN wherever a parameter is absent)
+contents:
+---------
+measure_mean     averages each posterior's draws
+measure_sd       measures the SD of each posterior's draws
+correlate        returns Pearson's r over the datasets where neither value is NaN
+refuse_invalid   raises on a non-finite draw of a present parameter or an infinite ground truth
+mask_absent      sets a score to NaN wherever its parameter is absent
 """
 
 from __future__ import annotations
