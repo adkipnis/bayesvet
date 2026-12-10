@@ -1,5 +1,4 @@
-"""summaries.py defines how the weighted draws of many posteriors are summarized,
-for the panels that score them.
+"""summaries.py defines how the weighted draws of many posteriors are summarized.
 
 Each posterior holds s draws and one weight per draw, e.g. from importance sampling.
 - measure mean (each posterior's weighted mean)
@@ -35,10 +34,12 @@ def measure_sd(
     corrections = 1 - np.sum(normalized**2, axis=1)  # (b,)
     if np.any(corrections <= 0):
         raise ValueError("a posterior's weights rest on one draw, which has no SD")
-    deviations = draws - measure_mean(draws, weights)[:, None, :]  # (b, s, p)
+    means = np.einsum('bs,bsp->bp', normalized, draws)  # (b, p)
+    deviations = draws - means[:, None, :]  # (b, s, p)
     # squared in place, which saves an array the size of the draws
     squares = np.square(deviations, out=deviations)  # (b, s, p)
-    return np.sqrt(measure_mean(squares, weights) / corrections[:, None])  # (b, p)
+    variances = np.einsum('bs,bsp->bp', normalized, squares) / corrections[:, None]  # (b, p)
+    return np.sqrt(variances)  # (b, p)
 
 
 def correlate(
