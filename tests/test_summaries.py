@@ -1,4 +1,6 @@
-"""The summaries module's seams: each posterior's weighted mean and SD."""
+"""The summaries module's seams: each posterior's weighted mean and SD, and the weights they
+refuse.
+"""
 
 from __future__ import annotations
 
@@ -24,3 +26,28 @@ def test_the_weighted_mean_and_sd_of_four_draws_match_their_values_worked_by_han
     weights = np.array([[0.1, 0.2, 0.3, 0.4]])  # (b, s)
     assert summaries.measure_mean(draws, weights) == pytest.approx(np.array([[2.0]]))
     assert summaries.measure_sd(draws, weights) == pytest.approx(np.sqrt([[1 / 0.7]]))
+
+
+def test_a_posterior_whose_weights_are_all_0_raises() -> None:
+    """Its weights would drop every draw, and its NaN summaries would read as an absent
+    parameter.
+    """
+    draws = np.zeros((2, 3, 1))  # (b, s, p)
+    weights = np.array([[1.0, 2.0, 3.0], [0.0, 0.0, 0.0]])  # (b, s)
+    with pytest.raises(ValueError, match='all 0'):
+        summaries.measure_mean(draws, weights)
+
+
+@pytest.mark.parametrize(
+    ('draws', 'weights'),
+    [
+        pytest.param(np.zeros((1, 3, 1)), np.array([[0.0, 5.0, 0.0]]), id='weights on one draw'),
+        pytest.param(np.zeros((1, 1, 1)), None, id='a single draw'),
+    ],
+)
+def test_a_posterior_resting_on_one_draw_has_no_sd_and_raises(
+    draws: np.ndarray, weights: np.ndarray | None
+) -> None:
+    """Its 1 - Σw² is 0, and its NaN SD would read as an absent parameter."""
+    with pytest.raises(ValueError, match='one draw'):
+        summaries.measure_sd(draws, weights)
