@@ -43,7 +43,8 @@ def c2st(
     A missing draw is ranked below every observed one.
     """
     pooled = np.concatenate([candidate, reference])  # (s + s', p)
-    labels = np.repeat([0, 1], [len(candidate), len(reference)])  # (s + s',)
+    counts = [len(candidate), len(reference)]
+    labels = np.repeat([0, 1], counts)  # (s + s',)
     # each draw's rank r among the N pooled draws of its parameter, ties averaged, as (r - 1/2)/N,
     # with the missing draws tied below every observed one
     filled = np.where(np.isnan(pooled), -np.inf, pooled)  # (s + s', p)
@@ -54,9 +55,7 @@ def c2st(
     if classifier != 'forest':
         # the MLP's loss weighs both samples alike at unequal sizes,
         # while the forest's AUC barely moves with the weights
-        sizes = np.repeat(
-            [len(candidate), len(reference)], [len(candidate), len(reference)]
-        )  # (s + s',)
+        sizes = np.repeat(counts, counts)  # (s + s',)
         params = {'sample_weight': len(pooled) / (2 * sizes)}
     # the AUC, which a weak classifier lowers less than the accuracy
     # (Bansal et al., 2026, https://arxiv.org/abs/2507.17026).

@@ -17,7 +17,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.stats import wasserstein_distance
 
-from bayesvet import utils
+from bayesvet.utils import correlate, measure_mean, measure_sd
 
 # =====================================================================================
 # the metrics per parameter
@@ -30,8 +30,8 @@ def mean_difference(
 ) -> np.ndarray:
     """The candidate's posterior mean minus the reference's (normalized by reference SDs)."""
     _refuse_non_finite(candidate, reference)
-    difference = candidate.mean(axis=0) - reference.mean(axis=0)  # (p,)
-    return difference / _measure_sd(reference)  # (p,)
+    difference = measure_mean(candidate) - measure_mean(reference)  # (p,)
+    return difference / measure_sd(reference)  # (p,)
 
 
 def sigma_ratio(
@@ -40,7 +40,7 @@ def sigma_ratio(
 ) -> np.ndarray:
     """The candidate's posterior SD over the reference's."""
     _refuse_non_finite(candidate, reference)
-    return _measure_sd(candidate) / _measure_sd(reference)  # (p,)
+    return measure_sd(candidate) / measure_sd(reference)  # (p,)
 
 
 def wasserstein(
@@ -49,11 +49,9 @@ def wasserstein(
 ) -> np.ndarray:
     """The Wasserstein-1 distance per parameter (normalized by reference SDs)."""
     _refuse_non_finite(candidate, reference)
-    p = reference.shape[1]
-    distance = np.empty(p)  # (p,)
-    for parameter in range(p):
-        distance[parameter] = wasserstein_distance(candidate[:, parameter], reference[:, parameter])
-    return distance / _measure_sd(reference)  # (p,)
+    # one distance per parameter, between the columns of the two samples
+    distances = [wasserstein_distance(c, r) for c, r in zip(candidate.T, reference.T, strict=True)]
+    return np.array(distances) / measure_sd(reference)  # (p,)
 
 
 # =====================================================================================
@@ -71,15 +69,11 @@ def correlation(
     A parameter whose reference draws in a dataset are all NaN is absent there,
     and that dataset drops out of its correlation.
     """
-    held = ~np.all(np.isnan(reference), axis=1)  # (b, p)
-    # a failed sampler yields no score, but the draws of an absent parameter are not read
-    for name, sample in (('candidate', candidate), ('reference', reference)):
-        finite = np.isfinite(sample).all(axis=1)  # (b, p)
-        if not np.all(finite | ~held):
-            raise ValueError(f'a draw of the {name} is not finite')
-    candidate_means = utils.measure_mean(candidate)  # (b, p)
-    reference_means = utils.measure_mean(reference)  # (b, p), NaN where absent
-    return utils.correlate(candidate_means, reference_means)  # (p,)
+    absent = np.all(np.isnan(reference), axis=1)  # (b, p)
+    _refuse_non_finite(candidate, reference, absent)
+    candidate_means = measure_mean(candidate)  # (b, p)
+    reference_means = measure_mean(reference)  # (b, p), NaN where absent
+    return correlate(candidate_means, reference_means)  # (p,)
 
 
 # =====================================================================================
@@ -87,13 +81,17 @@ def correlation(
 # =====================================================================================
 
 
-def _refuse_non_finite(candidate: np.ndarray, reference: np.ndarray) -> None:
-    """Raises if a draw is NaN or infinite, since a failed sampler yields no score."""
+def _refuse_non_finite(
+    candidate: np.ndarray,  # (s, p) or (b, s, p)
+    reference: np.ndarray,  # (s', p) or (b, s', p)
+    absent: np.ndarray | bool = False,  # (p,) or (b, p)
+) -> None:
+    """Raises if a draw of a present parameter is NaN or infinite,
+    since a failed sampler yields no score.
+    The draws of an absent parameter are not read.
+    """
     for name, sample in (('candidate', candidate), ('reference', reference)):
-        if not np.all(np.isfinite(sample)):
+        # whether all of a sample's draws of a parameter are finite
+        finite = np.isfinite(sample).all(axis=-2)  # (p,) or (b, p)
+        if not np.all(finite | absent):
             raise ValueError(f'a draw of the {name} is not finite')
-
-
-def _measure_sd(sample: np.ndarray) -> np.ndarray:
-    """A sample's SD per parameter, with ddof=1 as R's sd."""
-    return sample.std(axis=0, ddof=1)  # (p,)
