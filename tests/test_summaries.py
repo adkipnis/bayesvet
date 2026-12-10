@@ -28,26 +28,34 @@ def test_the_weighted_mean_and_sd_of_four_draws_match_their_values_worked_by_han
     assert summaries.measure_sd(draws, weights) == pytest.approx(np.sqrt([[1 / 0.7]]))
 
 
-def test_a_posterior_whose_weights_are_all_0_raises() -> None:
-    """Its weights would drop every draw, and its NaN summaries would read as an absent
-    parameter.
+@pytest.mark.parametrize(
+    'weights',
+    [
+        pytest.param(np.array([[1.0, 2.0, 3.0], [0.0, 0.0, 0.0]]), id='all 0'),
+        pytest.param(np.array([[1.0, 2.0, 3.0], [0.0, 5.0, 0.0]]), id='on one draw'),
+    ],
+)
+def test_weights_resting_on_fewer_than_2_draws_raise(weights: np.ndarray) -> None:
+    """They mark a failed importance sampler, whose summaries would be NaN, read as an absent
+    parameter, or rest on one draw.
     """
     draws = np.zeros((2, 3, 1))  # (b, s, p)
-    weights = np.array([[1.0, 2.0, 3.0], [0.0, 0.0, 0.0]])  # (b, s)
-    with pytest.raises(ValueError, match='all 0'):
+    with pytest.raises(ValueError, match='fewer than 2 draws'):
         summaries.measure_mean(draws, weights)
 
 
-@pytest.mark.parametrize(
-    ('draws', 'weights'),
-    [
-        pytest.param(np.zeros((1, 3, 1)), np.array([[0.0, 5.0, 0.0]]), id='weights on one draw'),
-        pytest.param(np.zeros((1, 1, 1)), None, id='a single draw'),
-    ],
-)
-def test_a_posterior_resting_on_one_draw_has_no_sd_and_raises(
-    draws: np.ndarray, weights: np.ndarray | None
-) -> None:
-    """Its 1 - Σw² is 0, and its NaN SD would read as an absent parameter."""
+def test_a_posterior_of_one_draw_has_no_sd_and_raises() -> None:
+    """Its SD with ddof=1 is NaN, which would read as an absent parameter."""
+    draws = np.zeros((1, 1, 1))  # (b, s, p)
     with pytest.raises(ValueError, match='one draw'):
-        summaries.measure_sd(draws, weights)
+        summaries.measure_sd(draws)
+
+
+def test_weights_that_lack_a_leading_axis_of_the_draws_raise() -> None:
+    """Weights per dataset beside draws per group would broadcast against the groups,
+    and with as many groups as datasets they would give a wrong mean without an error.
+    """
+    draws = np.zeros((3, 3, 4, 1))  # (b, m, s, p)
+    weights = np.ones((3, 4))  # (b, s)
+    with pytest.raises(ValueError, match='shape'):
+        summaries.measure_mean(draws, weights)
