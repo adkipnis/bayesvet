@@ -9,6 +9,8 @@ Three metrics score each posterior marginal:
 - Wasserstein-1 distance or W1 (any difference in distribution, normalized by reference SDs)
 The classifier two-sample test (C2ST) scores the joint posterior, with a random forest (RF-C2ST)
 or a multilayer perceptron (MLP-C2ST).
+Across datasets, the correlation scores whether the candidate's posterior means track the
+reference's.
 
 Each difference names the metric that detects it best as a marginal change,
 then the C2ST that detects it best as a joint change (verdicts in experiments/forms):
@@ -34,6 +36,8 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.neural_network import MLPClassifier
+
+from bayesvet import summaries
 
 # C2ST's classifier: a random forest or a multilayer perceptron
 Classifier = Literal['forest', 'mlp']
@@ -137,6 +141,29 @@ def _build_classifier(classifier: Classifier, seed: int) -> ClassifierMixin:
             # min(200, n) draws, at most 200 epochs, until the training loss gains less than 1e-4
             # for 10 epochs
             return MLPClassifier(learning_rate_init=3e-3, random_state=seed)
+
+
+# =====================================================================================
+# the metric across datasets
+# =====================================================================================
+
+
+def correlation(
+    candidate: np.ndarray,  # (b, s, p)
+    reference: np.ndarray,  # (b, s', p)
+) -> np.ndarray:
+    """Pearson's r of the candidate's posterior means and the reference's across datasets.
+    It is 1 when the candidate's means order and space the datasets as the reference's do,
+    whatever their shift or scale.
+    A parameter whose reference draws in a dataset are all NaN is absent there,
+    and that dataset drops out of its correlation.
+    """
+    held = ~np.all(np.isnan(reference), axis=1)  # (b, p)
+    # each posterior's draws of the parameters its reference holds
+    _refuse_non_finite(candidate.swapaxes(1, 2)[held], reference.swapaxes(1, 2)[held])
+    candidate_means = summaries.measure_mean(candidate)  # (b, p)
+    reference_means = summaries.measure_mean(reference)  # (b, p), NaN where absent
+    return summaries.correlate(candidate_means, reference_means)  # (p,)
 
 
 # =====================================================================================
