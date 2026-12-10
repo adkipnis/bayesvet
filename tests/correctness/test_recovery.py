@@ -5,11 +5,14 @@ each on the draws of b posteriors against their ground truth.
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from bayesvet.correctness import recovery
+
+FIXTURES = Path(__file__).parent.parent / 'fixtures'
 
 
 def _center_draws(ground_truth: np.ndarray, delta: float) -> np.ndarray:
@@ -175,3 +178,33 @@ def test_a_prior_variance_of_a_present_parameter_that_is_not_positive_and_finite
     prior_variances[0, 0] = value
     with pytest.raises(ValueError, match='prior variance'):
         recovery.contraction(draws, ground_truth, prior_variances)
+
+
+WEIGHTINGS = [pytest.param('', id='unweighted'), pytest.param('_weighted', id='weighted')]
+
+
+@pytest.mark.parametrize('suffix', WEIGHTINGS)
+@pytest.mark.parametrize('metric', [*ACROSS_DATASETS, pytest.param(recovery.z_score, id='z-score')])
+def test_the_scores_return_their_stored_numbers(
+    metric: Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray], suffix: str
+) -> None:
+    """Release 0.2.0 scored the stored posteriors once (fixtures/stored.py),
+    so a change of its numbers fails before a minor release.
+    Sums differ between CPUs only in their last digits.
+    """
+    stored = np.load(FIXTURES / 'stored.npz')
+    weights = stored['weights'] if suffix else None
+    scores = metric(stored['draws'], stored['ground_truth'], weights)
+    expected = stored[f'correctness_{metric.__name__}{suffix}']
+    np.testing.assert_allclose(scores, expected, rtol=1e-12)
+
+
+@pytest.mark.parametrize('suffix', WEIGHTINGS)
+def test_the_contraction_returns_its_stored_numbers(suffix: str) -> None:
+    """The contraction reads the stored prior variances besides the posteriors."""
+    stored = np.load(FIXTURES / 'stored.npz')
+    weights = stored['weights'] if suffix else None
+    inputs = stored['draws'], stored['ground_truth'], stored['prior_variances']
+    scores = recovery.contraction(*inputs, weights)
+    expected = stored[f'correctness_contraction{suffix}']
+    np.testing.assert_allclose(scores, expected, rtol=1e-12)

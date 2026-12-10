@@ -275,3 +275,31 @@ def test_invalid_inputs_raise(
     inputs, message = spoiled
     with pytest.raises(ValueError, match=message):
         calibration.fractional_ranks(*inputs)
+
+
+@pytest.mark.parametrize(
+    'suffix', [pytest.param('', id='unweighted'), pytest.param('_weighted', id='weighted')]
+)
+def test_the_calibration_returns_its_stored_numbers(suffix: str) -> None:
+    """Release 0.2.0 scored the stored posteriors once (fixtures/stored.py),
+    so a change of its numbers fails before a minor release.
+    Sums differ between CPUs only in their last digits.
+    """
+    stored = np.load(FIXTURES / 'stored.npz')
+    draws = stored['draws']
+    weights = stored['weights'] if suffix else None
+    ranks = calibration.fractional_ranks(draws, stored['ground_truth'], weights)
+    rng = np.random.default_rng(int(stored['seed']))
+    bands = calibration.simultaneous_bands(ranks, draws.shape[1], rng)
+    scores = {
+        'fractional_ranks': ranks,
+        'bands_gamma': bands.gamma,
+        'bands_lower': bands.lower,
+        'bands_upper': bands.upper,
+        'coverage': calibration.coverage(ranks, stored['levels']),
+        'coverage_error': calibration.coverage_error(ranks),
+        'absolute_coverage_error': calibration.absolute_coverage_error(ranks),
+    }
+    for name, score in scores.items():
+        expected = stored[f'correctness_{name}{suffix}']
+        np.testing.assert_allclose(score, expected, rtol=1e-12, err_msg=name)
