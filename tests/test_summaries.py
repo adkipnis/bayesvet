@@ -59,3 +59,15 @@ def test_weights_that_lack_a_leading_axis_of_the_draws_raise() -> None:
     weights = np.ones((3, 4))  # (b, s)
     with pytest.raises(ValueError, match='shape'):
         summaries.measure_mean(draws, weights)
+
+
+def test_draws_of_groups_give_the_sds_of_their_reshape_to_one_posterior_per_group() -> None:
+    """The mean and SD read the draws on axis -2, so (b, m, s, p) draws of m groups per dataset
+    need no reshape to (b × m, s, p).
+    """
+    rng = np.random.default_rng(0)
+    draws = rng.standard_normal((2, 3, 20, 2))  # (b, m, s, p)
+    weights = rng.random((2, 3, 20))  # (b, m, s)
+    sds = summaries.measure_sd(draws, weights)  # (b, m, p)
+    flat = summaries.measure_sd(draws.reshape(6, 20, 2), weights.reshape(6, 20))  # (b × m, p)
+    np.testing.assert_array_equal(sds, flat.reshape(2, 3, 2))
