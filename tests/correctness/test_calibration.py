@@ -1,20 +1,18 @@
-"""The correctness module's seams: calibration's fractional ranks, simultaneous bands, coverage
-and coverage errors, and recovery's statistics, each on the draws of b posteriors against their
-ground truth.
+"""The calibration module's seams: the fractional ranks, the simultaneous bands, coverage and
+the coverage errors, each on the draws of b posteriors against their ground truth.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import fields
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from bayesvet import correctness
+from bayesvet.correctness import calibration
 
-FIXTURES = Path(__file__).parent / 'fixtures'
+FIXTURES = Path(__file__).parent.parent / 'fixtures'
 
 # four draws of two parameters in one dataset, each ground truth tied with one draw
 DRAWS = np.array([[[0.0, 0.0], [1.0, 1.0], [2.0, 2.0], [3.0, 3.0]]])  # (b, s, p)
@@ -41,7 +39,7 @@ HAND_RANKS = [
 def test_the_ranks_of_four_draws_with_a_tie_match_their_values_worked_by_hand(
     weights: np.ndarray | None, expected: list[float]
 ) -> None:
-    ranks = correctness.fractional_ranks(DRAWS, GROUND_TRUTH, weights)
+    ranks = calibration.fractional_ranks(DRAWS, GROUND_TRUTH, weights)
     assert ranks == pytest.approx(np.array([expected]))
 
 
@@ -59,15 +57,15 @@ def test_weights_scaled_per_dataset_give_the_same_ranks() -> None:
     draws, ground_truth = _draw_posteriors(rng)
     weights = rng.random((5, 20))  # (b, s)
     scales = np.array([[1e-3], [0.5], [1.0], [2.0], [1e3]])  # (b, 1)
-    ranks = correctness.fractional_ranks(draws, ground_truth, weights * scales)
-    assert ranks == pytest.approx(correctness.fractional_ranks(draws, ground_truth, weights))
+    ranks = calibration.fractional_ranks(draws, ground_truth, weights * scales)
+    assert ranks == pytest.approx(calibration.fractional_ranks(draws, ground_truth, weights))
 
 
 def test_equal_weights_give_the_unweighted_ranks() -> None:
     draws, ground_truth = _draw_posteriors(np.random.default_rng(1))
     weights = np.full((5, 20), 7.3)  # (b, s)
-    ranks = correctness.fractional_ranks(draws, ground_truth, weights)
-    assert ranks == pytest.approx(correctness.fractional_ranks(draws, ground_truth))
+    ranks = calibration.fractional_ranks(draws, ground_truth, weights)
+    assert ranks == pytest.approx(calibration.fractional_ranks(draws, ground_truth))
 
 
 def _remove_parameter(
@@ -107,8 +105,8 @@ def test_coverage_equals_the_share_of_ground_truths_inside_the_central_intervals
     draws = rng.standard_normal((200, 20, 2))  # (b, s, p)
     ground_truth = rng.standard_normal((200, 2)) * np.array([1.0, 2.0])  # (b, p)
     levels = np.array([0.55, 0.75, 0.95])  # (l,)
-    ranks = correctness.fractional_ranks(draws, ground_truth)
-    shares = correctness.coverage(ranks, levels)
+    ranks = calibration.fractional_ranks(draws, ground_truth)
+    shares = calibration.coverage(ranks, levels)
     np.testing.assert_allclose(shares, _measure_interval_coverage(draws, ground_truth, levels))
 
 
@@ -122,8 +120,8 @@ def test_ranks_on_the_edges_of_the_levels_count_inside() -> None:
     edges = np.stack([5 * (100 - percents), 5 * (100 + percents)])  # (2, l)
     draws = np.broadcast_to(np.arange(s)[:, None], (2, s, len(percents))).astype(float)  # (2, s, l)
     # half a draw below draw k leaves exactly k draws below
-    ranks = correctness.fractional_ranks(draws, edges - 0.5)  # (2, l)
-    shares = correctness.coverage(ranks, percents / 100)  # (l, l)
+    ranks = calibration.fractional_ranks(draws, edges - 0.5)  # (2, l)
+    shares = calibration.coverage(ranks, percents / 100)  # (l, l)
     np.testing.assert_array_equal(np.diag(shares), 1.0)
 
 
@@ -131,11 +129,11 @@ def test_coverage_counts_only_the_datasets_that_hold_the_parameter() -> None:
     draws, ground_truth = _draw_posteriors(np.random.default_rng(5))
     levels = np.array([0.5, 0.8])  # (l,)
     absent = _remove_parameter(*_remove_parameter(draws, ground_truth, 0, 1), 3, 1)
-    shares = correctness.coverage(correctness.fractional_ranks(*absent), levels)
-    ranks = correctness.fractional_ranks(draws, ground_truth)
-    held = correctness.coverage(ranks[[1, 2, 4]], levels)
+    shares = calibration.coverage(calibration.fractional_ranks(*absent), levels)
+    ranks = calibration.fractional_ranks(draws, ground_truth)
+    held = calibration.coverage(ranks[[1, 2, 4]], levels)
     np.testing.assert_array_equal(shares[:, 1], held[:, 1])
-    np.testing.assert_array_equal(shares[:, [0, 2]], correctness.coverage(ranks, levels)[:, [0, 2]])
+    np.testing.assert_array_equal(shares[:, [0, 2]], calibration.coverage(ranks, levels)[:, [0, 2]])
 
 
 def _place_ranks(centered: int, outside: int) -> np.ndarray:
@@ -166,8 +164,8 @@ def test_the_coverage_errors_match_their_values_worked_by_hand(
     ranks: np.ndarray, signed: float, absolute: float
 ) -> None:
     """The errors average over the levels 0.50, 0.51, ..., 0.99, whose mean is 0.745."""
-    assert correctness.coverage_error(ranks) == pytest.approx([signed], abs=1e-12)
-    assert correctness.absolute_coverage_error(ranks) == pytest.approx([absolute])
+    assert calibration.coverage_error(ranks) == pytest.approx([signed], abs=1e-12)
+    assert calibration.absolute_coverage_error(ranks) == pytest.approx([absolute])
 
 
 @pytest.mark.parametrize(
@@ -183,22 +181,22 @@ def test_the_grid_is_the_lattice_of_the_ranks_thinned_to_at_most_999_points(
     s: int, expected: np.ndarray
 ) -> None:
     ranks = np.array([[0.0], [1.0]])  # (b, p)
-    bands = correctness.simultaneous_bands(ranks, s, np.random.default_rng(0))
+    bands = calibration.simultaneous_bands(ranks, s, np.random.default_rng(0))
     np.testing.assert_allclose(bands.grid, expected)
 
 
 def test_the_ecdf_is_the_share_of_ranks_at_or_below_each_point_of_the_grid() -> None:
     """Ranks from s = 3 draws, read at 1/4, 2/4 and 3/4."""
     ranks = np.array([[0.0, 2 / 3], [1 / 3, 2 / 3], [1 / 3, 1.0], [1.0, 1.0]])  # (b, p)
-    bands = correctness.simultaneous_bands(ranks, 3, np.random.default_rng(0))
+    bands = calibration.simultaneous_bands(ranks, 3, np.random.default_rng(0))
     np.testing.assert_allclose(bands.ecdf, [[0.25, 0.0], [0.75, 0.0], [0.75, 0.5]])
 
 
 def test_one_seed_gives_one_bands() -> None:
     ranks = np.random.default_rng(6).random((40, 3))  # (b, p)
-    first = correctness.simultaneous_bands(ranks, 99, np.random.default_rng(7))
-    second = correctness.simultaneous_bands(ranks, 99, np.random.default_rng(7))
-    for field in fields(correctness.Bands):
+    first = calibration.simultaneous_bands(ranks, 99, np.random.default_rng(7))
+    second = calibration.simultaneous_bands(ranks, 99, np.random.default_rng(7))
+    for field in fields(calibration.Bands):
         np.testing.assert_array_equal(getattr(first, field.name), getattr(second, field.name))
 
 
@@ -220,7 +218,7 @@ def test_gamma_lies_near_bayesplots(count: int, s: int, level: float, expected: 
     The bands' level test below checks what the spread does to the bands.
     """
     ranks = np.full((count, 1), 0.5)  # (b, p)
-    bands = correctness.simultaneous_bands(ranks, s, np.random.default_rng(8), level)
+    bands = calibration.simultaneous_bands(ranks, s, np.random.default_rng(8), level)
     assert bands.gamma == pytest.approx([expected], rel=0.78)
 
 
@@ -228,18 +226,18 @@ def test_the_bands_count_only_the_datasets_that_hold_the_parameter() -> None:
     """The smaller count is simulated first, so it draws what a seed alone would draw."""
     ranks = np.random.default_rng(9).integers(0, 100, (30, 2)) / 99  # (b, p)
     ranks[:10, 1] = np.nan
-    bands = correctness.simultaneous_bands(ranks, 99, np.random.default_rng(10))
-    held = correctness.simultaneous_bands(ranks[10:, [1]], 99, np.random.default_rng(10))
+    bands = calibration.simultaneous_bands(ranks, 99, np.random.default_rng(10))
+    held = calibration.simultaneous_bands(ranks[10:, [1]], 99, np.random.default_rng(10))
     for field in ('ecdf', 'lower', 'upper', 'gamma'):
         np.testing.assert_array_equal(getattr(bands, field)[..., 1], getattr(held, field)[..., 0])
-    whole = correctness.simultaneous_bands(ranks[:, [0]], 99, np.random.default_rng(10))
+    whole = calibration.simultaneous_bands(ranks[:, [0]], 99, np.random.default_rng(10))
     np.testing.assert_array_equal(bands.ecdf[:, 0], whole.ecdf[:, 0])
 
 
 def _leave_bands(b: int, s: int, rng: np.random.Generator) -> bool:
     """Whether the ECDF of b calibrated ranks from s draws leaves its bands anywhere."""
     ranks = rng.integers(0, s + 1, (b, 1)) / s  # (b, p)
-    bands = correctness.simultaneous_bands(ranks, s, rng)
+    bands = calibration.simultaneous_bands(ranks, s, rng)
     return bool(np.any((bands.ecdf < bands.lower) | (bands.upper < bands.ecdf)))
 
 
@@ -259,109 +257,22 @@ def test_calibrated_ranks_leave_the_bands_in_about_1_minus_level_of_seeds(b: int
     assert share == pytest.approx(0.05, abs=0.0327)
 
 
-def _center_draws(ground_truth: np.ndarray, delta: float) -> np.ndarray:
-    """Three draws per posterior, 1 apart around the ground truth plus `delta`,
-    so each posterior mean lies `delta` from its ground truth.
-    """
-    spacing = np.array([-1.0, 0.0, 1.0])[None, :, None]  # (1, s, 1)
-    return ground_truth[:, None, :] + delta + spacing  # (b, s, p)
-
-
-@pytest.mark.parametrize(
-    'delta',
-    [
-        pytest.param(0.0, id='posterior means equal to the ground truth'),
-        pytest.param(0.7, id='a shift up'),
-        pytest.param(-0.7, id='a shift down'),
-    ],
-)
-def test_a_shift_by_delta_gives_bias_delta_rmse_its_size_and_correlation_1(delta: float) -> None:
-    ground_truth = np.random.default_rng(12).standard_normal((6, 2))  # (b, p)
-    draws = _center_draws(ground_truth, delta)
-    assert correctness.bias(draws, ground_truth) == pytest.approx([delta, delta], abs=1e-12)
-    assert correctness.rmse(draws, ground_truth) == pytest.approx([abs(delta)] * 2, abs=1e-12)
-    assert correctness.correlation(draws, ground_truth) == pytest.approx([1.0, 1.0])
-
-
-def test_the_nrmse_is_the_rmse_over_the_ground_truths_sd_with_ddof_1() -> None:
-    """Ground truths 0 and 2 have the SD √2 with ddof=1 and 1 with ddof=0,
-    and a shift by 1 gives the RMSE 1.
-    """
-    ground_truth = np.array([[0.0], [2.0]])  # (b, p)
-    draws = _center_draws(ground_truth, 1.0)
-    assert correctness.nrmse(draws, ground_truth) == pytest.approx([1 / np.sqrt(2)])
-
-
-@pytest.mark.parametrize(
-    ('draws', 'ground_truth', 'z_scores', 'contractions'),
-    [
-        pytest.param(
-            np.array([[[0.0], [2.0], [4.0]], [[3.0], [5.0], [7.0]]]),
-            np.array([[1.0], [7.0]]),
-            [[0.5], [-1.0]],
-            [[7 / 9], [7 / 9]],
-            id='means 2 and 5 with SD 2 against 1 and 7: (2 - 1)/2, (5 - 7)/2, 1 - 4/18',
-        ),
-        pytest.param(
-            np.array([[[0.0], [2.0], [4.0]], [[1.0], [3.0], [5.0]]]),
-            np.array([[2.0], [3.0]]),
-            [[0.0], [0.0]],
-            [[-7.0], [-7.0]],
-            id='SD 2 wider than the ground truths 2 and 3: 1 - 4/0.5 is negative',
-        ),
-    ],
-)
-def test_the_z_score_and_contraction_of_two_datasets_match_their_values_worked_by_hand(
-    draws: np.ndarray, ground_truth: np.ndarray, z_scores: list, contractions: list
-) -> None:
-    """The ground truths' variance across the datasets has ddof=1."""
-    assert correctness.z_score(draws, ground_truth) == pytest.approx(np.array(z_scores))
-    assert correctness.contraction(draws, ground_truth) == pytest.approx(np.array(contractions))
-
-
-PER_DATASET = [
-    pytest.param(correctness.fractional_ranks, id='ranks'),
-    pytest.param(correctness.z_score, id='z-score'),
-    pytest.param(correctness.contraction, id='contraction'),
-]
-
 PADS = [
     pytest.param(True, id='draws padded with NaN'),
     pytest.param(False, id="draws left as a network's output"),
 ]
 
 
-@pytest.mark.parametrize('metric', PER_DATASET)
 @pytest.mark.parametrize('pad', PADS)
-def test_an_absent_parameter_scores_nan_and_the_other_datasets_score_as_without_it(
-    metric: Callable[[np.ndarray, np.ndarray], np.ndarray], pad: bool
-) -> None:
+def test_an_absent_parameter_ranks_nan_and_the_other_datasets_rank_as_without_it(pad: bool) -> None:
     draws, ground_truth = _draw_posteriors(np.random.default_rng(13))
-    scores = metric(*_remove_parameter(draws, ground_truth, 1, 2, pad))
+    ranks = calibration.fractional_ranks(*_remove_parameter(draws, ground_truth, 1, 2, pad))
     held = [0, 2, 3, 4]
-    assert np.isnan(scores[1, 2])
-    np.testing.assert_allclose(scores[held, 2], metric(draws[held], ground_truth[held])[:, 2])
-    np.testing.assert_allclose(scores[:, :2], metric(draws, ground_truth)[:, :2])
-
-
-ACROSS_DATASETS = [
-    pytest.param(correctness.rmse, id='RMSE'),
-    pytest.param(correctness.nrmse, id='NRMSE'),
-    pytest.param(correctness.bias, id='bias'),
-    pytest.param(correctness.correlation, id='correlation'),
-]
-
-
-@pytest.mark.parametrize('metric', ACROSS_DATASETS)
-@pytest.mark.parametrize('pad', PADS)
-def test_the_statistics_across_datasets_count_only_the_datasets_that_hold_the_parameter(
-    metric: Callable[[np.ndarray, np.ndarray], np.ndarray], pad: bool
-) -> None:
-    draws, ground_truth = _draw_posteriors(np.random.default_rng(14))
-    statistics = metric(*_remove_parameter(draws, ground_truth, 1, 2, pad))
-    held = [0, 2, 3, 4]
-    np.testing.assert_allclose(statistics[2], metric(draws[held], ground_truth[held])[2])
-    np.testing.assert_allclose(statistics[:2], metric(draws, ground_truth)[:2])
+    assert np.isnan(ranks[1, 2])
+    without = calibration.fractional_ranks(draws[held], ground_truth[held])
+    whole = calibration.fractional_ranks(draws, ground_truth)
+    np.testing.assert_allclose(ranks[held, 2], without[:, 2])
+    np.testing.assert_allclose(ranks[:, :2], whole[:, :2])
 
 
 def _spoil(where: str, value: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -373,20 +284,17 @@ def _spoil(where: str, value: float) -> tuple[np.ndarray, np.ndarray, np.ndarray
     return draws, ground_truth, weights
 
 
-@pytest.mark.parametrize(
-    ('where', 'value'),
-    [
-        pytest.param('draws', np.nan, id='a NaN draw of a present parameter: a failed sampler'),
-        pytest.param('draws', np.inf, id='an infinite draw'),
-        pytest.param('ground_truth', -np.inf, id='an infinite ground truth'),
-        pytest.param('weights', np.nan, id='a NaN weight'),
-        pytest.param('weights', np.inf, id='an infinite weight'),
-        pytest.param('weights', -0.1, id='a negative weight'),
-    ],
-)
-@pytest.mark.parametrize('metric', [*ACROSS_DATASETS, *PER_DATASET])
-def test_invalid_inputs_raise(
-    metric: Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray], where: str, value: float
-) -> None:
+INVALID = [
+    pytest.param('draws', np.nan, id='a NaN draw of a present parameter: a failed sampler'),
+    pytest.param('draws', np.inf, id='an infinite draw'),
+    pytest.param('ground_truth', -np.inf, id='an infinite ground truth'),
+    pytest.param('weights', np.nan, id='a NaN weight'),
+    pytest.param('weights', np.inf, id='an infinite weight'),
+    pytest.param('weights', -0.1, id='a negative weight'),
+]
+
+
+@pytest.mark.parametrize(('where', 'value'), INVALID)
+def test_invalid_inputs_raise(where: str, value: float) -> None:
     with pytest.raises(ValueError):
-        metric(*_spoil(where, value))
+        calibration.fractional_ranks(*_spoil(where, value))
