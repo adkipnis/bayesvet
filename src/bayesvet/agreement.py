@@ -159,8 +159,11 @@ def correlation(
     and that dataset drops out of its correlation.
     """
     held = ~np.all(np.isnan(reference), axis=1)  # (b, p)
-    # each posterior's draws of the parameters its reference holds
-    _refuse_non_finite(candidate.swapaxes(1, 2)[held], reference.swapaxes(1, 2)[held])
+    # a failed sampler yields no score, but the draws of an absent parameter are not read
+    for name, sample in (('candidate', candidate), ('reference', reference)):
+        finite = np.isfinite(sample).all(axis=1)  # (b, p)
+        if not np.all(finite | ~held):
+            raise ValueError(f'a draw of the {name} is not finite')
     candidate_means = summaries.measure_mean(candidate)  # (b, p)
     reference_means = summaries.measure_mean(reference)  # (b, p), NaN where absent
     return summaries.correlate(candidate_means, reference_means)  # (p,)
