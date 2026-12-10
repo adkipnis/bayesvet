@@ -124,6 +124,19 @@ def test_a_candidate_whose_means_equal_the_references_gives_a_correlation_of_1()
     assert marginals.correlation(candidate, reference) == pytest.approx([1.0, 1.0])
 
 
+def test_weights_of_0_drop_their_draws_from_the_correlation() -> None:
+    """Equal weights would give the unweighted means too, so only dropped draws show that the
+    correlation passes the candidate's weights on.
+    """
+    rng = np.random.default_rng(18)
+    candidate = rng.standard_normal((5, 20, 3))  # (b, s, p)
+    reference = rng.standard_normal((5, 30, 3))  # (b, s', p)
+    weights = np.ones((5, 20))  # (b, s)
+    weights[:, 10:] = 0.0
+    kept = marginals.correlation(candidate[:, :10], reference)
+    np.testing.assert_allclose(marginals.correlation(candidate, reference, weights), kept)
+
+
 def test_a_dataset_whose_reference_draws_are_all_nan_drops_out_of_the_correlation() -> None:
     """The candidate's draws in that dataset are finite, as a network's output, and not read."""
     rng = np.random.default_rng(16)
