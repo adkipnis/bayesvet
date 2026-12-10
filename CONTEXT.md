@@ -36,6 +36,10 @@ Whether a posterior's uncertainty can be trusted, so that the ground truth falls
 **Recovery**:
 How far a posterior's point estimate lies from the ground truth.
 
+**Absent parameter**:
+A parameter some datasets do not hold (e.g. a random effect of a model with fewer groups), marked by a NaN ground truth and left out of every statistic across datasets.
+_Avoid_: missing parameter, masked parameter
+
 **Prediction**:
 How well predictive draws or a pointwise log-likelihood match observed outcomes.
 
