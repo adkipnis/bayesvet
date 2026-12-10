@@ -7,7 +7,7 @@ half along one of twelve axes (six sizes each) and scores it against the referen
 A metric detects a change when its score, averaged over the three splits, exceeds the largest of
 its three null scores (i.e. its scores on the unchanged splits).
 Two methods are compared by their shares of parameters detected, averaged over problems, with a
-bootstrap interval over problems and a margin of 5 points.
+bootstrap interval over tables (whose problems share their data) and a margin of 5 points.
 The PIT distance (based on the probability integral transform) is compared with W1, and the mean
 difference and the sigma ratio are read beside them.
 The random forest is compared with the tuned multilayer perceptron (MLP), each read by the area
@@ -623,7 +623,7 @@ def detect_changes(table: pd.DataFrame) -> pd.DataFrame:
     """
     detected = 100.0 * (table['score'] > table[list(NULLS)].max(axis=1))
     # the rows of a classifier name no parameter, and so no class
-    classes = table['parameter'].dropna().map(_classify_parameter).reindex(table.index)
+    classes = table['parameter'].dropna().map(classify_parameter).reindex(table.index)
     subgroups = (pd.Series('all', index=table.index), classes, _bin_rows(table))
     tables = []
     for labels in subgroups:
@@ -639,7 +639,7 @@ def detect_changes(table: pd.DataFrame) -> pd.DataFrame:
     return pd.concat(tables, ignore_index=True)
 
 
-def _classify_parameter(name: str) -> ParameterClass:
+def classify_parameter(name: str) -> ParameterClass:
     """Classifies a parameter by the name MixedBench gives it."""
     if name.startswith('sd[') or name == 'sigma':
         return 'sd'
@@ -662,6 +662,23 @@ def count_parameters(table: pd.DataFrame) -> pd.Series:
 def bin_problems(p: pd.Series) -> pd.Series:
     """Bins each problem by its number of parameters."""
     return pd.cut(p, bins=P_BINS, labels=P_LABELS).astype(str)
+
+
+def name_tables(problems: pd.Index) -> pd.Index:
+    """Names the table of each problem (i.e. its id without the last part), whose problems share
+    their data.
+    """
+    return problems.str.rsplit('/', n=1).str[0]
+
+
+def resample_tables(problems: pd.Index, rng: np.random.Generator) -> np.ndarray:
+    """Counts how often each bootstrap resample draws each problem: as often as it draws the
+    problem's table, since the problems of a table share their data.
+    """
+    codes, names = pd.factorize(name_tables(problems))  # (n,)
+    tables = len(names)
+    counts = rng.multinomial(tables, np.full(tables, 1 / tables), size=RESAMPLES)
+    return counts[:, codes]  # (resamples, n)
 
 
 def average_shares(shares: pd.DataFrame) -> pd.DataFrame:
@@ -720,7 +737,7 @@ def compare_cells(
 ) -> pd.DataFrame:
     """Computes the lead of the first metric over the second in each cell (i.e. the mean difference
     of their shares over problems, in points), with its 95% percentile bootstrap interval over
-    problems and its verdict.
+    tables and its verdict.
     """
     keys = ['subgroup', 'problem', 'axis', 'size']
     firsts = shares[shares['metric'] == first]
@@ -730,10 +747,9 @@ def compare_cells(
     rows = []
     for subgroup, block in paired.groupby('subgroup'):
         leads = block.pivot(index='problem', columns=['axis', 'size'], values='lead')  # (n, cells)
-        n = len(leads)
-        # each resample counts how often it draws each problem
-        counts = rng.multinomial(n, np.full(n, 1 / n), size=RESAMPLES)  # (resamples, n)
-        means = counts @ leads.to_numpy() / n  # (resamples, cells)
+        weights = resample_tables(leads.index, rng)  # (resamples, n)
+        totals = weights.sum(axis=1, keepdims=True)  # (resamples, 1)
+        means = weights @ leads.to_numpy() / totals  # (resamples, cells)
         lows, highs = np.percentile(means, [2.5, 97.5], axis=0)  # (cells,) each
         for (axis, size), lead, low, high in zip(leads.columns, leads.mean(), lows, highs):
             rows.append(
