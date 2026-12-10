@@ -106,9 +106,8 @@ def contraction(
 ) -> np.ndarray:
     """The relative reduction in variance from the prior to the posterior (Schad et al., 2021).
     It is 1 for a posterior that collapses to a point, 0 for one as wide as the prior and negative
-    for one wider than the prior.
-    Each dataset has a prior variance of its own, since priors may differ across datasets.
-    An absent parameter gets a NaN contraction.
+    for one wider than the prior. Each dataset has a prior variance of its own,
+    since priors may differ across datasets. An absent parameter gets a NaN contraction.
     """
     refuse_invalid(draws, ground_truth)
     # an infinite prior variance, as of a half-Cauchy prior, would give 1 for every posterior
