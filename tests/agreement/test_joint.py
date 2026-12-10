@@ -17,18 +17,14 @@ FIXTURES = Path(__file__).parent.parent / 'fixtures'
 
 
 @st.composite
-def _samples(
-    draw: st.DrawFn, fewest_draws: int = 1, missing: bool = False
-) -> tuple[np.ndarray, np.ndarray]:
-    """A candidate and a reference of `fewest_draws` to 20 whole numbers on 1 to 3 parameters,
-    so ties are common, and NaN among them if `missing`.
+def _samples(draw: st.DrawFn) -> tuple[np.ndarray, np.ndarray]:
+    """A candidate and a reference of 5 to 20 whole numbers or NaN on 1 to 3 parameters,
+    so ties are common.
     """
     p = draw(st.integers(1, 3))
-    values = st.integers(-10, 10).map(float)
-    if missing:
-        values = values | st.just(np.nan)
-    candidate = draw(arrays(np.float64, (draw(st.integers(fewest_draws, 20)), p), elements=values))
-    reference = draw(arrays(np.float64, (draw(st.integers(fewest_draws, 20)), p), elements=values))
+    values = st.integers(-10, 10).map(float) | st.just(np.nan)
+    candidate = draw(arrays(np.float64, (draw(st.integers(5, 20)), p), elements=values))
+    reference = draw(arrays(np.float64, (draw(st.integers(5, 20)), p), elements=values))
     return candidate, reference
 
 
@@ -149,7 +145,7 @@ def test_c2st_ranks_a_missing_value_below_every_value() -> None:
 
 # each example fits ten forests, so a few suffice
 @settings(max_examples=10, deadline=None)
-@given(samples=_samples(fewest_draws=5, missing=True), transform=MONOTONE)
+@given(samples=_samples(), transform=MONOTONE)
 def test_a_monotone_transform_leaves_c2st_unchanged(
     samples: tuple[np.ndarray, np.ndarray], transform: np.ufunc
 ) -> None:
