@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from bayesvet import utils
+from bayesvet.utils import correlate, mask_absent, measure_mean, measure_sd, refuse_invalid
 
 
 def rmse(
@@ -73,10 +73,10 @@ def correlation(
     It is 1 when the posterior means order and space the datasets as the ground truth does,
     whatever their shift or scale.
     """
-    utils.refuse_invalid(draws, ground_truth)
-    means = utils.measure_mean(draws, weights)  # (b, p)
+    refuse_invalid(draws, ground_truth)
+    means = measure_mean(draws, weights)  # (b, p)
     # an absent parameter's NaN ground truth drops its dataset
-    return utils.correlate(means, ground_truth)  # (p,)
+    return correlate(means, ground_truth)  # (p,)
 
 
 def z_score(
@@ -90,7 +90,7 @@ def z_score(
     is off, too narrow, or both.
     """
     errors = _measure_errors(draws, ground_truth, weights)  # (b, p)
-    return errors / utils.measure_sd(draws, weights)  # (b, p)
+    return errors / measure_sd(draws, weights)  # (b, p)
 
 
 def contraction(
@@ -103,12 +103,12 @@ def contraction(
     It is 1 for a posterior without uncertainty, 0 for one as wide as the ground truth's spread,
     and negative for one wider than it.
     """
-    utils.refuse_invalid(draws, ground_truth)
+    refuse_invalid(draws, ground_truth)
     # 1 - the posterior variance over the ground truth's variance
-    variances = utils.measure_sd(draws, weights) ** 2  # (b, p)
+    variances = measure_sd(draws, weights) ** 2  # (b, p)
     spread = _measure_truth_variance(ground_truth)  # (p,)
     contractions = 1 - variances / spread  # (b, p)
-    return utils.mask_absent(contractions, ground_truth)  # (b, p)
+    return mask_absent(contractions, ground_truth)  # (b, p)
 
 
 # =====================================================================================
@@ -121,8 +121,8 @@ def _measure_errors(
     draws: np.ndarray, ground_truth: np.ndarray, weights: np.ndarray | None
 ) -> np.ndarray:
     """Each posterior mean minus its ground truth, NaN where the parameter is absent."""
-    utils.refuse_invalid(draws, ground_truth)
-    return utils.measure_mean(draws, weights) - ground_truth  # (b, p)
+    refuse_invalid(draws, ground_truth)
+    return measure_mean(draws, weights) - ground_truth  # (b, p)
 
 
 def _measure_truth_variance(ground_truth: np.ndarray) -> np.ndarray:
