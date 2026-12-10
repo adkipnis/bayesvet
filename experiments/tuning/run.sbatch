@@ -1,18 +1,16 @@
 #!/bin/bash
-# scores one problem of a part per array task, by one classifier on one axis or on the null.
-# The array index picks the problem within the part, and the rest are flags.
-# Submit one array per classifier and axis from the repo root, with the paths into a MixedBench
-# checkout and the array's range from the part's length in setup.json:
-#   mkdir -p experiments/tuning/work/logs
-#   sbatch --array=0-798 experiments/tuning/run.sbatch --part tuning \
-#       --classifier sbibm-per_parameter-2 --axis null \
-#       --references ~/mixedbench/references/1.1 --work experiments/tuning/work
-# An extension adds `--size <size>` to the array of its axis.
+# scores one round of one problem of suite 1.1 per array task.
+# The array index picks the problem in the order of the folds in setup.json, and the rest are flags.
+# Submit one array per round from the repo root, with the paths into a MixedBench checkout:
+#   mkdir -p experiments/tuning/work/v2/logs
+#   sbatch --array=0-999 experiments/tuning/run.sbatch --round nulls \
+#       --references ~/mixedbench/references/1.1 --work experiments/tuning/work/v2
+# The changes add `--candidate <name>`, one array per candidate within the bound.
 #SBATCH --job-name=tuning
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=2G
 #SBATCH --time=24:00:00
-#SBATCH --output=experiments/tuning/work/logs/%A_%a.log
+#SBATCH --output=experiments/tuning/work/v2/logs/%A_%a.log
 
 # concurrent tasks would race on syncing the shared .venv, so sync it once through Slurm first
 # (`uv sync --group experiments`)
