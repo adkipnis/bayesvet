@@ -1,9 +1,9 @@
-"""summaries.py defines how the weighted draws of many posteriors are summarized.
+"""summaries.py defines optionally weighted location, scale and correlation.
 
-Each posterior holds s draws and one weight per draw, e.g. from importance sampling.
-- measure mean (each posterior's weighted mean)
-- measure SD (each posterior's weighted standard deviation)
-- correlate (Pearson's r of two summaries across the datasets that hold each parameter)
+Each posterior holds s draws and optionally one weight per draw (from importance sampling).
+- measure mean (over samples, per entry and per dataset)
+- measure SD (over samples, per entry and per dataset)
+- correlate (Pearson's r over datasets)
 """
 
 from __future__ import annotations
@@ -12,11 +12,11 @@ import numpy as np
 from scipy.stats import pearsonr
 
 
+# TODO: rewrite all docstrings in the style of agreement.py (and in my voice)
 def measure_mean(
     draws: np.ndarray,  # (b, s, p)
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
-    """Each posterior's weighted mean."""
     normalized = _normalize_weights(weights, draws.shape[:2])  # (b, s)
     return np.einsum('bs,bsp->bp', normalized, draws)  # (b, p)
 
@@ -64,10 +64,6 @@ def correlate(
 
 
 def _normalize_weights(weights: np.ndarray | None, shape: tuple[int, int]) -> np.ndarray:
-    """Each posterior's weights, summing to 1, equal without weights.
-    A weight of 0 drops its draw, and a negative or non-finite weight raises,
-    as do weights that are all 0.
-    """
     if weights is None:
         return np.full(shape, 1 / shape[1])  # (b, s)
     if not np.all(np.isfinite(weights) & (weights >= 0)):
