@@ -1,19 +1,24 @@
-"""recovery.py defines how far a method's posteriors lie from the ground truth.
+"""recovery.py defines functions to check how close a method's posteriors lie to the ground truth.
 
-Each metric takes the draws of b posteriors (one per simulated dataset) and the ground truth each
-dataset was drawn from. The first four score the posterior means across datasets, and the last
-two score each posterior by its mean and standard deviation (SD).
-A parameter absent from a dataset, marked by a NaN ground truth, scores NaN there and drops out
-of the metrics across datasets.
+Parameter recovery asks whether a posterior's point estimate, here its mean, lands near the ground
+truth the dataset was simulated from.
+Across many datasets, the root-mean-square error (RMSE) measures how far the means miss, the bias
+in which direction, and the correlation how faithfully they follow the ground truth.
+Per dataset, the z-score and the contraction also read the posterior's standard deviation (SD).
+The z-score counts how many SDs the mean misses by, and the contraction measures how much the data
+narrowed the prior (Schad et al., 2021).
+Every function optionally takes weights from importance sampling, one per draw.
+A parameter absent from a dataset, marked by a NaN ground truth, scores NaN there and drops out of
+the scores across datasets.
 
 contents:
 ---------
-rmse          scores the posterior means by their root-mean-square error (RMSE)
-nrmse         scores the posterior means by the RMSE over the ground truth's SD
-bias          scores the posterior means by their mean signed error
-correlation   scores the posterior means by Pearson's r with the ground truth
-z_score       scores each posterior by how many SDs its mean lies from the ground truth
-contraction   scores each posterior by how far it narrows the ground truth's spread
+rmse          measures how far the posterior means lie from the ground truth
+nrmse         divides the RMSE by the ground truth's SD, so parameters on different scales compare
+bias          averages the signed errors, so errors of opposite sign cancel
+correlation   measures how faithfully the posterior means follow the ground truth
+z_score       counts the posterior SDs between each posterior mean and its ground truth
+contraction   measures how much each posterior narrows the prior
 """
 
 from __future__ import annotations
@@ -21,6 +26,10 @@ from __future__ import annotations
 import numpy as np
 
 from bayesvet.utils import correlate, mask_absent, measure_mean, measure_sd, refuse_invalid
+
+# =====================================================================================
+# scores across datasets
+# =====================================================================================
 
 
 def rmse(
@@ -47,8 +56,8 @@ def nrmse(
     sits at the ground truth's mean.
     """
     root_mean_square = rmse(draws, ground_truth, weights)  # (p,)
-    spread = np.sqrt(_measure_truth_variance(ground_truth))  # (p,)
-    return root_mean_square / spread  # (p,)
+    truth_sds = np.sqrt(_measure_truth_variance(ground_truth))  # (p,)
+    return root_mean_square / truth_sds  # (p,)
 
 
 def bias(
@@ -61,7 +70,8 @@ def bias(
     It is positive for estimates too high and negative for estimates too low, but errors of
     opposite sign cancel.
     """
-    return np.nanmean(_measure_errors(draws, ground_truth, weights), axis=0)  # (p,)
+    errors = _measure_errors(draws, ground_truth, weights)  # (b, p)
+    return np.nanmean(errors, axis=0)  # (p,)
 
 
 def correlation(
@@ -79,13 +89,17 @@ def correlation(
     return correlate(means, ground_truth)  # (p,)
 
 
+# =====================================================================================
+# scores per dataset
+# =====================================================================================
+
+
 def z_score(
     draws: np.ndarray,  # (b, s, p)
     ground_truth: np.ndarray,  # (b, p)
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
-    """How many posterior SDs each posterior mean lies from its ground truth
-    (Schad, Betancourt & Vasishth, 2021, https://doi.org/10.1037/met0000275).
+    """How many posterior SDs each posterior mean lies from its ground truth.
     It is near 0 for a posterior centered on the ground truth, and far from 0 for a posterior that
     is off, too narrow, or both.
     """
@@ -99,15 +113,14 @@ def contraction(
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
     """How far each posterior narrows the ground truth's spread across datasets, which stands in
-    for the prior (Schad, Betancourt & Vasishth, 2021).
+    for the prior.
     It is 1 for a posterior without uncertainty, 0 for one as wide as the ground truth's spread,
     and negative for one wider than it.
     """
     refuse_invalid(draws, ground_truth)
-    # 1 - the posterior variance over the ground truth's variance
     variances = measure_sd(draws, weights) ** 2  # (b, p)
-    spread = _measure_truth_variance(ground_truth)  # (p,)
-    contractions = 1 - variances / spread  # (b, p)
+    truth_variances = _measure_truth_variance(ground_truth)  # (p,)
+    contractions = 1 - variances / truth_variances  # (b, p)
     return mask_absent(contractions, ground_truth)  # (b, p)
 
 
