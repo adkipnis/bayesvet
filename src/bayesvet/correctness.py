@@ -72,10 +72,11 @@ def fractional_ranks(
     A parameter absent from a dataset gets a NaN rank there.
     """
     _refuse_invalid(draws, ground_truth)
-    normalized = summaries.normalize_weights(weights, draws.shape[:2])  # (b, s)
     truth = ground_truth[:, None, :]  # (b, 1, p)
-    shares = (draws < truth) + (draws == truth) / 2  # (b, s, p)
-    ranks = np.einsum('bs,bsp->bp', normalized, shares)  # (b, p)
+    # a tie counts half; the draws below are added in place, which saves an array of their size
+    shares = (draws == truth) / 2  # (b, s, p)
+    shares += draws < truth
+    ranks = summaries.measure_mean(shares, weights)  # (b, p)
     return np.where(np.isnan(ground_truth), np.nan, ranks)  # (b, p)
 
 
@@ -100,9 +101,10 @@ def simultaneous_bands(
     # one simulation per count of datasets, in ascending order, so one seed gives one Bands
     for count in np.unique(held):
         columns = held == count
-        gamma[columns] = _simulate_gamma(int(count), grid, level, rng)
-        lower[:, columns] = binom.ppf(gamma[columns] / 2, count, grid[:, None]) / count
-        upper[:, columns] = binom.ppf(1 - gamma[columns] / 2, count, grid[:, None]) / count
+        pointwise = _simulate_gamma(int(count), grid, level, rng)
+        gamma[columns] = pointwise
+        lower[:, columns] = (binom.ppf(pointwise / 2, count, grid) / count)[:, None]
+        upper[:, columns] = (binom.ppf(1 - pointwise / 2, count, grid) / count)[:, None]
     return Bands(grid=grid, ecdf=ecdf, lower=lower, upper=upper, gamma=gamma)
 
 
@@ -132,7 +134,12 @@ def _simulate_gamma(count: int, grid: np.ndarray, level: float, rng: np.random.G
     widths = np.diff(grid, prepend=0.0, append=1.0)  # (g + 1,)
     bins = rng.multinomial(count, widths, size=SIMULATIONS)  # (r, g + 1)
     below = np.cumsum(bins[:, :-1], axis=1)  # (r, g)
-    tails = np.minimum(binom.cdf(below, count, grid), binom.sf(below - 1, count, grid))  # (r, g)
+    # each point's two tails at every count below it, computed once and looked up per sample
+    counts = np.arange(count + 1)[:, None]  # (count + 1, 1)
+    at_most = binom.cdf(counts, count, grid)  # (count + 1, g)
+    at_least = binom.sf(counts - 1, count, grid)  # (count + 1, g)
+    points = np.arange(len(grid))  # (g,)
+    tails = np.minimum(at_most[below, points], at_least[below, points])  # (r, g)
     return float(np.quantile(2 * tails.min(axis=1), 1 - level))
 
 
@@ -171,11 +178,6 @@ def absolute_coverage_error(
     return np.abs(_measure_coverage_errors(ranks)).mean(axis=0)  # (p,)
 
 
-def _measure_coverage_errors(ranks: np.ndarray) -> np.ndarray:
-    """Coverage minus level at each of the levels practitioners report."""
-    return coverage(ranks, REPORTED_LEVELS) - REPORTED_LEVELS[:, None]  # (l, p)
-
-
 # =====================================================================================
 # recovery
 # =====================================================================================
@@ -193,14 +195,6 @@ def rmse(
     return np.sqrt(np.nanmean(errors**2, axis=0))  # (p,)
 
 
-def _measure_errors(
-    draws: np.ndarray, ground_truth: np.ndarray, weights: np.ndarray | None
-) -> np.ndarray:
-    """Each posterior mean minus its ground truth, NaN where the parameter is absent."""
-    _refuse_invalid(draws, ground_truth)
-    return summaries.measure_mean(draws, weights) - ground_truth  # (b, p)
-
-
 def nrmse(
     draws: np.ndarray,  # (b, s, p)
     ground_truth: np.ndarray,  # (b, p)
@@ -211,7 +205,7 @@ def nrmse(
     posterior mean sits at the ground truths' mean.
     """
     root_mean_square = rmse(draws, ground_truth, weights)  # (p,)
-    spread = np.nanstd(ground_truth, axis=0, ddof=1)  # (p,)
+    spread = np.sqrt(_measure_truth_variance(ground_truth))  # (p,)
     return root_mean_square / spread  # (p,)
 
 
@@ -267,24 +261,46 @@ def contraction(
     and negative for one wider than it.
     """
     _refuse_invalid(draws, ground_truth)
-    # 1 - the posterior variance over the ground truths' variance with ddof=1
+    # 1 - the posterior variance over the ground truths' variance
     variances = summaries.measure_sd(draws, weights) ** 2  # (b, p)
-    spread = np.nanvar(ground_truth, axis=0, ddof=1)  # (p,)
+    spread = _measure_truth_variance(ground_truth)  # (p,)
     contractions = 1 - variances / spread  # (b, p)
     return np.where(np.isnan(ground_truth), np.nan, contractions)  # (b, p)
 
 
 # =====================================================================================
-# the inputs
+# helpers
 # =====================================================================================
+# the steps that several of the functions above share
 
 
 def _refuse_invalid(draws: np.ndarray, ground_truth: np.ndarray) -> None:
     """Raises on a value no posterior or ground truth can hold, since a failed sampler yields
     no score. A NaN ground truth marks an absent parameter, whose draws are not read.
     """
-    present = ~np.isnan(ground_truth)[:, None, :]  # (b, 1, p)
-    if not np.all(np.isfinite(draws) | ~present):
+    # whether all of a posterior's draws of a parameter are finite
+    finite = np.isfinite(draws).all(axis=1)  # (b, p)
+    if not np.all(finite | np.isnan(ground_truth)):
         raise ValueError('a draw of a present parameter is not finite')
     if np.any(np.isinf(ground_truth)):
         raise ValueError('a ground truth is infinite')
+
+
+def _measure_coverage_errors(ranks: np.ndarray) -> np.ndarray:
+    """Coverage minus level at each of the levels practitioners report."""
+    return coverage(ranks, REPORTED_LEVELS) - REPORTED_LEVELS[:, None]  # (l, p)
+
+
+def _measure_errors(
+    draws: np.ndarray, ground_truth: np.ndarray, weights: np.ndarray | None
+) -> np.ndarray:
+    """Each posterior mean minus its ground truth, NaN where the parameter is absent."""
+    _refuse_invalid(draws, ground_truth)
+    return summaries.measure_mean(draws, weights) - ground_truth  # (b, p)
+
+
+def _measure_truth_variance(ground_truth: np.ndarray) -> np.ndarray:
+    """The variance of each parameter's ground truth across the datasets that hold it,
+    with ddof=1, which stands in for the prior's.
+    """
+    return np.nanvar(ground_truth, axis=0, ddof=1)  # (p,)
