@@ -1,18 +1,17 @@
 """recovery.py defines how far a method's posteriors lie from the ground truth.
 
-Each metric takes the draws of b posteriors, one per simulated dataset, and the ground truth each
-dataset was drawn from.
-Optional weights per draw (from importance sampling) weight each posterior's mean and SD.
-Four metrics score the posterior means across datasets:
+Each metric takes the draws of b posteriors (one per simulated dataset) and the ground truth each
+dataset was drawn from. The first four score the posterior means across datasets, and the last
+two score each posterior by its mean and standard deviation (SD).
+A parameter absent from a dataset, marked by a NaN ground truth, scores NaN there and drops out
+of the metrics across datasets.
+
 - root-mean-square error or RMSE (how far the posterior means lie from the ground truth)
-- normalized RMSE or NRMSE (the RMSE over the ground truth's standard deviation or SD)
+- normalized RMSE or NRMSE (the RMSE over the ground truth's SD)
 - bias (which way the posterior means are off)
 - correlation (whether the posterior means order the datasets as the ground truth does)
-Two metrics score each posterior by its mean and SD:
 - z-score (how many posterior SDs the posterior mean lies from the ground truth)
 - contraction (how far the posterior narrows the ground truth's spread across datasets)
-A parameter absent from a dataset, marked by a NaN ground truth, scores NaN there
-and drops out of the metrics across datasets.
 """
 
 from __future__ import annotations
