@@ -19,5 +19,6 @@ lab/
 experiments/forms/work/
 experiments/tuning/work/
 
-# the tuning's tables, kept for the archive (lab/README.md)
+# the tuning's tables of each round, while the rows of the out-of-fold picks are tracked
 experiments/tuning/*.parquet
+!experiments/tuning/out_of_fold.parquet
