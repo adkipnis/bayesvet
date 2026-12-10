@@ -1,6 +1,4 @@
-"""Correctness scores a method's posteriors against the ground truth of many simulated datasets,
-by their calibration and their recovery.
-"""
+"""Correctness scores posteriors against the ground truth, by calibration and recovery."""
 
 from bayesvet.correctness.calibration import (
     Bands,
