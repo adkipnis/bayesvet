@@ -262,3 +262,58 @@ def test_a_monotone_transform_leaves_c2st_unchanged(
     before = agreement.c2st(candidate, reference, np.random.default_rng(7))
     after = agreement.c2st(transform(candidate), transform(reference), np.random.default_rng(7))
     assert before == after
+
+
+def _surround(means: np.ndarray, offsets: list[float]) -> np.ndarray:
+    """Draws at `offsets` around each posterior's mean, which they leave unchanged."""
+    return means[:, None, :] + np.array(offsets)[None, :, None]  # (b, s, p)
+
+
+def test_a_candidate_whose_means_equal_the_references_gives_a_correlation_of_1() -> None:
+    means = np.random.default_rng(15).standard_normal((6, 2))  # (b, p)
+    candidate = _surround(means, [-2.0, 2.0])
+    reference = _surround(means, [-1.0, 0.0, 1.0])
+    assert agreement.correlation(candidate, reference) == pytest.approx([1.0, 1.0])
+
+
+def test_a_dataset_whose_reference_draws_are_all_nan_drops_out_of_the_correlation() -> None:
+    """The candidate's draws in that dataset are finite, as a network's output, and not read."""
+    rng = np.random.default_rng(16)
+    candidate = rng.standard_normal((5, 20, 3))  # (b, s, p)
+    reference = rng.standard_normal((5, 30, 3))  # (b, s', p)
+    absent = reference.copy()
+    absent[1, :, 2] = np.nan
+    correlations = agreement.correlation(candidate, absent)
+    held = [0, 2, 3, 4]
+    expected = agreement.correlation(candidate[held], reference[held])
+    np.testing.assert_allclose(correlations[2], expected[2])
+    np.testing.assert_allclose(correlations[:2], agreement.correlation(candidate, reference)[:2])
+
+
+def _spoil_datasets(where: str, value: float) -> tuple[np.ndarray, np.ndarray]:
+    """A candidate's and a reference's draws of 5 datasets with one draw of `where` set to
+    `value`, while the reference holds every parameter.
+    """
+    rng = np.random.default_rng(17)
+    samples = {
+        'candidate': rng.standard_normal((5, 20, 3)),
+        'reference': rng.standard_normal((5, 30, 3)),
+    }
+    samples[where][0, 0, 0] = value
+    return samples['candidate'], samples['reference']
+
+
+@pytest.mark.parametrize(
+    ('where', 'value'),
+    [
+        pytest.param('candidate', np.nan, id='a missing draw of the candidate'),
+        pytest.param('reference', np.nan, id='one missing draw among the reference draws'),
+        pytest.param('reference', -np.inf, id='an infinite draw of the reference'),
+    ],
+)
+def test_the_correlation_refuses_a_non_finite_draw_of_a_present_parameter(
+    where: str, value: float
+) -> None:
+    """A failed sampler's NaN or infinity yields no score."""
+    with pytest.raises(ValueError, match='is not finite'):
+        agreement.correlation(*_spoil_datasets(where, value))
