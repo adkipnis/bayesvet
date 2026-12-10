@@ -1,5 +1,6 @@
-"""The correctness module's seams: the fractional ranks, the simultaneous bands, the coverage
-and the coverage errors, each on the draws of b posteriors against their ground truth.
+"""The correctness module's seams: calibration's fractional ranks, simultaneous bands, coverage
+and coverage errors, and recovery's statistics, each on the draws of b posteriors against their
+ground truth.
 """
 
 from __future__ import annotations
@@ -81,14 +82,6 @@ def _remove_parameter(
         draws[dataset, :, parameter] = np.nan
     ground_truth[dataset, parameter] = np.nan
     return draws, ground_truth
-
-
-def test_an_absent_parameter_gets_a_nan_rank_and_leaves_the_others_unchanged() -> None:
-    draws, ground_truth = _draw_posteriors(np.random.default_rng(2))
-    ranks = correctness.fractional_ranks(*_remove_parameter(draws, ground_truth, 1, 2))
-    expected = correctness.fractional_ranks(draws, ground_truth)
-    expected[1, 2] = np.nan
-    np.testing.assert_array_equal(ranks, expected)
 
 
 def _measure_interval_coverage(
@@ -327,6 +320,7 @@ def test_the_z_score_and_contraction_of_two_datasets_match_their_values_worked_b
 
 
 PER_DATASET = [
+    pytest.param(correctness.fractional_ranks, id='ranks'),
     pytest.param(correctness.z_score, id='z-score'),
     pytest.param(correctness.contraction, id='contraction'),
 ]
@@ -375,7 +369,7 @@ def _spoil(where: str, value: float) -> tuple[np.ndarray, np.ndarray, np.ndarray
     draws, ground_truth = _draw_posteriors(np.random.default_rng(3))
     weights = np.ones((5, 20))  # (b, s)
     spoiled = {'draws': draws, 'ground_truth': ground_truth, 'weights': weights}
-    spoiled[where][(0,) * spoiled[where].ndim] = value
+    spoiled[where].flat[0] = value
     return draws, ground_truth, weights
 
 
@@ -390,10 +384,7 @@ def _spoil(where: str, value: float) -> tuple[np.ndarray, np.ndarray, np.ndarray
         pytest.param('weights', -0.1, id='a negative weight'),
     ],
 )
-@pytest.mark.parametrize(
-    'metric',
-    [pytest.param(correctness.fractional_ranks, id='ranks'), *ACROSS_DATASETS, *PER_DATASET],
-)
+@pytest.mark.parametrize('metric', [*ACROSS_DATASETS, *PER_DATASET])
 def test_invalid_inputs_raise(
     metric: Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray], where: str, value: float
 ) -> None:
