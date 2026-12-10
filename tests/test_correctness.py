@@ -23,23 +23,23 @@ HAND_RANKS = [
         None, [0.625, 0.875], id='unweighted: 2 below and 1 tied of 4, 3 below and 1 tied'
     ),
     pytest.param(
-        np.log([[0.1, 0.2, 0.3, 0.4]]),
+        np.array([[0.1, 0.2, 0.3, 0.4]]),
         [0.45, 0.8],
         id='weighted: 0.1 + 0.2 + 0.3/2, 0.1 + 0.2 + 0.3 + 0.4/2',
     ),
     pytest.param(
-        np.array([[-np.inf, np.log(0.2), np.log(0.3), np.log(0.5)]]),
+        np.array([[0.0, 0.2, 0.3, 0.5]]),
         [0.35, 0.75],
-        id='a log weight of -inf drops its draw: 0.2 + 0.3/2, 0.2 + 0.3 + 0.5/2',
+        id='a weight of 0 drops its draw: 0.2 + 0.3/2, 0.2 + 0.3 + 0.5/2',
     ),
 ]
 
 
-@pytest.mark.parametrize(('log_weights', 'expected'), HAND_RANKS)
+@pytest.mark.parametrize(('weights', 'expected'), HAND_RANKS)
 def test_the_ranks_of_four_draws_with_a_tie_match_their_values_worked_by_hand(
-    log_weights: np.ndarray | None, expected: list[float]
+    weights: np.ndarray | None, expected: list[float]
 ) -> None:
-    ranks = correctness.fractional_ranks(DRAWS, GROUND_TRUTH, log_weights)
+    ranks = correctness.fractional_ranks(DRAWS, GROUND_TRUTH, weights)
     assert ranks == pytest.approx(np.array([expected]))
 
 
@@ -52,26 +52,19 @@ def _draw_posteriors(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
     return draws, ground_truth
 
 
-@pytest.mark.parametrize(
-    'shift',
-    [
-        pytest.param(1.5, id='a small shift'),
-        pytest.param(1000.0, id='far above where exp overflows'),
-        pytest.param(-1000.0, id='far below where exp underflows'),
-    ],
-)
-def test_log_weights_shifted_by_a_constant_give_the_same_ranks(shift: float) -> None:
+def test_weights_scaled_per_dataset_give_the_same_ranks() -> None:
     rng = np.random.default_rng(0)
     draws, ground_truth = _draw_posteriors(rng)
-    log_weights = rng.standard_normal((5, 20))  # (b, s)
-    ranks = correctness.fractional_ranks(draws, ground_truth, log_weights + shift)
-    assert ranks == pytest.approx(correctness.fractional_ranks(draws, ground_truth, log_weights))
+    weights = rng.random((5, 20))  # (b, s)
+    scales = np.array([[1e-3], [0.5], [1.0], [2.0], [1e3]])  # (b, 1)
+    ranks = correctness.fractional_ranks(draws, ground_truth, weights * scales)
+    assert ranks == pytest.approx(correctness.fractional_ranks(draws, ground_truth, weights))
 
 
-def test_equal_log_weights_give_the_unweighted_ranks() -> None:
+def test_equal_weights_give_the_unweighted_ranks() -> None:
     draws, ground_truth = _draw_posteriors(np.random.default_rng(1))
-    log_weights = np.full((5, 20), 7.3)  # (b, s)
-    ranks = correctness.fractional_ranks(draws, ground_truth, log_weights)
+    weights = np.full((5, 20), 7.3)  # (b, s)
+    ranks = correctness.fractional_ranks(draws, ground_truth, weights)
     assert ranks == pytest.approx(correctness.fractional_ranks(draws, ground_truth))
 
 
@@ -97,12 +90,12 @@ def test_an_absent_parameter_gets_a_nan_rank_and_leaves_the_others_unchanged() -
 
 
 def _spoil(where: str, value: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Draws, ground truth and log weights with one entry of `where` set to `value`."""
+    """Draws, ground truth and weights with one entry of `where` set to `value`."""
     draws, ground_truth = _draw_posteriors(np.random.default_rng(3))
-    log_weights = np.zeros((5, 20))  # (b, s)
-    spoiled = {'draws': draws, 'ground_truth': ground_truth, 'log_weights': log_weights}
+    weights = np.ones((5, 20))  # (b, s)
+    spoiled = {'draws': draws, 'ground_truth': ground_truth, 'weights': weights}
     spoiled[where][(0,) * spoiled[where].ndim] = value
-    return draws, ground_truth, log_weights
+    return draws, ground_truth, weights
 
 
 @pytest.mark.parametrize(
@@ -111,8 +104,9 @@ def _spoil(where: str, value: float) -> tuple[np.ndarray, np.ndarray, np.ndarray
         pytest.param('draws', np.nan, id='a NaN draw of a present parameter: a failed sampler'),
         pytest.param('draws', np.inf, id='an infinite draw'),
         pytest.param('ground_truth', -np.inf, id='an infinite ground truth'),
-        pytest.param('log_weights', np.nan, id='a NaN log weight'),
-        pytest.param('log_weights', np.inf, id='a log weight of +inf'),
+        pytest.param('weights', np.nan, id='a NaN weight'),
+        pytest.param('weights', np.inf, id='an infinite weight'),
+        pytest.param('weights', -0.1, id='a negative weight'),
     ],
 )
 def test_invalid_inputs_raise(where: str, value: float) -> None:
