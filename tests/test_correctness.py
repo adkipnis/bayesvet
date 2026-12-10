@@ -250,9 +250,10 @@ def _read_bayesplot_gammas() -> list:
 
 @pytest.mark.parametrize(('count', 's', 'level', 'expected'), _read_bayesplot_gammas())
 def test_gamma_lies_near_bayesplots(count: int, s: int, level: float, expected: float) -> None:
-    """γ depends only on the count, s and the level, and its simulation spreads over seeds:
+    """A coarse check that the simulation computes bayesplot's γ, since γ spreads over seeds:
     at b = 1,000, s = 999 and level 0.99 its SD over 50 seeds is 0.26 of its mean,
     and the test allows 3 of those.
+    The bands' level test below checks what the spread does to the bands.
     """
     ranks = np.full((count, 1), 0.5)  # (b, p)
     bands = correctness.simultaneous_bands(ranks, s, np.random.default_rng(8), level)
