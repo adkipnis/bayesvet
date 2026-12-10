@@ -1,10 +1,9 @@
 """calibration.py defines how the uncertainty of a method's posteriors is checked against the
 ground truth.
 
-The fractional ranks take the draws of b posteriors, one per simulated dataset, and the ground
-truth each dataset was drawn from.
-Optional weights per draw (from importance sampling) weight the ranks.
-A calibrated method's ranks are uniform over the datasets.
+The fractional ranks take the draws of b posteriors (one per simulated dataset) and the ground
+truth each dataset was drawn from. A calibrated method's ranks are uniform over the datasets.
+
 Four functions read the ranks:
 - simultaneous bands (whether the ranks' distribution stays where a calibrated method's would)
 - coverage (how often the ground truth falls inside the central intervals at each level)
