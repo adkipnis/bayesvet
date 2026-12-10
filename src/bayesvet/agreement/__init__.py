@@ -1,5 +1,7 @@
-"""Agreement scores a candidate's draws against a reference's draws,
-by their marginals and their joint posterior.
+"""Agreement scores a candidate's draws against a reference, by the marginal posterior of each
+parameter and by the joint posterior of all parameters.
+We compare the marginals by the mean difference, the sigma ratio, the Wasserstein-1 distance
+(W1) and the correlation, and the joint posteriors by the classifier two-sample test (C2ST).
 
 Each difference names the metric that detects it best as a marginal change,
 then the C2ST that detects it best as a joint change (verdicts in experiments/forms):
