@@ -60,7 +60,7 @@ def nrmse(
     guesses the ground truth's average.
     """
     root_mean_square = rmse(draws, ground_truth, weights)  # (p,)
-    truth_sds = np.sqrt(_measure_truth_variance(ground_truth))  # (p,)
+    truth_sds = np.nanstd(ground_truth, axis=0, ddof=1)  # (p,)
     return root_mean_square / truth_sds  # (p,)
 
 
@@ -101,25 +101,29 @@ def z_score(
 def contraction(
     draws: np.ndarray,  # (b, s, p)
     ground_truth: np.ndarray,  # (b, p)
+    prior_variances: np.ndarray,  # (b, p)
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
     """The relative reduction in variance from the prior to the posterior (Schad et al., 2021).
     It is 1 for a posterior that collapses to a point, 0 for one as wide as the prior and negative
     for one wider than the prior.
-    # TODO: take the specified prior (variance) instead of estimating it from the ground truth.
+    Each dataset has a prior variance of its own, since priors may differ across datasets.
     An absent parameter gets a NaN contraction.
     """
     refuse_invalid(draws, ground_truth)
+    # an infinite prior variance, as of a half-Cauchy prior, would give 1 for every posterior
+    valid = np.isfinite(prior_variances) & (prior_variances > 0)  # (b, p)
+    if not np.all(valid | np.isnan(ground_truth)):
+        raise ValueError('a prior variance of a present parameter is not positive and finite')
     variances = measure_sd(draws, weights) ** 2  # (b, p)
-    truth_variances = _measure_truth_variance(ground_truth)  # (p,)
-    contractions = 1 - variances / truth_variances  # (b, p)
+    contractions = 1 - variances / prior_variances  # (b, p)
     return mask_absent(contractions, ground_truth)  # (b, p)
 
 
 # =====================================================================================
 # helpers
 # =====================================================================================
-# the steps that several of the functions above share
+# the step that several of the scores above share
 
 
 def _measure_errors(
@@ -127,7 +131,3 @@ def _measure_errors(
 ) -> np.ndarray:
     refuse_invalid(draws, ground_truth)
     return measure_mean(draws, weights) - ground_truth  # (b, p)
-
-
-def _measure_truth_variance(ground_truth: np.ndarray) -> np.ndarray:
-    return np.nanvar(ground_truth, axis=0, ddof=1)  # (p,)
