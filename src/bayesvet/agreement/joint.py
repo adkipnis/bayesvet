@@ -1,7 +1,12 @@
-"""joint.py defines how a candidate's draws are compared with a reference's draws as a whole.
+"""joint.py defines a function to check how closely the joint posterior of a candidate matches
+that of a reference.
 
-The classifier two-sample test (C2ST) scores the joint posterior, with a random forest (RF-C2ST)
-or a multilayer perceptron (MLP-C2ST).
+The classifier two-sample test (C2ST) trains a classifier to tell two samples apart
+(Lopez-Paz & Oquab, 2017). If both come from the same distribution, the classifier does no
+better than chance.
+Unlike the marginal metrics, C2ST also detects a change in the dependence between parameters
+(e.g. a broken correlation).
+We use a random forest (RF-C2ST) or a multilayer perceptron (MLP-C2ST) as the classifier.
 """
 
 from __future__ import annotations
