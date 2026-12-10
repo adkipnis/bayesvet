@@ -16,7 +16,7 @@ or amortized inference) against a reference posterior, the ground truth or obser
   simulated datasets.
 - **Prediction:** predictive draws or a pointwise log-likelihood against observed outcomes.
 
-> **Beta.** Release 0.1 scores agreement. Correctness and prediction come next.
+> **Beta.** Release 0.2 scores agreement and correctness. Prediction comes next.
 
 ## Install
 
