@@ -1,17 +1,24 @@
 """utils.py defines the helpers the panels share: optionally weighted location, scale and
-correlation.
+correlation, and the ground truth's absent parameters and refusals.
 
 Each posterior holds s draws and optionally one weight per draw (from importance sampling).
 The mean and SD take the draws on axis -2 and their weights on axis -1.
+A NaN ground truth marks a parameter absent from a dataset.
 - measure mean (over draws, per dataset and parameter)
 - measure SD (over draws, per dataset and parameter)
 - correlate (Pearson's r over datasets, per parameter)
+- refuse invalid (a non-finite draw of a present parameter, or an infinite ground truth)
+- mask absent (NaN wherever a parameter is absent)
 """
 
 from __future__ import annotations
 
 import numpy as np
 from scipy.stats import pearsonr
+
+# =====================================================================================
+# weighted draws
+# =====================================================================================
 
 
 def measure_mean(
@@ -59,6 +66,34 @@ def correlate(
         result = pearsonr(estimates[rows, parameter], targets[rows, parameter])
         correlations[parameter] = result.statistic
     return correlations  # (p,)
+
+
+# =====================================================================================
+# the ground truth
+# =====================================================================================
+
+
+def refuse_invalid(
+    draws: np.ndarray,  # (b, s, p)
+    ground_truth: np.ndarray,  # (b, p)
+) -> None:
+    """Raises on a value no posterior or ground truth can hold, since a failed sampler yields
+    no score. A NaN ground truth marks an absent parameter, whose draws are not read.
+    """
+    # whether all of a posterior's draws of a parameter are finite
+    finite = np.isfinite(draws).all(axis=1)  # (b, p)
+    if not np.all(finite | np.isnan(ground_truth)):
+        raise ValueError('a draw of a present parameter is not finite')
+    if np.any(np.isinf(ground_truth)):
+        raise ValueError('a ground truth is infinite')
+
+
+def mask_absent(
+    scores: np.ndarray,  # (b, p)
+    ground_truth: np.ndarray,  # (b, p)
+) -> np.ndarray:
+    """Returns the scores with NaN where the ground truth marks a parameter absent."""
+    return np.where(np.isnan(ground_truth), np.nan, scores)  # (b, p)
 
 
 # =====================================================================================

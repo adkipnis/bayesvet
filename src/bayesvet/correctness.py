@@ -71,14 +71,14 @@ def fractional_ranks(
     A calibrated method's ranks are uniform over the datasets.
     A parameter absent from a dataset gets a NaN rank there.
     """
-    _refuse_invalid(draws, ground_truth)
+    utils.refuse_invalid(draws, ground_truth)
     truth = ground_truth[:, None, :]  # (b, 1, p)
     # a tie counts half
     shares = (draws == truth) / 2  # (b, s, p)
     # the draws below are added in place, which saves an array of their size
     shares += draws < truth
     ranks = utils.measure_mean(shares, weights)  # (b, p)
-    return np.where(np.isnan(ground_truth), np.nan, ranks)  # (b, p)
+    return utils.mask_absent(ranks, ground_truth)  # (b, p)
 
 
 def simultaneous_bands(
@@ -231,7 +231,7 @@ def correlation(
     It is 1 when the posterior means order and space the datasets as the ground truth does,
     whatever their shift or scale.
     """
-    _refuse_invalid(draws, ground_truth)
+    utils.refuse_invalid(draws, ground_truth)
     means = utils.measure_mean(draws, weights)  # (b, p)
     # an absent parameter's NaN ground truth drops its dataset
     return utils.correlate(means, ground_truth)  # (p,)
@@ -261,30 +261,18 @@ def contraction(
     It is 1 for a posterior without uncertainty, 0 for one as wide as the ground truths' spread,
     and negative for one wider than it.
     """
-    _refuse_invalid(draws, ground_truth)
+    utils.refuse_invalid(draws, ground_truth)
     # 1 - the posterior variance over the ground truths' variance
     variances = utils.measure_sd(draws, weights) ** 2  # (b, p)
     spread = _measure_truth_variance(ground_truth)  # (p,)
     contractions = 1 - variances / spread  # (b, p)
-    return np.where(np.isnan(ground_truth), np.nan, contractions)  # (b, p)
+    return utils.mask_absent(contractions, ground_truth)  # (b, p)
 
 
 # =====================================================================================
 # helpers
 # =====================================================================================
 # the steps that several of the functions above share
-
-
-def _refuse_invalid(draws: np.ndarray, ground_truth: np.ndarray) -> None:
-    """Raises on a value no posterior or ground truth can hold, since a failed sampler yields
-    no score. A NaN ground truth marks an absent parameter, whose draws are not read.
-    """
-    # whether all of a posterior's draws of a parameter are finite
-    finite = np.isfinite(draws).all(axis=1)  # (b, p)
-    if not np.all(finite | np.isnan(ground_truth)):
-        raise ValueError('a draw of a present parameter is not finite')
-    if np.any(np.isinf(ground_truth)):
-        raise ValueError('a ground truth is infinite')
 
 
 def _measure_coverage_errors(ranks: np.ndarray) -> np.ndarray:
@@ -296,7 +284,7 @@ def _measure_errors(
     draws: np.ndarray, ground_truth: np.ndarray, weights: np.ndarray | None
 ) -> np.ndarray:
     """Each posterior mean minus its ground truth, NaN where the parameter is absent."""
-    _refuse_invalid(draws, ground_truth)
+    utils.refuse_invalid(draws, ground_truth)
     return utils.measure_mean(draws, weights) - ground_truth  # (b, p)
 
 
