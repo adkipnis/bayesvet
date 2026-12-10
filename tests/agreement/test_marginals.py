@@ -160,6 +160,21 @@ def test_a_dataset_whose_reference_draws_are_all_nan_drops_out_of_the_correlatio
     np.testing.assert_allclose(correlations[:2], marginals.correlation(candidate, reference)[:2])
 
 
+@pytest.mark.parametrize(
+    'suffix', [pytest.param('', id='unweighted'), pytest.param('_weighted', id='weighted')]
+)
+def test_the_correlation_returns_its_stored_numbers(suffix: str) -> None:
+    """Release 0.2.0 scored the stored posteriors against their reference once
+    (fixtures/stored.py), so a change of its numbers fails before a minor release.
+    Sums differ between CPUs only in their last digits.
+    """
+    stored = np.load(FIXTURES / 'stored.npz')
+    weights = stored['weights'] if suffix else None
+    correlations = marginals.correlation(stored['draws'], stored['reference'], weights)
+    expected = stored[f'correlation{suffix}']
+    np.testing.assert_allclose(correlations, expected, rtol=1e-12)
+
+
 def _spoil_datasets(where: str, value: float) -> tuple[np.ndarray, np.ndarray]:
     """A candidate's and a reference's draws of 5 datasets with one draw of `where` set to
     `value`, while the reference holds every parameter.

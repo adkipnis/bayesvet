@@ -1,6 +1,6 @@
 [project]
 name = "bayesvet"
-version = "0.1.0"
+version = "0.2.0"
 description = "Scores the draws of a Bayesian method against a reference posterior, the ground truth or observed outcomes"
 readme = "README.md"
 license = "Apache-2.0"
