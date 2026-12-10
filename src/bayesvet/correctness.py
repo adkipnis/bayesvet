@@ -15,7 +15,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.special import logsumexp
 from scipy.stats import binom
 
 # ranks k/s land on the edges of some levels, and the roundoff of their weighted sum would put
@@ -55,17 +54,17 @@ class Bands:
 def fractional_ranks(
     draws: np.ndarray,  # (b, s, p)
     ground_truth: np.ndarray,  # (b, p)
-    log_weights: np.ndarray | None = None,  # (b, s)
+    weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
     """The weighted share of each posterior's draws below its ground truth, a tie counted half.
     A calibrated method's ranks are uniform over the datasets.
     A parameter absent from a dataset gets a NaN rank there.
     """
-    _refuse_invalid(draws, ground_truth, log_weights)
-    weights = _normalize_weights(log_weights, draws.shape[:2])  # (b, s)
+    _refuse_invalid(draws, ground_truth, weights)
+    normalized = _normalize_weights(weights, draws.shape[:2])  # (b, s)
     truth = ground_truth[:, None, :]  # (b, 1, p)
     shares = (draws < truth) + (draws == truth) / 2  # (b, s, p)
-    ranks = np.einsum('bs,bsp->bp', weights, shares)  # (b, p)
+    ranks = np.einsum('bs,bsp->bp', normalized, shares)  # (b, p)
     return np.where(np.isnan(ground_truth), np.nan, ranks)  # (b, p)
 
 
@@ -172,7 +171,7 @@ def _measure_coverage_errors(ranks: np.ndarray) -> np.ndarray:
 
 
 def _refuse_invalid(
-    draws: np.ndarray, ground_truth: np.ndarray, log_weights: np.ndarray | None
+    draws: np.ndarray, ground_truth: np.ndarray, weights: np.ndarray | None
 ) -> None:
     """Raises on a value no posterior or ground truth can hold, since a failed sampler yields
     no score. A NaN ground truth marks an absent parameter, whose draws are not read.
@@ -182,13 +181,13 @@ def _refuse_invalid(
         raise ValueError('a draw of a present parameter is not finite')
     if np.any(np.isinf(ground_truth)):
         raise ValueError('a ground truth is infinite')
-    # a log weight of -inf is a weight of zero
-    if log_weights is not None and np.any(np.isnan(log_weights) | (log_weights == np.inf)):
-        raise ValueError('a log weight is NaN or +inf')
+    # a weight of 0 drops its draw
+    if weights is not None and not np.all(np.isfinite(weights) & (weights >= 0)):
+        raise ValueError('a weight is negative or not finite')
 
 
-def _normalize_weights(log_weights: np.ndarray | None, shape: tuple[int, int]) -> np.ndarray:
-    """Each dataset's weights, summing to 1, equal without log weights."""
-    if log_weights is None:
+def _normalize_weights(weights: np.ndarray | None, shape: tuple[int, int]) -> np.ndarray:
+    """Each dataset's weights, summing to 1, equal without weights."""
+    if weights is None:
         return np.full(shape, 1 / shape[1])  # (b, s)
-    return np.exp(log_weights - logsumexp(log_weights, axis=1, keepdims=True))  # (b, s)
+    return weights / weights.sum(axis=1, keepdims=True)  # (b, s)
