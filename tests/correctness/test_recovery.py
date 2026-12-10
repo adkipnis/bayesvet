@@ -134,6 +134,21 @@ SCORES = [*ACROSS_DATASETS, *PER_DATASET]
 
 
 @pytest.mark.parametrize('metric', SCORES)
+def test_weights_of_0_drop_their_draws_from_every_score(
+    metric: Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray],
+    posteriors: tuple[np.ndarray, np.ndarray],
+) -> None:
+    """Equal weights would give the unweighted SD too, so only dropped draws show that a score
+    passes its weights on.
+    """
+    draws, ground_truth = posteriors
+    weights = np.ones((5, 20))  # (b, s)
+    weights[:, 10:] = 0.0
+    kept = metric(draws[:, :10], ground_truth, None)
+    np.testing.assert_allclose(metric(draws, ground_truth, weights), kept)
+
+
+@pytest.mark.parametrize('metric', SCORES)
 def test_invalid_inputs_raise(
     metric: Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray],
     spoiled: tuple[tuple[np.ndarray, np.ndarray, np.ndarray], str],
