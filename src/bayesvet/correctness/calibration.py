@@ -1,10 +1,15 @@
-"""calibration.py defines how the uncertainty of a method's posteriors is checked against the
-ground truth.
+"""calibration.py defines functions to check the reliability of posterior uncertainty
+quantification.
 
-The fractional ranks take the draws of b posteriors (one per simulated dataset) and the ground
-truth each dataset was drawn from. A calibrated method's ranks are uniform over the datasets.
-A parameter absent from a dataset, marked by a NaN ground truth, gets a NaN rank there,
-and the functions that read the ranks count only the datasets that hold it.
+Simulation-based calibration (SBC) draws a ground truth from the prior, simulates a dataset from it
+and fits the method's posterior to that dataset
+(Talts et al., 2018, https://arxiv.org/abs/1804.06788).
+An exact posterior holds the ground truth like one more of its draws, which makes the ground truth's
+rank among the draws uniform over many datasets, and ranks piled at both ends, in the middle or at
+one end mark posteriors too narrow, too wide or biased.
+Coverage reads the same ranks as intervals, since the ground truth lies inside the central interval
+at a level when its rank lies within half that level of 1/2, which happens in a share of datasets
+equal to the level for a calibrated method.
 
 contents:
 ---------
@@ -61,6 +66,7 @@ def fractional_ranks(
 ) -> np.ndarray:
     """The weighted share of each posterior's draws below its ground truth (a tie counted half).
     It is 0 for a ground truth below every draw and 1 for one above every draw.
+    A parameter absent from a dataset gets a NaN rank there, which the other functions leave out.
     """
     utils.refuse_invalid(draws, ground_truth)
     truth = ground_truth[:, None, :]  # (b, 1, p)
