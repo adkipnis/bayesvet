@@ -1,12 +1,11 @@
-"""joint.py defines a function to check how closely the joint posterior of a candidate matches
+"""joint.py defines the C2ST which checks how closely the joint posterior of a candidate matches
 that of a reference.
 
 The classifier two-sample test (C2ST) trains a classifier to tell two samples apart
 (Lopez-Paz & Oquab, 2017). If both come from the same distribution, the classifier does no
-better than chance.
-Unlike the marginal metrics, C2ST also detects a change in the dependence between parameters
-(e.g. a broken correlation).
-We use a random forest (RF-C2ST) or a multilayer perceptron (MLP-C2ST) as the classifier.
+better than chance. Unlike the marginal metrics, C2ST also detects a change in the dependence
+between parameters (e.g. a broken correlation). We use a random forest (RF-C2ST) or
+multilayer perceptron (MLP-C2ST) as the classifier.
 """
 
 from __future__ import annotations
@@ -22,12 +21,7 @@ from sklearn.exceptions import ConvergenceWarning
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.neural_network import MLPClassifier
 
-# C2ST's classifier: a random forest or a multilayer perceptron
 Classifier = Literal['forest', 'mlp']
-
-# =====================================================================================
-# the joint metric
-# =====================================================================================
 
 
 def c2st(
