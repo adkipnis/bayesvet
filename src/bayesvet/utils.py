@@ -2,12 +2,11 @@
 
 Each posterior holds s draws and optionally one weight per draw (from importance sampling).
 The mean and standard deviation (SD) take the draws on axis -2 and their weights on axis -1.
-Three functions summarize posteriors:
+A NaN ground truth marks a parameter absent from a dataset.
+
 - measure mean (over draws, per dataset and parameter)
 - measure SD (over draws, per dataset and parameter)
 - correlate (Pearson's r over datasets, per parameter)
-A NaN ground truth marks a parameter absent from a dataset, and two functions guard the ground
-truth:
 - refuse invalid (a non-finite draw of a present parameter or an infinite ground truth)
 - mask absent (NaN wherever a parameter is absent)
 """
