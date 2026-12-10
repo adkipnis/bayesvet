@@ -1,13 +1,14 @@
-"""utils.py defines the helpers the panels share: optionally weighted location, scale and
-correlation, and the ground truth's absent parameters and refusals.
+"""utils.py defines the helpers the panels share.
 
 Each posterior holds s draws and optionally one weight per draw (from importance sampling).
-The mean and SD take the draws on axis -2 and their weights on axis -1.
-A NaN ground truth marks a parameter absent from a dataset.
+The mean and standard deviation (SD) take the draws on axis -2 and their weights on axis -1.
+Three functions summarize posteriors:
 - measure mean (over draws, per dataset and parameter)
 - measure SD (over draws, per dataset and parameter)
 - correlate (Pearson's r over datasets, per parameter)
-- refuse invalid (a non-finite draw of a present parameter, or an infinite ground truth)
+A NaN ground truth marks a parameter absent from a dataset, and two functions guard the ground
+truth:
+- refuse invalid (a non-finite draw of a present parameter or an infinite ground truth)
 - mask absent (NaN wherever a parameter is absent)
 """
 
@@ -77,8 +78,9 @@ def refuse_invalid(
     draws: np.ndarray,  # (b, s, p)
     ground_truth: np.ndarray,  # (b, p)
 ) -> None:
-    """Raises on a value no posterior or ground truth can hold, since a failed sampler yields
-    no score. A NaN ground truth marks an absent parameter, whose draws are not read.
+    """Raises if a draw of a present parameter is NaN or infinite or a ground truth is infinite,
+    since a failed sampler yields no score.
+    The draws of an absent parameter are not read.
     """
     # whether all of a posterior's draws of a parameter are finite
     finite = np.isfinite(draws).all(axis=1)  # (b, p)
@@ -92,7 +94,7 @@ def mask_absent(
     scores: np.ndarray,  # (b, p)
     ground_truth: np.ndarray,  # (b, p)
 ) -> np.ndarray:
-    """Returns the scores with NaN where the ground truth marks a parameter absent."""
+    """Returns the scores, NaN wherever a parameter is absent."""
     return np.where(np.isnan(ground_truth), np.nan, scores)  # (b, p)
 
 
