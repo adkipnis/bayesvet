@@ -310,6 +310,7 @@ agreement -> nulls
 | module | owns | imported by |
 |---|---|---|
 | `agreement` | how draws are compared with a reference: the SD unit (ddof=1), the refusal of non-finite draws, and C2ST's pooled ranks (a NaN tied below every draw), forest and folds | `nulls`, the package's `__init__` |
+| `correctness` | how posteriors are scored against the ground truth: the weights' normalization by their log-sum-exp, absent parameters as a NaN ground truth, the refusal of a non-finite draw of a present parameter, the ranks with a tie counted half, the bands on the ranks' lattice with γ from 2,000 simulations, coverage read off the ranks with an edge counted inside, and the coverage errors' fixed levels | the package's `__init__` |
 | `nulls` | a score's floor: the three chain splits with chain 0 in the candidate half, the mean difference averaged by its absolute size and the sigma ratio by its absolute logarithm, the shuffles of the pooled draws at the samples' sizes, and `Comparison` with its refusal of a NaN and its p-value (k + 1)/(B + 1) | the package's `__init__` |
 
 ### Changing code
@@ -328,7 +329,8 @@ agreement -> nulls
 
 ### Arrays and tensors
 
-- **Shape letters:** `c` counts a reference's chains and `s'` its draws, beside the shared letters.
+- **Shape letters:** `c` counts a reference's chains and `s'` its draws, `g` the points of the bands'
+  grid, `l` the levels of the intervals and `r` the simulations, beside the shared letters.
 - **Input shapes:** commented on each array parameter's line of a public function, one parameter
   per line.
 
