@@ -28,9 +28,9 @@ from scipy.stats import binom
 
 from bayesvet import summaries
 
-# ranks k/s land on the edges of some levels, and the roundoff of their weighted sum would put
-# some of those outside; the tolerance lies far above that roundoff and far below the gap 1/s
-# between ranks
+# ranks k/s land on the edges of some levels, and the roundoff of k/s, of the level or of a
+# weighted sum would put some of those outside
+# the tolerance lies far above that roundoff and far below the gap 1/s between ranks
 EDGE_TOLERANCE = 1e-9
 
 # the levels of the central intervals practitioners report, which the coverage errors average
@@ -73,8 +73,9 @@ def fractional_ranks(
     """
     _refuse_invalid(draws, ground_truth)
     truth = ground_truth[:, None, :]  # (b, 1, p)
-    # a tie counts half; the draws below are added in place, which saves an array of their size
+    # a tie counts half
     shares = (draws == truth) / 2  # (b, s, p)
+    # the draws below are added in place, which saves an array of their size
     shares += draws < truth
     ranks = summaries.measure_mean(shares, weights)  # (b, p)
     return np.where(np.isnan(ground_truth), np.nan, ranks)  # (b, p)
@@ -93,15 +94,15 @@ def simultaneous_bands(
     so their bands are approximate.
     """
     grid = _build_grid(s)  # (g,)
-    held = np.sum(~np.isnan(ranks), axis=0)  # (p,)
-    ecdf = _read_ecdf(ranks, grid) / held  # (g, p)
-    gamma = np.empty(len(held))  # (p,)
+    datasets = np.sum(~np.isnan(ranks), axis=0)  # (p,)
+    ecdf = _read_ecdf(ranks, grid) / datasets  # (g, p)
+    gamma = np.empty(len(datasets))  # (p,)
     lower = np.empty_like(ecdf)  # (g, p)
     upper = np.empty_like(ecdf)  # (g, p)
     # one simulation per count of datasets, in ascending order, so one seed gives one Bands
-    for count in np.unique(held):
-        columns = held == count
-        pointwise = _simulate_gamma(int(count), grid, level, rng)
+    for count in np.unique(datasets).tolist():
+        columns = datasets == count
+        pointwise = _simulate_gamma(count, grid, level, rng)
         gamma[columns] = pointwise
         lower[:, columns] = (binom.ppf(pointwise / 2, count, grid) / count)[:, None]
         upper[:, columns] = (binom.ppf(1 - pointwise / 2, count, grid) / count)[:, None]
@@ -109,8 +110,8 @@ def simultaneous_bands(
 
 
 def _build_grid(s: int) -> np.ndarray:
-    """Every m-th inner point j/(s + 1) of the ranks' lattice, with the smallest m that keeps at
-    most 999, as bayesplot's ppc_pit_ecdf keeps at most 1,000 intervals.
+    """Every step-th inner point j/(s + 1) of the ranks' lattice, with the smallest step that keeps
+    at most 999, as bayesplot's ppc_pit_ecdf keeps at most 1,000 intervals.
     """
     step = s // 1000 + 1
     return np.arange(step, s + 1, step) / (s + 1)  # (g,)
@@ -154,8 +155,8 @@ def coverage(
     distances = np.abs(ranks - 1 / 2)  # (b, p)
     # an absent parameter's NaN rank falls inside no interval and counts in no dataset
     inside = distances <= levels[:, None, None] / 2 + EDGE_TOLERANCE  # (l, b, p)
-    held = np.sum(~np.isnan(ranks), axis=0)  # (p,)
-    return inside.sum(axis=1) / held  # (l, p)
+    datasets = np.sum(~np.isnan(ranks), axis=0)  # (p,)
+    return inside.sum(axis=1) / datasets  # (l, p)
 
 
 def coverage_error(
