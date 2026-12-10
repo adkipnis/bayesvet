@@ -1,13 +1,17 @@
-"""calibration.py defines whether the posteriors of many simulated datasets put their ground
-truth where a calibrated method would.
+"""calibration.py defines how the uncertainty of a method's posteriors is checked against the
+ground truth.
 
-The ranks take the draws of b posteriors, one per dataset, and the ground truth they were drawn
-from, and the other functions read the ranks:
-- fractional ranks (where the ground truth falls within each posterior)
+The fractional ranks take the draws of b posteriors, one per simulated dataset, and the ground
+truth each dataset was drawn from.
+Optional weights per draw (from importance sampling) weight the ranks.
+A calibrated method's ranks are uniform over the datasets.
+Four functions read the ranks:
 - simultaneous bands (whether the ranks' distribution stays where a calibrated method's would)
 - coverage (how often the ground truth falls inside the central intervals at each level)
 - coverage error (whether the intervals are too narrow or too wide, averaged over levels)
 - absolute coverage error (how far coverage lies from the level, averaged over levels)
+A parameter absent from a dataset, marked by a NaN ground truth, gets a NaN rank there,
+and the four functions count only the datasets that hold it.
 """
 
 from __future__ import annotations
@@ -35,9 +39,9 @@ SIMULATIONS = 2000
 @dataclass(frozen=True)
 class Bands:
     """Simultaneous bands around the empirical distribution function (ECDF) of each parameter's
-    ranks, which a calibrated method's ECDF leaves at the bands' level over the whole grid.
-    - grid: the points the ECDF and the bands are read at, the inner points j/(s + 1) of the
-      ranks' lattice, where a calibrated rank falls below a point as often as a uniform value
+    ranks, which a calibrated method's ECDF leaves somewhere on the grid with probability
+    1 - level.
+    - grid: the points the ECDF and the bands are read at, inner points of the ranks' lattice
     - gamma: the pointwise level that gives the simultaneous one, per parameter
     """
 
@@ -53,9 +57,8 @@ def fractional_ranks(
     ground_truth: np.ndarray,  # (b, p)
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
-    """The weighted share of each posterior's draws below its ground truth, a tie counted half.
-    A calibrated method's ranks are uniform over the datasets.
-    A parameter absent from a dataset gets a NaN rank there.
+    """The weighted share of each posterior's draws below its ground truth (a tie counted half).
+    It is 0 for a ground truth below every draw and 1 for one above every draw.
     """
     utils.refuse_invalid(draws, ground_truth)
     truth = ground_truth[:, None, :]  # (b, 1, p)
@@ -73,11 +76,10 @@ def simultaneous_bands(
     rng: np.random.Generator,
     level: float = 0.95,
 ) -> Bands:
-    """Bands around the ECDF of each parameter's ranks from s draws, which a calibrated method's
-    ECDF leaves anywhere on the grid in 1 - level of its simulations
-    (Säilynoja, Bürkner & Vehtari, 2022). Each parameter counts the datasets that hold it.
+    """Simultaneous bands at the given level around the ECDF of each parameter's ranks from s draws
+    (Säilynoja, Bürkner & Vehtari, 2022).
     Weighted ranks leave the lattice and are not exactly uniform under importance sampling,
-    so their bands are approximate.
+    which makes their bands approximate.
     """
     grid = _build_grid(s)  # (g,)
     datasets = np.sum(~np.isnan(ranks), axis=0)  # (p,)
@@ -97,7 +99,8 @@ def simultaneous_bands(
 
 def _build_grid(s: int) -> np.ndarray:
     """Every step-th inner point j/(s + 1) of the ranks' lattice, with the smallest step that keeps
-    at most 999, as bayesplot's ppc_pit_ecdf keeps at most 1,000 intervals.
+    at most 999 points, as bayesplot's ppc_pit_ecdf keeps at most 1,000 intervals.
+    A calibrated rank falls below each point as often as a uniform value does.
     """
     step = s // 1000 + 1
     return np.arange(step, s + 1, step) / (s + 1)  # (g,)
@@ -114,8 +117,8 @@ def _read_ecdf(ranks: np.ndarray, grid: np.ndarray) -> np.ndarray:
 
 
 def _simulate_gamma(count: int, grid: np.ndarray, level: float, rng: np.random.Generator) -> float:
-    """The (1 - level) quantile, over uniform samples of `count` values, of each sample's
-    smallest two-sided binomial tail on the grid.
+    """The pointwise level at which bands around the ECDF of `count` uniform values hold the
+    simultaneous level on the grid.
     """
     # a sample's ECDF on the grid counts its values in the bins between the points
     widths = np.diff(grid, prepend=0.0, append=1.0)  # (g + 1,)
@@ -127,6 +130,7 @@ def _simulate_gamma(count: int, grid: np.ndarray, level: float, rng: np.random.G
     at_least = binom.sf(counts - 1, count, grid)  # (count + 1, g)
     points = np.arange(len(grid))  # (g,)
     tails = np.minimum(at_most[below, points], at_least[below, points])  # (r, g)
+    # the (1 - level) quantile of each sample's smallest two-sided tail
     return float(np.quantile(2 * tails.min(axis=1), 1 - level))
 
 
@@ -134,9 +138,10 @@ def coverage(
     ranks: np.ndarray,  # (b, p)
     levels: np.ndarray,  # (l,)
 ) -> np.ndarray:
-    """The share of datasets whose ground truth lies inside the posterior's central interval
-    at each level, read off the ranks.
-    A calibrated method's coverage equals the level.
+    """The share of datasets whose ground truth lies inside the posterior's central interval at each
+    level, read off the ranks.
+    It equals the level for a calibrated method.
+    A rank on an interval's edge counts inside.
     """
     distances = np.abs(ranks - 1 / 2)  # (b, p)
     # an absent parameter's NaN rank falls inside no interval and counts in no dataset
@@ -148,9 +153,9 @@ def coverage(
 def coverage_error(
     ranks: np.ndarray,  # (b, p)
 ) -> np.ndarray:
-    """The mean of coverage minus level over the levels 0.50, 0.51, ..., 0.99.
-    It is negative for intervals too narrow, positive for intervals too wide and 0 for a
-    calibrated method, but errors of opposite sign at different levels cancel.
+    """The mean of coverage minus level over the levels 0.50 to 0.99, in steps of 0.01.
+    It is 0 for a calibrated method, negative for intervals too narrow and positive for intervals
+    too wide, but errors of opposite sign at different levels cancel.
     """
     return _measure_coverage_errors(ranks).mean(axis=0)  # (p,)
 
@@ -158,8 +163,9 @@ def coverage_error(
 def absolute_coverage_error(
     ranks: np.ndarray,  # (b, p)
 ) -> np.ndarray:
-    """The mean of the absolute difference between coverage and level over the levels 0.50,
-    0.51, ..., 0.99, so that errors of opposite sign do not cancel.
+    """The mean of the absolute value of coverage minus level over the levels 0.50 to 0.99,
+    in steps of 0.01.
+    It lies near 0 for a calibrated method, and errors of opposite sign do not cancel.
     Its floor grows as the datasets grow fewer, so methods compare at equal b.
     """
     return np.abs(_measure_coverage_errors(ranks)).mean(axis=0)  # (p,)
