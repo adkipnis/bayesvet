@@ -77,7 +77,6 @@ class _Arms:
 
     once: prediction.Loo
     twice: prediction.Loo
-    khat_proposal: np.ndarray  # (r,), the k̂ of the first smoothing
     changed: np.ndarray  # (r,), whether the first smoothing changed the weights
 
 
@@ -91,12 +90,12 @@ def _run_arms(draws: int, scale: float, shift: float) -> _Arms:
     log_ratios, log_likelihood = _draw_proposal(regression, draws, scale, shift)
     raw = np.exp(log_ratios - log_ratios.max(axis=1, keepdims=True))  # (r, s)
     # psislw smooths the log weights -ary
-    log_smoothed, khat_proposal = array_stats.psislw(-log_ratios, axis=-1)  # (r, s), (r,)
+    log_smoothed, _ = array_stats.psislw(-log_ratios, axis=-1)  # (r, s)
     log_raw = log_ratios - np.log(raw.sum(axis=1, keepdims=True))  # (r, s)
     changed = np.abs(log_smoothed - log_raw).max(axis=1) > 1e-9  # (r,)
     once = prediction.loo(log_likelihood, raw, pointwise=True)
     twice = prediction.loo(log_likelihood, np.exp(log_smoothed), pointwise=True)
-    return _Arms(once, twice, khat_proposal, changed)
+    return _Arms(once, twice, changed)
 
 
 def _draw_proposal(
