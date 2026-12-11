@@ -13,6 +13,7 @@ measure_sd         measures the SD of each posterior's draws
 correlate          returns Pearson's r over the datasets where neither value is NaN
 refuse_invalid     raises on a non-finite draw of a present value or an infinite ground truth
 mask_absent        sets a score to NaN wherever its parameter or outcome is absent
+average_present    averages each dataset's scores over its present outcomes
 """
 
 from __future__ import annotations
@@ -115,3 +116,14 @@ def mask_absent(
     Outcomes take the place of the ground truth, NaN wherever an outcome is absent.
     """
     return np.where(np.isnan(ground_truth), np.nan, scores)  # (b, p)
+
+
+def average_present(
+    scores: np.ndarray,  # (b, n)
+) -> np.ndarray:
+    """Returns each dataset's mean score over its present outcomes, NaN for a dataset without
+    one.
+    """
+    counts = np.count_nonzero(~np.isnan(scores), axis=1)  # (b,)
+    sums = np.nansum(scores, axis=1)  # (b,)
+    return np.divide(sums, counts, out=np.full(sums.shape, np.nan), where=counts > 0)  # (b,)

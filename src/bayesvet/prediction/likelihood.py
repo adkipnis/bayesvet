@@ -26,7 +26,7 @@ import numpy as np
 from arviz_stats.base import array_stats
 from scipy.special import logsumexp
 
-from bayesvet.utils import normalize_weights
+from bayesvet.utils import average_present, normalize_weights
 
 # =====================================================================================
 # the log score
@@ -46,7 +46,7 @@ def nll(
     log_densities = _measure_log_densities(log_likelihood, weights)  # (b, n)
     if pointwise:
         return -log_densities  # (b, n)
-    return -_average_present(log_densities)  # (b,)
+    return -average_present(log_densities)  # (b,)
 
 
 def elpd(
@@ -134,7 +134,7 @@ def loo(
     khat[datasets, outcomes] = np.where(np.isnan(khats), np.inf, khats)
     if pointwise:
         return Loo(nll=-log_densities, elpd=log_densities, khat=khat)
-    return Loo(nll=-_average_present(log_densities), elpd=_sum_present(log_densities), khat=khat)
+    return Loo(nll=-average_present(log_densities), elpd=_sum_present(log_densities), khat=khat)
 
 
 # =====================================================================================
@@ -174,9 +174,3 @@ def _sum_present(log_densities: np.ndarray) -> np.ndarray:
     present = ~np.isnan(log_densities)  # (b, n)
     sums = np.nansum(log_densities, axis=1)  # (b,)
     return np.where(present.any(axis=1), sums, np.nan)  # (b,)
-
-
-def _average_present(log_densities: np.ndarray) -> np.ndarray:
-    counts = np.count_nonzero(~np.isnan(log_densities), axis=1)  # (b,)
-    sums = np.nansum(log_densities, axis=1)  # (b,)
-    return np.divide(sums, counts, out=np.full(sums.shape, np.nan), where=counts > 0)  # (b,)
