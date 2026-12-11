@@ -106,8 +106,9 @@ def refuse_invalid(
     Predictive draws and their outcomes take the place of the draws and the ground truth, with n
     outcomes in place of p parameters.
     """
-    # whether all of a posterior's draws of a parameter are finite
-    finite = np.isfinite(draws).all(axis=1)  # (b, p)
+    # whether all of a posterior's draws of a parameter are finite: a NaN or an infinite draw
+    # makes its largest or its smallest draw not finite
+    finite = np.isfinite(draws.max(axis=1)) & np.isfinite(draws.min(axis=1))  # (b, p)
     if not np.all(finite | np.isnan(ground_truth)):
         raise ValueError('a draw of a present parameter or outcome is not finite')
     if np.any(np.isinf(ground_truth)):
