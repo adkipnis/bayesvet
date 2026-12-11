@@ -323,7 +323,8 @@ agreement.joint
 ### Changing code
 
 - **Library first:** a computation a dependency already offers (ranks, a distance) calls it, not
-  a hand-written version.
+  a hand-written version. A version of our own replaces it only if it runs much faster, with a
+  test that it matches the library up to numeric noise.
 - **Moved code:** code moved from one of our own repositories cites nothing, since the commit that
   moves it names the source.
 
