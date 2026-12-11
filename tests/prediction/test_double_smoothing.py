@@ -20,8 +20,6 @@ from scipy.stats import multivariate_normal, norm
 
 from bayesvet import prediction
 
-pytestmark = pytest.mark.slow
-
 SEEDS = 50
 PLANTED = -1  # the outcome of high leverage and a residual of 3 SDs
 
