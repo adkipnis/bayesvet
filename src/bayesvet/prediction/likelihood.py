@@ -118,17 +118,15 @@ def loo(
     # of an approximate posterior
     log_weights = log_normalize_weights(weights, log_likelihood.shape[:-1])  # (b, s)
     corrections = log_weights - log_weights.max(axis=1, keepdims=True)  # (b, s)
-    scores = np.empty(len(datasets))  # (present outcomes,)
-    khats = np.empty(len(datasets))  # (present outcomes,)
+    # an absent outcome keeps NaN
+    log_densities = np.full(present.shape, np.nan)  # (b, n)
+    khat = np.full(present.shape, np.nan)  # (b, n)
     for chunk in split_chunks(len(datasets), draws):
         rows = log_likelihood[datasets[chunk], :, outcomes[chunk]]  # (chunk, s)
         row_corrections = corrections[datasets[chunk]]  # (chunk, s)
-        scores[chunk], khats[chunk] = _score_rows(rows, row_corrections)
-    log_densities = np.full(present.shape, np.nan)  # (b, n)
-    log_densities[datasets, outcomes] = scores
-    khat = np.full(present.shape, np.nan)  # (b, n)
-    # a k̂ that PSIS cannot fit is inf, as in R's loo, so that NaN marks an absent outcome
-    khat[datasets, outcomes] = np.where(np.isnan(khats), np.inf, khats)
+        scores, khats = _score_rows(rows, row_corrections)  # (chunk,), (chunk,)
+        log_densities[datasets[chunk], outcomes[chunk]] = scores
+        khat[datasets[chunk], outcomes[chunk]] = khats
     if pointwise:
         return Loo(nll=-log_densities, elpd=log_densities, khat=khat)
     return Loo(nll=-average_present(log_densities), elpd=sum_present(log_densities), khat=khat)
@@ -162,7 +160,7 @@ def _score_rows(rows: np.ndarray, corrections: np.ndarray) -> tuple[np.ndarray, 
 
 def _smooth_tails(log_ratios: np.ndarray) -> np.ndarray:
     """Replaces the largest log ratios of each row, in place, by the quantiles of a Pareto tail
-    fitted to them, and returns its k̂, NaN where the tail cannot be fitted.
+    fitted to them, and returns its k̂, inf where the tail cannot be fitted.
     """
     draws = log_ratios.shape[1]
     # the tail's length at r_eff = 1 (Vehtari et al., 2024, appendix G)
@@ -200,7 +198,7 @@ def _fit_pareto(exceedances: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Returns the shape k̂ and scale σ of a generalized Pareto distribution fitted to each row's
     sorted exceedances, by the empirical Bayes estimate of Zhang & Stephens (2009) with the prior
     on k̂ of Vehtari et al. (2024).
-    A row whose first quartile equals its minimum gets NaN, and one whose fit fails k̂ = inf.
+    A row whose first quartile equals its minimum, or whose fit fails, gets k̂ = inf.
     """
     tail_draws = exceedances.shape[1]
     grid_points = 30 + int(tail_draws**0.5)
@@ -224,8 +222,8 @@ def _fit_pareto(exceedances: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     sigmas = -kappas / b_means  # (chunk,)
     # the prior N(0.5, ·) on k̂, worth 10 observations
     kappas = (tail_draws * kappas + 10 * 0.5) / (tail_draws + 10)
-    kappas = np.where(np.isnan(kappas), np.inf, kappas)
-    khats = np.where(fittable, kappas, np.nan)  # (chunk,)
+    # a k̂ that PSIS cannot fit is inf, as in R's loo, so that NaN marks an absent outcome
+    khats = np.where(fittable & ~np.isnan(kappas), kappas, np.inf)  # (chunk,)
     return khats, np.where(fittable, sigmas, np.nan)  # (chunk,), (chunk,)
 
 
