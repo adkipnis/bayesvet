@@ -171,6 +171,7 @@ def _compared_at(
     return comparison.statistic, comparison.null.tolist()
 
 
+@pytest.mark.slow
 def test_one_generator_seed_gives_one_comparison() -> None:
     """The generator drives the shuffles and, through functools.partial, C2ST's forest and folds.
     Each C2ST fits five forests, so two permutations suffice.

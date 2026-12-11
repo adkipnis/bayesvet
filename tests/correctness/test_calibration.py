@@ -240,6 +240,7 @@ def _leave_bands(b: int, s: int, rng: np.random.Generator) -> bool:
     return bool(np.any((bands.ecdf < bands.lower) | (bands.upper < bands.ecdf)))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ('b', 's'),
     [
