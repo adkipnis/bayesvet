@@ -16,7 +16,6 @@ import numpy as np
 from arviz_stats.base import array_stats
 
 from bayesvet import prediction
-from bayesvet.prediction.likelihood import _find_present
 from bayesvet.utils import normalize_weights
 
 KINDS = ['exact', 'heavier tails', 'proposal']
@@ -52,6 +51,19 @@ def loo_by_arviz_stats(log_likelihood: np.ndarray, weights: np.ndarray | None) -
     khat = np.full(present.shape, np.nan)  # (b, n)
     khat[datasets, outcomes] = np.where(np.isnan(khats), np.inf, khats)
     return prediction.Loo(nll=-elpd, elpd=elpd, khat=khat)
+
+
+def _find_present(log_likelihood: np.ndarray) -> np.ndarray:
+    """Returns which outcomes are present, and raises if a log-likelihood is NaN in only some
+    draws or +inf, since a failed model yields no score.
+    """
+    nan = np.isnan(log_likelihood)  # (b, s, n)
+    absent = nan.all(axis=1)  # (b, n)
+    if np.any(nan.any(axis=1) & ~absent):
+        raise ValueError('a log-likelihood is NaN in only some draws')
+    if np.any(log_likelihood == np.inf):
+        raise ValueError('a log-likelihood is +inf')
+    return ~absent  # (b, n)
 
 
 def score_by_loo(log_likelihood: np.ndarray, weights: np.ndarray | None) -> prediction.Loo:
