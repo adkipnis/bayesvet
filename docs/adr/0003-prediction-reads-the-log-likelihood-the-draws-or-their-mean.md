@@ -42,6 +42,9 @@ Its three modules split the metrics by what they read.
    - `nll` is the mean over outcomes of -log Σ_s w_s exp(ℓ_si), with w_s = 1/s without weights.
    - `elpd` is the sum over outcomes of log Σ_s w_s exp(ℓ_si).
    - on the outcomes a method was fit to, both read optimistic.
+   - both sum the exponentials by a log-sum-exp of BayesVet's own, which follows the steps of
+     PyTorch's `logsumexp` on chunks of outcomes. A test holds it to scipy's `logsumexp` up to
+     rounding, and `loo` sums by it too.
 6. `loo` computes the log score by Pareto-smoothed importance sampling leave-one-out (PSIS-LOO),
    with a PSIS of its own that follows the steps of arviz-stats 1.3.3 on chunks of outcomes:
    - without weights it smooths the ratio 1 / p(y_i | θ_s), as arviz-stats' `loo` does. With
@@ -61,8 +64,9 @@ Its three modules split the metrics by what they read.
      distribution, E|X - y| - E|X - X'|/2, by arviz-stats' `loo_score` with the caller's weights
      as log weights and its sign flipped.
    - `pit` is the probability integral transform (PIT): the weighted share of draws below the
-     outcome, with a tie broken uniformly at random by the caller's generator, by arviz-stats'
-     `loo_pit` with the caller's weights as log weights.
+     outcome, with a tie broken uniformly at random by the caller's generator. It takes the sums
+     of arviz-stats' `loo_pit` on chunks of outcomes and draws the uniforms in `loo_pit`'s order,
+     so a test holds it to `loo_pit`'s numbers up to rounding.
    - `coverage(pit, levels)` reads coverage off the PIT per dataset, (b, l), as correctness reads
      it off the ranks (ADR 0002, decision 3). `coverage_error` and `absolute_coverage_error`
      average over the levels 0.50, 0.51, ..., 0.99, (b,).
@@ -102,6 +106,9 @@ Its three modules split the metrics by what they read.
 | the p-value | one-sided | two-sided |
 | a model's summaries | computed by the caller | computed in BayesVet |
 | PSIS | its own, on chunks of outcomes | arviz-stats' loop over the outcomes |
+| the CRPS | arviz-stats' loop over the outcomes | a sort on chunks of outcomes |
+| the PIT | its own sums, on chunks of outcomes | arviz-stats' `loo_pit` |
+| the log-sum-exp | its own, on chunks of outcomes | scipy's `logsumexp` |
 
 1. **The datasets' axis:**
    - Methods differ in their draws, weights and absent values (e.g. 1,000 weighted draws of an
@@ -189,8 +196,26 @@ Its three modules split the metrics by what they read.
       On 16 datasets of 100 to 2,000 outcomes at 1,000 and 4,000 draws, it ran 3.5 to 7.2 times
       faster than the previous `loo`, in at most 0.26 GB against up to 5.25 GB, and it matched
       its ELPD and k̂ up to rounding
-      ([the study](../../experiments/psis-loo-speed/psis-loo-speed.ipynb)).
+      ([the study](../../experiments/loo-speed/loo-speed.ipynb)).
     - One chunk takes about 0.09 GB, which exceeds the previous `loo`'s memory only on the
       smallest inputs.
     - Parallel processes would speed up either version, but a caller already runs its datasets
       or problems in parallel, so `loo` runs in one process.
+16. **The CRPS:**
+    - arviz-stats scores one outcome at a time, in a Python loop over the outcomes, with one sort
+      each.
+    - A version that sorted chunks of outcomes at once ran only 1.1 to 1.3 times faster on the
+      same grid, since the sort takes most of the time in either version.
+    - The CRPS therefore stays with arviz-stats.
+17. **The PIT:**
+    - arviz-stats' `loo_pit` computes every outcome in one pass, but it holds several arrays of
+      the input's size, up to 7.30 GB for 1.02 GB of draws.
+    - The same sums on chunks of outcomes took at most 0.13 GB, and they ran 3.1 to 5.0 times
+      faster.
+18. **The log-sum-exp:**
+    - scipy's `logsumexp` takes more than ten passes over its input for precision. In `nll` it
+      held up to 6.27 GB for a log-likelihood of 1.02 GB.
+    - A log-sum-exp after PyTorch's steps on chunks of outcomes held at most 0.26 GB.
+    - It ran 1.4 to 1.9 times faster in `nll` and 1.1 times faster in `loo`, short of the bar of 2
+      times fixed before the run. It was adopted after the run for its memory, since it runs no
+      slower and returns the same numbers.
