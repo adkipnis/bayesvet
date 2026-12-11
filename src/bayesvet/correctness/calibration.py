@@ -170,7 +170,11 @@ def coverage(
     inside = distances <= levels[:, None, None] / 2 + EDGE_TOLERANCE  # (l, b, p)
     # NaN ranks of absent parameters are neither inside nor counted as datasets
     datasets = np.sum(~np.isnan(ranks), axis=0)  # (p,)
-    return inside.sum(axis=1) / datasets  # (l, p)
+    counts = inside.sum(axis=1)  # (l, p)
+    # a parameter absent from every dataset has no coverage
+    return np.divide(
+        counts, datasets, out=np.full(counts.shape, np.nan), where=datasets > 0
+    )  # (l, p)
 
 
 def coverage_error(
