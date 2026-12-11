@@ -7,10 +7,18 @@ Under an exact posterior, the ground truth should behave like any other of its d
 i.e. the ground truth's rank among the draws should be uniform over many datasets.
 The probability integral transform is the reason for this: any continuous random variable passed
 through its own cumulative distribution function (CDF) is uniformly distributed.
-The fractional rank is the (empirical) CDF of the posterior draws at the ground truth.
+The fractional rank is exactly the empirical CDF (ECDF) of the posterior
+evaluated at the ground truth.
 
 Coverage counts how often the ground truth falls inside the posterior's central x% credible
 interval (CI). For example, the ground truth should be inside the 90% CI in 90% of the datasets.
+Note that SBC already answers the question of coverage: the ground truth lies inside the central
+x% CI exactly when its rank lies within x/2 of 1/2. Thus, uniform ranks give the nominal coverage
+at every level. The converse does not hold though (coverage ignores on which side of the posterior
+the ground truth falls).
+
+The ECDF of the ranks against its bands shows how an approximated posterior fails.
+Coverage reduces this to the CIs a reader reports, and offers an interpretable number per CI.
 
 contents:
 ---------
