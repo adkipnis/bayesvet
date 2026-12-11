@@ -308,6 +308,7 @@ The modules form layers: each arrow points to a module that imports it, and no i
 utils -> agreement.marginals -> nulls
 utils -> correctness.calibration
 utils -> correctness.recovery
+utils -> prediction.likelihood
 agreement.joint
 ```
 
@@ -317,8 +318,9 @@ agreement.joint
 | `agreement.marginals` | how draws are compared with a reference one parameter at a time: the SD unit (ddof=1), the refusal of non-finite draws, and the correlation's absent parameter, where all reference draws are NaN | `nulls`, `agreement`'s `__init__` |
 | `correctness.calibration` | how posteriors are scored by the ranks of their ground truth: the ranks with a tie counted half, the bands on the ranks' lattice with γ from 2,000 simulations, coverage read off the ranks with an edge counted inside, and the coverage errors' fixed levels | `correctness`'s `__init__` |
 | `correctness.recovery` | how posteriors are scored by their means and SDs against the ground truth: the NRMSE over the ground truth's SD (ddof=1), and the contraction over the caller's prior variance per dataset, unclipped, with the refusal of a present parameter's prior variance that is not positive and finite | `correctness`'s `__init__` |
+| `prediction.likelihood` | how a pointwise log-likelihood is scored: the log of the weighted mean density, a weight of 0 skipping its draw, an absent outcome as a log-likelihood that is NaN in every draw, the refusal of one that is NaN in only some draws or +inf, and PSIS-LOO through arviz-stats with r_eff = 1, its refusal of fewer than 30 draws and of -inf in a draw of positive weight, a draw of weight 0 dropped before PSIS, and a k̂ it cannot fit as inf | `prediction`'s `__init__` |
 | `nulls` | a score's floor: the three chain splits with chain 0 in the candidate half, the mean difference averaged by its absolute size and the sigma ratio by its absolute logarithm, the shuffles of the pooled draws at the samples' sizes, and `Comparison` with its refusal of a NaN and its p-value (k + 1)/(B + 1) | the package's `__init__` |
-| `utils` | the helpers the panels share: the draws on axis -2 and their weights on axis -1, the refusal of weights whose shape differs from the draws' without the parameters or that rest on fewer than 2 draws, the weights divided by their sum, a weight of 0 dropping its draw, numpy's mean and SD without weights, each posterior's weighted mean, its SD over 1 - Σw², Pearson's r over the datasets where neither value is NaN, an absent parameter as a NaN ground truth that scores NaN, and the refusal of a non-finite draw of a present parameter or an infinite ground truth | `agreement.marginals`, `correctness` |
+| `utils` | the helpers the panels share: the draws on axis -2 and their weights on axis -1, the refusal of weights whose shape differs from the draws' without the parameters or that rest on fewer than 2 draws, the weights divided by their sum, a weight of 0 dropping its draw, numpy's mean and SD without weights, each posterior's weighted mean, its SD over 1 - Σw², Pearson's r over the datasets where neither value is NaN, an absent parameter or outcome as a NaN ground truth or outcome that scores NaN, and the refusal of a non-finite draw of a present parameter or outcome or an infinite ground truth or outcome | `agreement.marginals`, `correctness`, `prediction.likelihood` |
 
 ### Changing code
 
@@ -338,7 +340,8 @@ agreement.joint
 ### Arrays and tensors
 
 - **Shape letters:** `c` counts a reference's chains and `s'` its draws, `g` the points of the bands'
-  grid, `l` the levels of the intervals and `r` the simulations, beside the shared letters.
+  grid, `l` the levels of the intervals, `r` the simulations and `t` the statistics of a predictive
+  check (the test quantities T(y) of Gelman et al., 2013), beside the shared letters.
 - **Input shapes:** commented on each array parameter's line of a public function, one parameter
   per line.
 
