@@ -14,6 +14,8 @@ correlate          returns Pearson's r over the datasets where neither value is 
 refuse_invalid     raises on a non-finite draw of a present value or an infinite ground truth
 mask_absent        sets a score to NaN wherever its parameter or outcome is absent
 average_present    averages each dataset's scores over its present outcomes
+split_chunks       splits rows or columns of s draws into chunks of a fixed size
+log_sum_exp        sums exponentials over the draws on a log scale
 """
 
 from __future__ import annotations
@@ -26,8 +28,12 @@ from scipy.stats import pearsonr
 # =====================================================================================
 
 
-def normalize_weights(weights: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:
-    """Returns the weights divided by their sum over each posterior's s draws."""
+def normalize_weights(weights: np.ndarray | None, shape: tuple[int, ...]) -> np.ndarray:
+    """Returns the weights divided by their sum over each posterior's s draws, equal weights
+    without weights.
+    """
+    if weights is None:
+        return np.full(shape, 1 / shape[-1])  # (..., s)
     if weights.shape != shape:
         raise ValueError(f'the draws need weights of shape {shape}, not {weights.shape}')
     if not np.all(np.isfinite(weights) & (weights >= 0)):
@@ -127,3 +133,61 @@ def average_present(
     counts = np.count_nonzero(~np.isnan(scores), axis=1)  # (b,)
     sums = np.nansum(scores, axis=1)  # (b,)
     return np.divide(sums, counts, out=np.full(sums.shape, np.nan), where=counts > 0)  # (b,)
+
+
+# =====================================================================================
+# chunks of outcomes
+# =====================================================================================
+# the scores that compare, smooth or sum each outcome's draws run on chunks of outcomes, so that
+# their memory does not grow with the input
+
+# the values each array of a chunk holds, 8 MB in float64
+CHUNK_VALUES = 2**20
+
+
+def split_chunks(count: int, draws: int) -> list[slice]:
+    """Returns the slices that split `count` rows or columns of s draws each into chunks of at
+    most `CHUNK_VALUES` values, at least one row or column each.
+    """
+    size = max(1, CHUNK_VALUES // draws)
+    return [slice(start, start + size) for start in range(0, count, size)]
+
+
+def log_sum_exp(
+    values: np.ndarray,  # (..., s, k)
+    weights: np.ndarray | None = None,  # (..., s)
+) -> np.ndarray:
+    """Returns log Σ_s w_s exp(x_s) over the s draws on axis -2, or log Σ_s exp(x_s) without
+    weights, on chunks of the k columns. A draw of weight 0 drops out, whatever its value.
+    It follows the steps of PyTorch's logsumexp, which shifts the values by their largest, so
+    that exp neither overflows nor underflows wholesale
+    (https://github.com/pytorch/pytorch/blob/main/aten/src/ATen/native/ReduceOps.cpp).
+    """
+    draws, columns = values.shape[-2:]
+    blocks = values.reshape(-1, draws, columns)  # (blocks, s, k)
+    if weights is None:
+        block_weights = np.ones((len(blocks), draws))  # (blocks, s)
+    else:
+        block_weights = weights.reshape(-1, draws)  # (blocks, s)
+    sums = np.empty((len(blocks), columns))  # (blocks, k)
+    for block in range(len(blocks)):
+        for chunk in split_chunks(columns, draws):
+            sums[block, chunk] = _sum_chunk(blocks[block, :, chunk], block_weights[block])
+    return sums.reshape(*values.shape[:-2], columns)  # (..., k)
+
+
+def _sum_chunk(values: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    """Returns log Σ_s w_s exp(x_s) of each column of a chunk, (s, chunk), from the weights of its
+    s draws.
+    """
+    positive = weights[:, None] > 0  # (s, 1)
+    maxima = np.max(values, axis=0, where=positive, initial=-np.inf)  # (chunk,)
+    # a column without a finite value shifts by 0, so that a column of -inf gives log 0 = -inf
+    maxima = np.where(np.isinf(maxima), 0.0, maxima)  # (chunk,)
+    # a draw of weight 0 drops out even where exp would overflow, which gives inf · 0 = NaN
+    shifted = np.where(positive, values - maxima, -np.inf)  # (s, chunk)
+    exponentials = np.exp(shifted, out=shifted)  # (s, chunk)
+    # a sum over the draws adds them in one order whatever the chunk's width
+    sums = np.sum(weights[:, None] * exponentials, axis=0)  # (chunk,)
+    with np.errstate(divide='ignore'):
+        return np.log(sums) + maxima  # (chunk,)
