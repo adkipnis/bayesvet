@@ -9,8 +9,7 @@ import pytest
 from arviz_stats.base import array_stats
 from scipy.stats import norm
 
-from bayesvet import prediction
-from bayesvet.prediction import likelihood
+from bayesvet import prediction, utils
 
 # draw 0 gives outcomes 0 and 1 the densities 0.2 and 0.6, draw 1 gives them 0.4 and 0.2
 DENSITIES = np.array([[[0.2, 0.6], [0.4, 0.2]]])  # (b, s, n)
@@ -239,7 +238,7 @@ def test_chunks_of_outcomes_give_the_scores_of_one_chunk(monkeypatch) -> None:
     """
     log_likelihood, _ = _simulate_gaussian(draws=1_000)
     whole = prediction.loo(log_likelihood, WEIGHTS, pointwise=True)
-    monkeypatch.setattr(likelihood, '_CHUNK_VALUES', 3_000)
+    monkeypatch.setattr(utils, 'CHUNK_VALUES', 3_000)
     chunked = prediction.loo(log_likelihood, WEIGHTS, pointwise=True)
     np.testing.assert_array_equal(chunked.elpd, whole.elpd)
     np.testing.assert_array_equal(chunked.khat, whole.khat)

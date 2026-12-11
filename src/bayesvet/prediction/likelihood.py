@@ -24,9 +24,8 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.special import logsumexp
 
-from bayesvet.utils import average_present, normalize_weights
+from bayesvet.utils import average_present, log_sum_exp, normalize_weights, split_chunks
 
 # =====================================================================================
 # the log score
@@ -84,10 +83,6 @@ class Loo:
     khat: np.ndarray  # (b, n)
 
 
-# the values each array of a chunk of outcomes holds, 8 MB in float64
-_CHUNK_VALUES = 2**20
-
-
 def loo(
     log_likelihood: np.ndarray,  # (b, s, n)
     weights: np.ndarray | None = None,  # (b, s)
@@ -114,14 +109,12 @@ def loo(
     datasets, outcomes = np.nonzero(present)  # (present outcomes,)
     # the weights enter as log weights less their largest, as arviz-stats corrects the ratios
     # of an approximate posterior, and a weight of 0 as -inf, without a warning
-    normalized = _normalize(log_likelihood, weights)  # (b, s)
+    normalized = normalize_weights(weights, log_likelihood.shape[:-1])  # (b, s)
     log_weights = np.log(normalized, out=np.full(normalized.shape, -np.inf), where=normalized > 0)
     corrections = log_weights - log_weights.max(axis=1, keepdims=True)  # (b, s)
     scores = np.empty(len(datasets))  # (present outcomes,)
     khats = np.empty(len(datasets))  # (present outcomes,)
-    chunk_rows = max(1, _CHUNK_VALUES // draws)
-    for start in range(0, len(datasets), chunk_rows):
-        chunk = slice(start, start + chunk_rows)
+    for chunk in split_chunks(len(datasets), draws):
         rows = log_likelihood[datasets[chunk], :, outcomes[chunk]]  # (chunk, s)
         row_corrections = corrections[datasets[chunk]]  # (chunk, s)
         scores[chunk], khats[chunk] = _score_rows(rows, row_corrections)
@@ -157,7 +150,8 @@ def _score_rows(rows: np.ndarray, corrections: np.ndarray) -> tuple[np.ndarray, 
     # PSIS caps the tail at the largest log ratio, 0, so the log sum of the weights needs no
     # shift to stay finite
     log_sums = np.log(np.sum(np.exp(log_ratios), axis=1))  # (chunk,)
-    return logsumexp(log_ratios + rows, axis=1) - log_sums, khats  # (chunk,), (chunk,)
+    log_scores = log_sum_exp((log_ratios + rows).T) - log_sums  # (chunk,)
+    return log_scores, khats  # (chunk,), (chunk,)
 
 
 def _smooth_tails(log_ratios: np.ndarray) -> np.ndarray:
@@ -215,7 +209,8 @@ def _fit_pareto(exceedances: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     for point in range(grid_points):
         profile_k[:, point] = np.mean(np.log1p(-grid[:, point, None] * exceedances), axis=1)
     log_likelihoods = tail_draws * (np.log(-grid / profile_k) - profile_k - 1)  # (chunk, grid)
-    posterior = np.exp(log_likelihoods - logsumexp(log_likelihoods, axis=1, keepdims=True))
+    log_normalizers = log_sum_exp(log_likelihoods.T)[:, None]  # (chunk, 1)
+    posterior = np.exp(log_likelihoods - log_normalizers)  # (chunk, grid)
     posterior = np.where(posterior >= 10 * np.finfo(float).eps, posterior, 0.0)
     posterior = posterior / posterior.sum(axis=1, keepdims=True)  # (chunk, grid)
     b_means = np.sum(grid * posterior, axis=1)  # (chunk,)
@@ -248,17 +243,11 @@ def _find_present(log_likelihood: np.ndarray) -> np.ndarray:
     return ~absent  # (b, n)
 
 
-def _normalize(log_likelihood: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
-    if weights is None:
-        return np.full(log_likelihood.shape[:-1], 1 / log_likelihood.shape[1])  # (b, s)
-    return normalize_weights(weights, log_likelihood.shape[:-1])  # (b, s)
-
-
 def _measure_log_densities(log_likelihood: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
     _find_present(log_likelihood)
-    normalized = _normalize(log_likelihood, weights)  # (b, s)
+    normalized = normalize_weights(weights, log_likelihood.shape[:-1])  # (b, s)
     # log Σ_s w_s exp(ℓ_si), which skips a draw of weight 0 whatever its log-likelihood
-    return logsumexp(log_likelihood, axis=1, b=normalized[:, :, None])  # (b, n)
+    return log_sum_exp(log_likelihood, normalized)  # (b, n)
 
 
 def _sum_present(log_densities: np.ndarray) -> np.ndarray:
