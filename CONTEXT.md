@@ -43,6 +43,14 @@ _Avoid_: missing parameter, masked parameter
 **Prediction**:
 How well predictive draws or a pointwise log-likelihood match observed outcomes.
 
+**Outcome**:
+An observed value of a dataset's response, which predictive draws or a pointwise log-likelihood are scored against.
+_Avoid_: target, label
+
+**Absent outcome**:
+An outcome some datasets do not hold (e.g. a padded row of a smaller dataset), marked by a NaN outcome or a log-likelihood that is NaN in every draw, and left out of every score.
+_Avoid_: missing outcome, masked outcome
+
 **Null**:
 A score's floor: the score a metric takes when both samples come from one distribution, below which a difference is noise.
 
