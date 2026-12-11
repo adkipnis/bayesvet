@@ -12,10 +12,11 @@ reweighing the draws, instead of refitting the method once per outcome (Vehtari 
 
 contents:
 ---------
-nll    averages the negative log score over a dataset's outcomes
-elpd   sums the log score over a dataset's outcomes
-Loo    holds the log score of PSIS-LOO and its diagnostic k̂
-loo    estimates the log score of each outcome as if it were left out of the fit
+nll           averages the negative log score over a dataset's outcomes
+elpd          sums the log score over a dataset's outcomes
+Loo           holds the log score of PSIS-LOO and its diagnostic k̂
+loo           estimates the log score of each outcome as if it were left out of the fit
+log_sum_exp   sums exponentials over the draws on a log scale
 """
 
 from __future__ import annotations
@@ -28,7 +29,6 @@ import numpy as np
 from bayesvet.utils import (
     average_present,
     log_normalize_weights,
-    log_sum_exp,
     normalize_weights,
     split_chunks,
 )
@@ -261,3 +261,48 @@ def _sum_present(log_densities: np.ndarray) -> np.ndarray:
     present = ~np.isnan(log_densities)  # (b, n)
     sums = np.nansum(log_densities, axis=1)  # (b,)
     return np.where(present.any(axis=1), sums, np.nan)  # (b,)
+
+
+# =====================================================================================
+# the log-sum-exp
+# =====================================================================================
+
+
+def log_sum_exp(
+    values: np.ndarray,  # (..., s, k)
+    weights: np.ndarray | None = None,  # (..., s)
+) -> np.ndarray:
+    """Returns log Σ_s w_s exp(x_s) over the s draws on axis -2, or log Σ_s exp(x_s) without
+    weights, on chunks of the k columns. A draw of weight 0 drops out, whatever its value.
+    It follows the steps of PyTorch's logsumexp, which shifts the values by their largest, so
+    that exp neither overflows nor underflows wholesale
+    (https://github.com/pytorch/pytorch/blob/main/aten/src/ATen/native/ReduceOps.cpp).
+    """
+    draws, columns = values.shape[-2:]
+    blocks = values.reshape(-1, draws, columns)  # (blocks, s, k)
+    if weights is None:
+        block_weights = np.ones((len(blocks), draws))  # (blocks, s)
+    else:
+        block_weights = weights.reshape(-1, draws)  # (blocks, s)
+    sums = np.empty((len(blocks), columns))  # (blocks, k)
+    for block in range(len(blocks)):
+        for chunk in split_chunks(columns, draws):
+            sums[block, chunk] = _sum_chunk(blocks[block, :, chunk], block_weights[block])
+    return sums.reshape(*values.shape[:-2], columns)  # (..., k)
+
+
+def _sum_chunk(values: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    """Returns log Σ_s w_s exp(x_s) of each column of a chunk, (s, chunk), from the weights of its
+    s draws.
+    """
+    positive = weights[:, None] > 0  # (s, 1)
+    maxima = np.max(values, axis=0, where=positive, initial=-np.inf)  # (chunk,)
+    # a column without a finite value shifts by 0, so that a column of -inf gives log 0 = -inf
+    maxima = np.where(np.isinf(maxima), 0.0, maxima)  # (chunk,)
+    # a draw of weight 0 drops out even where exp would overflow, which gives inf · 0 = NaN
+    shifted = np.where(positive, values - maxima, -np.inf)  # (s, chunk)
+    exponentials = np.exp(shifted, out=shifted)  # (s, chunk)
+    # a sum over the draws adds them in one order whatever the chunk's width
+    sums = np.sum(weights[:, None] * exponentials, axis=0)  # (chunk,)
+    with np.errstate(divide='ignore'):
+        return np.log(sums) + maxima  # (chunk,)

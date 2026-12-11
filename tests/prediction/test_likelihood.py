@@ -1,5 +1,5 @@
 """The likelihood module's seams: the NLL, the ELPD and PSIS-LOO, each on the pointwise
-log-likelihood of b datasets.
+log-likelihood of b datasets, and the log-sum-exp they share.
 """
 
 from __future__ import annotations
@@ -7,9 +7,11 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from arviz_stats.base import array_stats
+from scipy.special import logsumexp
 from scipy.stats import norm
 
 from bayesvet import prediction, utils
+from bayesvet.prediction import likelihood
 
 # draw 0 gives outcomes 0 and 1 the densities 0.2 and 0.6, draw 1 gives them 0.4 and 0.2
 DENSITIES = np.array([[[0.2, 0.6], [0.4, 0.2]]])  # (b, s, n)
@@ -242,3 +244,51 @@ def test_chunks_of_outcomes_give_the_scores_of_one_chunk(monkeypatch) -> None:
     chunked = prediction.loo(log_likelihood, WEIGHTS, pointwise=True)
     np.testing.assert_array_equal(chunked.elpd, whole.elpd)
     np.testing.assert_array_equal(chunked.khat, whole.khat)
+
+
+# =====================================================================================
+# the log-sum-exp
+# =====================================================================================
+
+VALUES = np.random.default_rng(0).normal(-3.0, 2.0, size=(2, 100, 20))  # (b, s, k)
+ZERO_WEIGHTS = np.random.default_rng(1).uniform(0.5, 1.5, size=(2, 100))  # (b, s)
+ZERO_WEIGHTS[:, :10] = 0.0
+
+
+def _with(index: tuple, value: float) -> np.ndarray:
+    changed = VALUES.copy()
+    changed[index] = value
+    return changed
+
+
+@pytest.mark.parametrize(
+    'values, weights',
+    [
+        pytest.param(VALUES, None, id='unweighted'),
+        pytest.param(VALUES, ZERO_WEIGHTS / ZERO_WEIGHTS.sum(axis=1, keepdims=True), id='weighted'),
+        pytest.param(VALUES - 1_000, None, id='values whose exp underflows without a shift'),
+        pytest.param(_with((0, slice(None), 3), -np.inf), None, id='a column of -inf'),
+        pytest.param(_with((0, slice(None), 3), np.nan), None, id='a column of NaN'),
+        pytest.param(
+            _with((0, 5, 3), 1_000.0), ZERO_WEIGHTS, id='a draw of weight 0 that overflows'
+        ),
+        pytest.param(_with((0, 5, 3), -np.inf), ZERO_WEIGHTS, id='a draw of weight 0 at -inf'),
+    ],
+)
+def test_log_sum_exp_matches_scipy_up_to_rounding(
+    values: np.ndarray, weights: np.ndarray | None
+) -> None:
+    """`log_sum_exp` follows PyTorch's steps, where scipy's takes more passes for precision."""
+    scipy_weights = None if weights is None else weights[:, :, None]  # (b, s, 1)
+    with np.errstate(divide='ignore'):
+        expected = logsumexp(values, axis=1, b=scipy_weights)  # (b, k)
+    sums = likelihood.log_sum_exp(values, weights)  # (b, k)
+    np.testing.assert_allclose(sums, expected, rtol=1e-10, atol=1e-12)
+
+
+def test_chunks_of_columns_give_the_log_sum_exp_of_one_chunk(monkeypatch) -> None:
+    """Chunks of 3 of the 20 columns give each column the sum it gets as one chunk."""
+    whole = likelihood.log_sum_exp(VALUES, ZERO_WEIGHTS)  # (b, k)
+    monkeypatch.setattr(utils, 'CHUNK_VALUES', 300)
+    chunked = likelihood.log_sum_exp(VALUES, ZERO_WEIGHTS)  # (b, k)
+    np.testing.assert_array_equal(chunked, whole)
