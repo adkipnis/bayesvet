@@ -7,7 +7,7 @@ last heading. The [ADRs](adr) give the reasons behind the larger ones.
 ## Tooling
 
 - **uv:** for all Python; `uv run` everything from the repository root, without `cd`.
-- **CI:** `ruff format` (100 columns, single quotes) and `pytest`.
+- **CI:** `ruff format` (100 columns, single quotes) and `pytest`, the slow tests included.
 - **argparse:** blocks wrapped in `# fmt: off` / `# fmt: on`.
 - **Dependencies:** an issue before adding a heavyweight one.
 
@@ -23,7 +23,7 @@ After Ousterhout, *A Philosophy of Software Design*.
 - **One home per fact:** in code and docs, linked from everywhere else. A rule written twice (a
   truncation, an order, a loop's initial state) becomes one function, one named value or a call
   to the module that owns it.
-- **No utils module:** a helper two modules need lives in the module that owns its fact.
+- **Shared helpers:** a helper two modules need lives in `utils`.
 - **No pass-throughs:** call the target directly, not through a method that forwards its
   arguments unchanged.
 - **Pull complexity down:** the module absorbs the awkward case so callers stay simple; a fixed
@@ -95,8 +95,8 @@ After Ousterhout, *A Philosophy of Software Design*.
   community's convention (`np`, `pd`).
 - **Whole modules:** a module that names nothing by its caller (`likelihood.draw`) is imported
   whole, `from <package> import <module>`, so each call says whose it is.
-- **Packages:** `__init__.py` holds no code: it imports the public names from their modules and
-  lists them in `__all__`.
+- **Packages:** `__init__.py` holds no code and at most a one-line docstring: it imports the
+  public names from their modules and lists them in `__all__`.
 - **Modern typing:** `X | Y`, built-in generics, `from __future__ import annotations`.
 - **Fixed options:** `Literal[...]`, a type alias once it repeats.
 - **Config models:** Pydantic, rejecting unknown fields (`extra='forbid'`).
@@ -186,12 +186,13 @@ Prior             draws fixed effects and variance components
 - **Banners:** `# ====` for globals, classes and main, `# ----` for subsections, named in plain
   words, plus one comment line on why the section exists if neither the name nor a class
   docstring below says it.
-- **Order:** the constants, aliases and data classes the steps use come first, each after any
-  function it is built from. Then the classes and public functions bottom up, each after the ones
-  it uses, and each followed by the steps it calls in run order, under a `# ----` banner naming
-  the pipeline or its stage (`url -> archive -> tree`). A step two public functions call follows
-  its first caller, or, in a module without a pipeline, joins the other shared steps under their
-  own banner after the public functions.
+- **Order:** the constants, aliases and data classes several steps use come first, each after any
+  function it is built from, but a data class that one function returns sits just before it.
+  Then the classes and public functions bottom up, each after the ones it uses, and each followed
+  by the steps it calls in run order, under a `# ----` banner naming the pipeline or its stage
+  (`url -> archive -> tree`). A step two public functions call follows its first caller, or, in a
+  module without a pipeline, joins the other shared steps under their own banner after the public
+  functions.
 - **Scripts:** `__main__` reads as the run's table of contents; for a pipeline class it creates
   the class and calls its steps (`puller = Puller(); puller.get_survset(); ...; puller.flush()`).
 
@@ -231,6 +232,9 @@ Prior             draws fixed effects and variance components
 - **Tables:** cases of one check are one parametrized table, each case's reason in its id.
 - **Cross-checks:** names listed in two modules (a `Literal`, a catalog, a table's columns) are
   checked against each other by a test, never at import.
+- **Slow tests:** a test of a second or more is marked `slow`, which a plain `pytest` deselects
+  (`addopts = "-m 'not slow'"`) and CI runs with `-m slow`. A test that needs the cluster's data
+  or compute is marked `cluster` instead, deselected alike, and runs there.
 - **Coverage:** no gate.
 
 ## Docs
