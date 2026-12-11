@@ -2,15 +2,17 @@
 
 Each posterior holds s draws and optionally one weight per draw (from importance sampling).
 The mean and standard deviation (SD) take the draws on axis -2 and their weights on axis -1.
-A NaN ground truth marks a parameter absent from a dataset.
+A NaN ground truth marks a parameter absent from a dataset, and a NaN outcome an outcome absent
+from it.
 
 contents:
 ---------
-measure_mean     averages each posterior's draws
-measure_sd       measures the SD of each posterior's draws
-correlate        returns Pearson's r over the datasets where neither value is NaN
-refuse_invalid   raises on a non-finite draw of a present parameter or an infinite ground truth
-mask_absent      sets a score to NaN wherever its parameter is absent
+normalize_weights  divides each posterior's weights by their sum
+measure_mean       averages each posterior's draws
+measure_sd         measures the SD of each posterior's draws
+correlate          returns Pearson's r over the datasets where neither value is NaN
+refuse_invalid     raises on a non-finite draw of a present value or an infinite ground truth
+mask_absent        sets a score to NaN wherever its parameter or outcome is absent
 """
 
 from __future__ import annotations
@@ -23,6 +25,18 @@ from scipy.stats import pearsonr
 # =====================================================================================
 
 
+def normalize_weights(weights: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:
+    """Returns the weights divided by their sum over each posterior's s draws."""
+    if weights.shape != shape:
+        raise ValueError(f'the draws need weights of shape {shape}, not {weights.shape}')
+    if not np.all(np.isfinite(weights) & (weights >= 0)):
+        raise ValueError('a weight is negative or not finite')
+    if np.any(np.count_nonzero(weights, axis=-1) < 2):
+        raise ValueError("a posterior's weights rest on fewer than 2 draws")
+    sums = weights.sum(axis=-1, keepdims=True)  # (..., 1)
+    return weights / sums  # (..., s)
+
+
 def measure_mean(
     draws: np.ndarray,  # (..., s, p)
     weights: np.ndarray | None = None,  # (..., s)
@@ -30,7 +44,7 @@ def measure_mean(
     """Returns the weighted mean over s draws."""
     if weights is None:
         return draws.mean(axis=-2)  # (..., p)
-    normalized = _normalize_weights(weights, draws.shape[:-1])  # (..., s)
+    normalized = normalize_weights(weights, draws.shape[:-1])  # (..., s)
     return np.einsum('...s,...sp->...p', normalized, draws)  # (..., p)
 
 
@@ -46,7 +60,7 @@ def measure_sd(
         if draws.shape[-2] == 1:
             raise ValueError('each posterior holds one draw, which leaves no SD')
         return draws.std(axis=-2, ddof=1)  # (..., p)
-    normalized = _normalize_weights(weights, draws.shape[:-1])  # (..., s)
+    normalized = normalize_weights(weights, draws.shape[:-1])  # (..., s)
     means = np.einsum('...s,...sp->...p', normalized, draws)  # (..., p)
     deviations = draws - means[..., None, :]  # (..., s, p)
     squares = np.square(deviations, out=deviations)  # (..., s, p)
@@ -82,6 +96,8 @@ def refuse_invalid(
     """Raises if a draw of a present parameter is NaN or infinite or a ground truth is infinite,
     since a failed sampler yields no score.
     The draws of an absent parameter are not read.
+    Predictive draws and their outcomes take the place of the draws and the ground truth, with n
+    outcomes in place of p parameters.
     """
     # whether all of a posterior's draws of a parameter are finite
     finite = np.isfinite(draws).all(axis=1)  # (b, p)
@@ -95,21 +111,7 @@ def mask_absent(
     scores: np.ndarray,  # (b, p)
     ground_truth: np.ndarray,  # (b, p)
 ) -> np.ndarray:
-    """Returns the scores, NaN wherever a parameter is absent."""
+    """Returns the scores, NaN wherever a parameter is absent.
+    Outcomes take the place of the ground truth, NaN wherever an outcome is absent.
+    """
     return np.where(np.isnan(ground_truth), np.nan, scores)  # (b, p)
-
-
-# =====================================================================================
-# helpers
-# =====================================================================================
-
-
-def _normalize_weights(weights: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:
-    if weights.shape != shape:
-        raise ValueError(f'the draws need weights of shape {shape}, not {weights.shape}')
-    if not np.all(np.isfinite(weights) & (weights >= 0)):
-        raise ValueError('a weight is negative or not finite')
-    if np.any(np.count_nonzero(weights, axis=-1) < 2):
-        raise ValueError("a posterior's weights rest on fewer than 2 draws")
-    sums = weights.sum(axis=-1, keepdims=True)  # (..., 1)
-    return weights / sums  # (..., s)
