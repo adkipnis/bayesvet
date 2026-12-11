@@ -175,8 +175,6 @@ def _smooth_tails(log_ratios: np.ndarray) -> np.ndarray:
     cutoffs = top[:, :1]  # (chunk, 1)
     tail = top[:, 1:]  # (chunk, tail)
     maxima = tail[:, -1:]  # (chunk, 1)
-    if np.any(np.abs(maxima[:, 0] - tail[:, 0]) < np.finfo(float).tiny):
-        raise ValueError('All tail values are the same')
     exceedances = np.exp(tail) - np.exp(cutoffs)  # (chunk, tail)
     khats, sigmas = _fit_pareto(exceedances)  # (chunk,)
     probabilities = np.arange(0.5, tail_draws) / tail_draws  # (tail,)
@@ -202,9 +200,12 @@ def _fit_pareto(exceedances: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """
     tail_draws = exceedances.shape[1]
     grid_points = 30 + int(tail_draws**0.5)
-    quartiles = exceedances[:, int((tail_draws / 4 + 0.5) - 1)]  # (chunk,)
-    fittable = quartiles > exceedances[:, 0]  # (chunk,)
-    quartiles = np.where(fittable, quartiles, 1.0)
+    quartile = int((tail_draws / 4 + 0.5) - 1)
+    fittable = exceedances[:, quartile] > exceedances[:, 0]  # (chunk,)
+    # a row that cannot be fitted takes placeholders of 1, which spare it the arithmetic, since
+    # the exceedances of a tail of equal values are all 0
+    exceedances = np.where(fittable[:, None], exceedances, 1.0)  # (chunk, tail)
+    quartiles = exceedances[:, quartile]  # (chunk,)
     # the grid of candidate b = -k/σ around 1/x_max (Zhang & Stephens, 2009, eq. 6)
     spread = 1 - np.sqrt(grid_points / (np.arange(1, grid_points + 1, dtype=float) - 0.5))
     grid = spread / (3 * quartiles[:, None]) + 1 / exceedances[:, -1:]  # (chunk, grid)

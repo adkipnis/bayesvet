@@ -179,13 +179,28 @@ def test_fewer_than_30_draws_raise_in_loo() -> None:
 
 
 def test_a_khat_that_psis_cannot_fit_is_inf() -> None:
-    """With 90 of 100 weights 0, half the tail of 20 ratios is 0, so the Pareto fit returns a NaN k̂,
-    which would read as an absent outcome.
+    """With 90 of 100 weights 0, half the tail of 20 ratios is 0, which the Pareto fit cannot fit,
+    and a NaN k̂ would read as an absent outcome.
     """
     log_likelihood, _ = _simulate_gaussian(draws=100)
     weights = np.zeros((2, 100))  # (b, s)
     weights[:, :10] = 1.0
     assert np.all(prediction.loo(log_likelihood, weights).khat == np.inf)
+
+
+@pytest.mark.filterwarnings('error')
+def test_a_log_likelihood_equal_in_every_draw_scores_exactly_with_an_inf_khat_and_no_warning() -> (
+    None
+):
+    """Its importance ratios are all equal, a tail the Pareto fit cannot fit, so they stay raw and
+    give the outcome its exact log density. arviz-stats raises on such a tail, which made the whole
+    call raise.
+    """
+    log_likelihood, _ = _simulate_gaussian(draws=100)
+    log_likelihood[0, :, 3] = -1.5
+    scores = prediction.loo(log_likelihood, pointwise=True)
+    assert scores.elpd[0, 3] == pytest.approx(-1.5)
+    assert scores.khat[0, 3] == np.inf
 
 
 # =====================================================================================
