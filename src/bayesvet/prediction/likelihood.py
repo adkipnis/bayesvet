@@ -234,11 +234,13 @@ def _find_present(log_likelihood: np.ndarray) -> np.ndarray:
     """Returns which outcomes are present, and raises if a log-likelihood is NaN in only some
     draws or +inf, since a failed model yields no score.
     """
-    nan = np.isnan(log_likelihood)  # (b, s, n)
-    absent = nan.all(axis=1)  # (b, n)
-    if np.any(nan.any(axis=1) & ~absent):
+    # fmax skips a NaN, so its largest value is NaN only where every draw is NaN, and max's is NaN
+    # where any draw is
+    largest = np.fmax.reduce(log_likelihood, axis=1)  # (b, n)
+    absent = np.isnan(largest)  # (b, n)
+    if np.any(np.isnan(np.max(log_likelihood, axis=1)) & ~absent):
         raise ValueError('a log-likelihood is NaN in only some draws')
-    if np.any(log_likelihood == np.inf):
+    if np.any(largest == np.inf):
         raise ValueError('a log-likelihood is +inf')
     return ~absent  # (b, n)
 
