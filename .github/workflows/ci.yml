@@ -32,3 +32,4 @@ jobs:
       - run: uv sync
       - run: uv run ruff format --check .
       - run: uv run pytest -rs
+      - run: uv run pytest -rs -m slow  # the slow tests, which a plain run deselects
