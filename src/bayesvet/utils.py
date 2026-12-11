@@ -2,8 +2,8 @@
 
 Each posterior holds s draws and optionally one weight per draw (from importance sampling).
 The mean and standard deviation (SD) take the draws on axis -2 and their weights on axis -1.
-A NaN ground truth marks a parameter absent from a dataset, and a NaN outcome an outcome absent
-from it.
+A NaN ground truth marks a parameter absent from a dataset, and a NaN outcome marks an outcome
+absent from it.
 
 contents:
 ---------
@@ -29,7 +29,10 @@ from scipy.stats import pearsonr
 # =====================================================================================
 
 
-def normalize_weights(weights: np.ndarray | None, shape: tuple[int, ...]) -> np.ndarray:
+def normalize_weights(
+    weights: np.ndarray | None,  # (..., s)
+    shape: tuple[int, ...],
+) -> np.ndarray:
     """Returns the weights divided by their sum over each posterior's s draws, equal weights
     without weights.
     """
@@ -45,7 +48,10 @@ def normalize_weights(weights: np.ndarray | None, shape: tuple[int, ...]) -> np.
     return weights / sums  # (..., s)
 
 
-def log_normalize_weights(weights: np.ndarray | None, shape: tuple[int, ...]) -> np.ndarray:
+def log_normalize_weights(
+    weights: np.ndarray | None,  # (..., s)
+    shape: tuple[int, ...],
+) -> np.ndarray:
     """Returns the log of the weights divided by their sum, -inf for a weight of 0."""
     normalized = normalize_weights(weights, shape)  # (..., s)
     # a weight of 0 enters as -inf, without a warning
@@ -100,7 +106,7 @@ def correlate(
 
 
 # =====================================================================================
-# the ground truth
+# absent parameters and outcomes
 # =====================================================================================
 
 
@@ -114,8 +120,7 @@ def refuse_invalid(
     Predictive draws and their outcomes take the place of the draws and the ground truth, with n
     outcomes in place of p parameters.
     """
-    # whether all of a posterior's draws of a parameter are finite: a NaN or an infinite draw
-    # makes its largest or its smallest draw not finite
+    # a NaN or an infinite draw makes the largest or the smallest draw not finite
     finite = np.isfinite(draws.max(axis=1)) & np.isfinite(draws.min(axis=1))  # (b, p)
     if not np.all(finite | np.isnan(ground_truth)):
         raise ValueError('a draw of a present parameter or outcome is not finite')
@@ -128,7 +133,7 @@ def mask_absent(
     ground_truth: np.ndarray,  # (b, p)
 ) -> np.ndarray:
     """Returns the scores, NaN wherever a parameter is absent.
-    Outcomes take the place of the ground truth, NaN wherever an outcome is absent.
+    Outcomes take the place of the ground truth, with n outcomes in place of p parameters.
     """
     return np.where(np.isnan(ground_truth), np.nan, scores)  # (b, p)
 
@@ -165,9 +170,9 @@ def average_present(
 CHUNK_VALUES = 2**20
 
 
-def split_chunks(count: int, draws: int) -> list[slice]:
+def split_chunks(count: int, s: int) -> list[slice]:
     """Returns the slices that split `count` rows or columns of s draws each into chunks of at
     most `CHUNK_VALUES` values, at least one row or column each.
     """
-    size = max(1, CHUNK_VALUES // draws)
+    size = max(1, CHUNK_VALUES // s)
     return [slice(start, start + size) for start in range(0, count, size)]
