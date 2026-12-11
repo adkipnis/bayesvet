@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from arviz_stats.base import array_stats
 from scipy.stats import norm
 
 from bayesvet import prediction
+from bayesvet.prediction import likelihood
 
 # draw 0 gives outcomes 0 and 1 the densities 0.2 and 0.6, draw 1 gives them 0.4 and 0.2
 DENSITIES = np.array([[[0.2, 0.6], [0.4, 0.2]]])  # (b, s, n)
@@ -166,7 +168,7 @@ def test_a_log_likelihood_of_minus_inf_in_a_draw_of_weight_0_leaves_the_scores_f
 
 
 def test_fewer_than_30_draws_raise_in_loo() -> None:
-    """arviz-stats fits k̂ to the largest ⌊s/5⌋ ratios, and below 30 draws their first quartile
+    """The Pareto fit reads the largest ⌊s/5⌋ ratios, and below 30 draws their first quartile
     is their minimum, which gives a NaN k̂.
     """
     log_likelihood, _ = _simulate_gaussian(draws=30)
@@ -176,10 +178,68 @@ def test_fewer_than_30_draws_raise_in_loo() -> None:
 
 
 def test_a_khat_that_psis_cannot_fit_is_inf() -> None:
-    """With 90 of 100 weights 0, half the tail of 20 ratios is 0, so arviz-stats returns a NaN k̂,
+    """With 90 of 100 weights 0, half the tail of 20 ratios is 0, so the Pareto fit returns a NaN k̂,
     which would read as an absent outcome.
     """
     log_likelihood, _ = _simulate_gaussian(draws=100)
     weights = np.zeros((2, 100))  # (b, s)
     weights[:, :10] = 1.0
     assert np.all(prediction.loo(log_likelihood, weights).khat == np.inf)
+
+
+# =====================================================================================
+# PSIS of our own
+# =====================================================================================
+
+WEIGHTS = np.random.default_rng(1).uniform(0.5, 1.5, size=(2, 1_000))  # (b, s)
+
+
+def _score_by_arviz_stats(
+    log_likelihood: np.ndarray, weights: np.ndarray | None
+) -> tuple[np.ndarray, np.ndarray]:
+    """The pointwise ELPD and k̂ of arviz-stats' PSIS-LOO, which loops over the outcomes."""
+    rows = np.moveaxis(log_likelihood, 1, -1)  # (b, n, s)
+    if weights is None:
+        elpd, khat, _ = array_stats.loo(rows, chain_axis=None, draw_axis=-1)  # (b, n)
+        return elpd, khat
+    log_weights = np.log(weights / weights.sum(axis=1, keepdims=True))  # (b, s)
+    log_targets = np.broadcast_to(log_weights[:, None, :], rows.shape)  # (b, n, s)
+    elpd, khat, _ = array_stats.loo_approximate_posterior(
+        rows, log_targets, np.zeros(rows.shape), chain_axis=None, draw_axis=-1
+    )  # (b, n)
+    return elpd, khat
+
+
+@pytest.mark.parametrize(
+    'draws, factor, weights',
+    [
+        pytest.param(1_000, 1.0, None, id='exact draws'),
+        pytest.param(100, 1.0, None, id='100 draws: a tail of s/5 draws'),
+        pytest.param(1_000, 5.0, None, id='a sharper likelihood: k̂ above 0.7 for some outcomes'),
+        pytest.param(1_000, 1.0, WEIGHTS, id='weighted draws'),
+    ],
+)
+def test_loo_matches_the_psis_of_arviz_stats_up_to_rounding(
+    draws: int, factor: float, weights: np.ndarray | None
+) -> None:
+    """`loo` runs a PSIS of its own, which follows the steps of arviz-stats' loop over the
+    outcomes on chunks of outcomes.
+    """
+    log_likelihood, _ = _simulate_gaussian(draws)
+    log_likelihood = factor * log_likelihood
+    elpd, khat = _score_by_arviz_stats(log_likelihood, weights)
+    scores = prediction.loo(log_likelihood, weights, pointwise=True)
+    np.testing.assert_allclose(scores.elpd, elpd, rtol=1e-10, atol=1e-12)
+    np.testing.assert_allclose(scores.khat, khat, rtol=1e-10, atol=1e-12)
+
+
+def test_chunks_of_outcomes_give_the_scores_of_one_chunk(monkeypatch) -> None:
+    """Chunks of 3 of the 40 outcomes, one of which spans both datasets, give each outcome the
+    scores it gets when all 40 run as one chunk.
+    """
+    log_likelihood, _ = _simulate_gaussian(draws=1_000)
+    whole = prediction.loo(log_likelihood, WEIGHTS, pointwise=True)
+    monkeypatch.setattr(likelihood, '_CHUNK_VALUES', 3_000)
+    chunked = prediction.loo(log_likelihood, WEIGHTS, pointwise=True)
+    np.testing.assert_array_equal(chunked.elpd, whole.elpd)
+    np.testing.assert_array_equal(chunked.khat, whole.khat)
