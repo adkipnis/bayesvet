@@ -43,10 +43,12 @@ Its three modules split the metrics by what they read.
    - `elpd` is the sum over outcomes of log Σ_s w_s exp(ℓ_si).
    - on the outcomes a method was fit to, both read optimistic.
 6. `loo` computes the log score by Pareto-smoothed importance sampling leave-one-out (PSIS-LOO),
-   through arviz-stats:
-   - without weights it calls `loo`. With weights it calls `loo_approximate_posterior`, with
-     log w as the difference of the target's and the proposal's log densities, so it smooths the
-     ratio w_s / p(y_i | θ_s) of the caller's weighted posterior.
+   with a PSIS of its own that follows the steps of arviz-stats 1.3.3 on chunks of outcomes:
+   - without weights it smooths the ratio 1 / p(y_i | θ_s), as arviz-stats' `loo` does. With
+     weights it smooths the ratio w_s / p(y_i | θ_s) of the caller's weighted posterior, as
+     arviz-stats' `loo_approximate_posterior` does with log w as the difference of the target's
+     and the proposal's log densities.
+   - a test holds it to arviz-stats' numbers up to rounding.
    - weights that PSIS already smoothed are smoothed a second time, and the docstring says so.
    - the relative efficiency r_eff is 1.
    - it returns a frozen dataclass with `nll` (b,), `elpd` (b,) and `khat` (b, n) from one pass.
@@ -99,6 +101,7 @@ Its three modules split the metrics by what they read.
 | Brier's outcomes | 0 and 1 | binomial proportions |
 | the p-value | one-sided | two-sided |
 | a model's summaries | computed by the caller | computed in BayesVet |
+| PSIS | its own, on chunks of outcomes | arviz-stats' loop over the outcomes |
 
 1. **The datasets' axis:**
    - Methods differ in their draws, weights and absent values (e.g. 1,000 weighted draws of an
@@ -177,3 +180,17 @@ Its three modules split the metrics by what they read.
       (Nakagawa, Johnson and Schielzeth 2017), which is a fact of the likelihood.
     - Survival metrics, in contrast, read only predicted survival curves and censored outcomes,
       so they belong in prediction.
+15. **PSIS:**
+    - arviz-stats smooths one outcome at a time, in a Python loop over the outcomes, and `loo`
+      copied the log-likelihood several times to feed it. In the evaluation of an amortized
+      method on 512 datasets at 4,000 draws, PSIS-LOO through arviz-stats took 276.73 s of the
+      330.8 s that scoring took.
+    - A PSIS of its own runs on chunks of 2^20 values and sorts only the tail of each outcome.
+      On 16 datasets of 100 to 2,000 outcomes at 1,000 and 4,000 draws, it ran 3.5 to 7.2 times
+      faster than the previous `loo`, in at most 0.26 GB against up to 5.25 GB, and it matched
+      its ELPD and k̂ up to rounding
+      ([the study](../../experiments/psis-loo-speed/psis-loo-speed.ipynb)).
+    - One chunk takes about 0.09 GB, which exceeds the previous `loo`'s memory only on the
+      smallest inputs.
+    - Parallel processes would speed up either version, but a caller already runs its datasets
+      or problems in parallel, so `loo` runs in one process.
