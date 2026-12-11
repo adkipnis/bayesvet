@@ -103,9 +103,9 @@ def refuse_invalid(
     # whether all of a posterior's draws of a parameter are finite
     finite = np.isfinite(draws).all(axis=1)  # (b, p)
     if not np.all(finite | np.isnan(ground_truth)):
-        raise ValueError('a draw of a present parameter is not finite')
+        raise ValueError('a draw of a present parameter or outcome is not finite')
     if np.any(np.isinf(ground_truth)):
-        raise ValueError('a ground truth is infinite')
+        raise ValueError('a ground truth or outcome is infinite')
 
 
 def mask_absent(

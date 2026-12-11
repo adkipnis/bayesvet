@@ -224,9 +224,13 @@ WEIGHTED_SCORES = [
 @pytest.mark.parametrize(
     'where, value, message',
     [
-        pytest.param('draws', np.nan, 'a draw', id='a NaN draw of a present outcome'),
-        pytest.param('draws', np.inf, 'a draw', id='an infinite draw of a present outcome'),
-        pytest.param('outcomes', np.inf, 'infinite', id='an infinite outcome'),
+        pytest.param(
+            'draws', np.nan, 'outcome is not finite', id='a NaN draw of a present outcome'
+        ),
+        pytest.param(
+            'draws', np.inf, 'outcome is not finite', id='an infinite draw of a present outcome'
+        ),
+        pytest.param('outcomes', np.inf, 'outcome is infinite', id='an infinite outcome'),
         pytest.param('weights', np.nan, 'a weight', id='a NaN weight'),
         pytest.param('weights', np.inf, 'a weight', id='an infinite weight'),
         pytest.param('weights', -0.1, 'a weight', id='a negative weight'),
