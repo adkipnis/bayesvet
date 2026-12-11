@@ -6,9 +6,10 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from arviz_stats.base import array_stats
 from scipy.stats import kstest
 
-from bayesvet import prediction
+from bayesvet import prediction, utils
 
 # three draws of one outcome, which is 2
 DRAWS = np.array([[[0.0], [1.0], [3.0]]])  # (b, s, n)
@@ -244,3 +245,72 @@ def test_an_invalid_draw_outcome_or_weight_raises(score, where, value, message) 
     inputs[where][0, 0, ...] = value
     with pytest.raises(ValueError, match=message):
         score(draws, outcomes, weights)
+
+
+# =====================================================================================
+# the PIT on chunks of outcomes
+# =====================================================================================
+
+ZERO_WEIGHTS = np.random.default_rng(1).uniform(0.5, 1.5, size=(2, 100))  # (b, s)
+ZERO_WEIGHTS[:, :10] = 0.0
+
+
+def _simulate_counts() -> tuple[np.ndarray, np.ndarray]:
+    """Poisson draws of 20 outcomes in each of 2 datasets, which tie with their outcome."""
+    rng = np.random.default_rng(0)
+    draws = rng.poisson(3.0, size=(2, 100, 20)).astype(float)  # (b, s, n)
+    outcomes = rng.poisson(3.0, size=(2, 20)).astype(float)  # (b, n)
+    return draws, outcomes
+
+
+def _pit_by_arviz_stats(
+    draws: np.ndarray, outcomes: np.ndarray, weights: np.ndarray | None
+) -> np.ndarray:
+    """The PIT of each outcome by arviz-stats' `loo_pit`, which holds several arrays of the
+    input's size.
+    """
+    rows = np.moveaxis(draws, 1, -1)  # (b, n, s)
+    log_weights = np.zeros(draws.shape[:-1])  # (b, s)
+    if weights is not None:
+        with np.errstate(divide='ignore'):
+            log_weights = np.log(weights / weights.sum(axis=1, keepdims=True))  # (b, s)
+    log_weights = np.broadcast_to(log_weights[:, None, :], rows.shape)  # (b, n, s)
+    return array_stats.loo_pit(
+        rows, outcomes, log_weights, chain_axis=None, draw_axis=-1, random_state=_rng()
+    )  # (b, n)
+
+
+def _rng() -> np.random.Generator:
+    return np.random.default_rng(0)
+
+
+@pytest.mark.parametrize(
+    'simulate, weights',
+    [
+        pytest.param(_simulate_gaussian, None, id='continuous draws'),
+        pytest.param(_simulate_gaussian, ZERO_WEIGHTS, id='weighted draws, 10 of weight 0'),
+        pytest.param(_simulate_counts, None, id='counts: ties broken by the generator'),
+        pytest.param(_simulate_counts, ZERO_WEIGHTS, id='weighted counts'),
+    ],
+)
+def test_pit_matches_the_pit_of_arviz_stats_up_to_rounding(
+    simulate, weights: np.ndarray | None
+) -> None:
+    """`pit` takes the sums of arviz-stats' `loo_pit` on chunks of outcomes, and it draws the
+    uniforms that break ties as arviz-stats draws them, so one seed gives the same PITs.
+    """
+    draws, outcomes = simulate()
+    expected = _pit_by_arviz_stats(draws, outcomes, weights)  # (b, n)
+    pits = prediction.pit(draws, outcomes, _rng(), weights)  # (b, n)
+    np.testing.assert_allclose(pits, expected, rtol=1e-10, atol=1e-12)
+
+
+def test_chunks_of_outcomes_give_the_pits_of_one_chunk(monkeypatch) -> None:
+    """Chunks of 3 of a dataset's 20 outcomes give each outcome the PIT it gets when all 20 run
+    as one chunk.
+    """
+    draws, outcomes = _simulate_counts()
+    whole = prediction.pit(draws, outcomes, _rng(), ZERO_WEIGHTS)  # (b, n)
+    monkeypatch.setattr(utils, 'CHUNK_VALUES', 300)
+    chunked = prediction.pit(draws, outcomes, _rng(), ZERO_WEIGHTS)  # (b, n)
+    np.testing.assert_array_equal(chunked, whole)
