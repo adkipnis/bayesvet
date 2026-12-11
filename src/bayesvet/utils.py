@@ -14,6 +14,7 @@ measure_sd             measures the SD of each posterior's draws
 correlate              returns Pearson's r over the datasets where neither value is NaN
 refuse_invalid         raises on a non-finite draw of a present value or an infinite ground truth
 mask_absent            sets a score to NaN wherever its parameter or outcome is absent
+sum_present            sums each dataset's scores over its present outcomes
 average_present        averages each dataset's scores over its present outcomes
 split_chunks           splits rows or columns of s draws into chunks of a fixed size
 """
@@ -132,6 +133,17 @@ def mask_absent(
     return np.where(np.isnan(ground_truth), np.nan, scores)  # (b, p)
 
 
+def sum_present(
+    scores: np.ndarray,  # (b, n)
+) -> np.ndarray:
+    """Returns each dataset's sum of scores over its present outcomes, NaN for a dataset without
+    one.
+    """
+    present = ~np.isnan(scores)  # (b, n)
+    sums = np.nansum(scores, axis=1)  # (b,)
+    return np.where(present.any(axis=1), sums, np.nan)  # (b,)
+
+
 def average_present(
     scores: np.ndarray,  # (b, n)
 ) -> np.ndarray:
@@ -139,8 +151,8 @@ def average_present(
     one.
     """
     counts = np.count_nonzero(~np.isnan(scores), axis=1)  # (b,)
-    sums = np.nansum(scores, axis=1)  # (b,)
-    return np.divide(sums, counts, out=np.full(sums.shape, np.nan), where=counts > 0)  # (b,)
+    # a dataset without a present outcome sums to NaN, which a count of 0 leaves NaN
+    return sum_present(scores) / counts  # (b,)
 
 
 # =====================================================================================

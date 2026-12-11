@@ -31,6 +31,7 @@ from bayesvet.utils import (
     log_normalize_weights,
     normalize_weights,
     split_chunks,
+    sum_present,
 )
 
 # =====================================================================================
@@ -68,7 +69,7 @@ def elpd(
     log_densities = _measure_log_densities(log_likelihood, weights)  # (b, n)
     if pointwise:
         return log_densities  # (b, n)
-    return _sum_present(log_densities)  # (b,)
+    return sum_present(log_densities)  # (b,)
 
 
 # =====================================================================================
@@ -130,7 +131,7 @@ def loo(
     khat[datasets, outcomes] = np.where(np.isnan(khats), np.inf, khats)
     if pointwise:
         return Loo(nll=-log_densities, elpd=log_densities, khat=khat)
-    return Loo(nll=-average_present(log_densities), elpd=_sum_present(log_densities), khat=khat)
+    return Loo(nll=-average_present(log_densities), elpd=sum_present(log_densities), khat=khat)
 
 
 # -------------------------------------------------------------------------------------
@@ -255,12 +256,6 @@ def _measure_log_densities(log_likelihood: np.ndarray, weights: np.ndarray | Non
     normalized = normalize_weights(weights, log_likelihood.shape[:-1])  # (b, s)
     # log Σ_s w_s exp(ℓ_si), which skips a draw of weight 0 whatever its log-likelihood
     return log_sum_exp(log_likelihood, normalized)  # (b, n)
-
-
-def _sum_present(log_densities: np.ndarray) -> np.ndarray:
-    present = ~np.isnan(log_densities)  # (b, n)
-    sums = np.nansum(log_densities, axis=1)  # (b,)
-    return np.where(present.any(axis=1), sums, np.nan)  # (b,)
 
 
 # =====================================================================================
