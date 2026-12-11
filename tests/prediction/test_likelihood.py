@@ -47,21 +47,22 @@ SCORES = [
 ]
 
 
-def test_nll_and_elpd_of_two_draws_match_their_values_worked_by_hand() -> None:
-    """The mean densities 0.3 and 0.4 give the NLL -(log 0.3 + log 0.4)/2 and the ELPD log 0.12."""
-    log_likelihood = np.log(DENSITIES)
-    assert prediction.nll(log_likelihood) == pytest.approx([-np.log(0.12) / 2])
-    assert prediction.elpd(log_likelihood) == pytest.approx([np.log(0.12)])
+HAND_PRODUCTS = [
+    pytest.param(None, 0.12, id='unweighted: 0.3 · 0.4'),
+    pytest.param(np.array([[1.0, 3.0]]), 0.105, id='weighted: 0.35 · 0.3'),
+]
 
 
-def test_weighted_nll_and_elpd_of_two_draws_match_their_values_worked_by_hand() -> None:
-    """Weights 1 and 3, normalized to 0.25 and 0.75, give the mean densities 0.35 and 0.3,
-    whose product is 0.105.
+@pytest.mark.parametrize(('weights', 'product'), HAND_PRODUCTS)
+def test_nll_and_elpd_of_two_draws_match_their_values_worked_by_hand(
+    weights: np.ndarray | None, product: float
+) -> None:
+    """The product of the outcomes' mean densities gives the NLL -(log product)/2 and the ELPD
+    log product. Weights 1 and 3 enter normalized, as 0.25 and 0.75.
     """
     log_likelihood = np.log(DENSITIES)
-    weights = np.array([[1.0, 3.0]])  # (b, s)
-    assert prediction.nll(log_likelihood, weights) == pytest.approx([-np.log(0.105) / 2])
-    assert prediction.elpd(log_likelihood, weights) == pytest.approx([np.log(0.105)])
+    assert prediction.nll(log_likelihood, weights) == pytest.approx([-np.log(product) / 2])
+    assert prediction.elpd(log_likelihood, weights) == pytest.approx([np.log(product)])
 
 
 def test_the_loo_elpd_of_a_conjugate_gaussian_model_lies_near_its_exact_value() -> None:
