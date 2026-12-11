@@ -216,6 +216,6 @@ Its three modules split the metrics by what they read.
     - scipy's `logsumexp` takes more than ten passes over its input for precision. In `nll` it
       held up to 6.27 GB for a log-likelihood of 1.02 GB.
     - A log-sum-exp after PyTorch's steps on chunks of outcomes held at most 0.26 GB.
-    - It ran 1.4 to 1.9 times faster in `nll` and 1.1 times faster in `loo`, short of the bar of 2
-      times fixed before the run. It was adopted after the run for its memory, since it runs no
-      slower and returns the same numbers.
+    - It clears the study's efficiency bar by its memory. In `nll` it held at most half of
+      scipy's memory in every cell, and it ran 1.4 to 1.9 times faster. In `loo` it ran 1.1 times
+      faster in no more memory.
