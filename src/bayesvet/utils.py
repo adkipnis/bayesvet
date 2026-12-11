@@ -7,15 +7,16 @@ from it.
 
 contents:
 ---------
-normalize_weights  divides each posterior's weights by their sum
-measure_mean       averages each posterior's draws
-measure_sd         measures the SD of each posterior's draws
-correlate          returns Pearson's r over the datasets where neither value is NaN
-refuse_invalid     raises on a non-finite draw of a present value or an infinite ground truth
-mask_absent        sets a score to NaN wherever its parameter or outcome is absent
-average_present    averages each dataset's scores over its present outcomes
-split_chunks       splits rows or columns of s draws into chunks of a fixed size
-log_sum_exp        sums exponentials over the draws on a log scale
+normalize_weights      divides each posterior's weights by their sum
+log_normalize_weights  takes the log of each posterior's normalized weights
+measure_mean           averages each posterior's draws
+measure_sd             measures the SD of each posterior's draws
+correlate              returns Pearson's r over the datasets where neither value is NaN
+refuse_invalid         raises on a non-finite draw of a present value or an infinite ground truth
+mask_absent            sets a score to NaN wherever its parameter or outcome is absent
+average_present        averages each dataset's scores over its present outcomes
+split_chunks           splits rows or columns of s draws into chunks of a fixed size
+log_sum_exp            sums exponentials over the draws on a log scale
 """
 
 from __future__ import annotations
@@ -42,6 +43,13 @@ def normalize_weights(weights: np.ndarray | None, shape: tuple[int, ...]) -> np.
         raise ValueError("a posterior's weights rest on fewer than 2 draws")
     sums = weights.sum(axis=-1, keepdims=True)  # (..., 1)
     return weights / sums  # (..., s)
+
+
+def log_normalize_weights(weights: np.ndarray | None, shape: tuple[int, ...]) -> np.ndarray:
+    """Returns the log of the weights divided by their sum, -inf for a weight of 0."""
+    normalized = normalize_weights(weights, shape)  # (..., s)
+    # a weight of 0 enters as -inf, without a warning
+    return np.log(normalized, out=np.full(shape, -np.inf), where=normalized > 0)  # (..., s)
 
 
 def measure_mean(

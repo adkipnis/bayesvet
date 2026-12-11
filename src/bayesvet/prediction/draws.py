@@ -34,6 +34,7 @@ from arviz_stats.base import array_stats
 from bayesvet.correctness import calibration
 from bayesvet.utils import (
     average_present,
+    log_normalize_weights,
     mask_absent,
     normalize_weights,
     refuse_invalid,
@@ -58,12 +59,15 @@ def crps(
     On the outcomes a method was fit to it reads optimistic.
     """
     refuse_invalid(draws, outcomes)
-    rows, log_weights = _arrange_rows(draws, weights)  # (b, n, s)
+    # one row of s draws per outcome and its draws' log weights, the layout arviz-stats takes
+    rows = np.moveaxis(draws, 1, -1)  # (b, n, s)
+    log_weights = log_normalize_weights(weights, draws.shape[:-1])  # (b, s)
+    row_log_weights = np.broadcast_to(log_weights[:, None, :], rows.shape)  # (b, n, s)
     # E|X - y| - E|X - X'|/2 of the weighted draws, since the fair CRPS (Ferro, 2014) has no
     # weighted form
     # arviz-stats returns it with its sign flipped, as a score to maximize
     scores = -array_stats.loo_score(
-        rows, outcomes, log_weights, chain_axis=None, draw_axis=-1
+        rows, outcomes, row_log_weights, chain_axis=None, draw_axis=-1
     )  # (b, n)
     scores = mask_absent(scores, outcomes)  # (b, n)
     if pointwise:
@@ -164,23 +168,3 @@ def predictive_p_value(
     """
     # the share at or above, a tie counted half, is one minus the share below, a tie counted half
     return 1 - calibration.fractional_ranks(statistics, observed, weights)  # (b, t)
-
-
-# =====================================================================================
-# shared steps
-# =====================================================================================
-
-
-def _arrange_rows(draws: np.ndarray, weights: np.ndarray | None) -> tuple[np.ndarray, np.ndarray]:
-    """Returns one row of s draws per outcome and the log of their normalized weights, the
-    layout arviz-stats takes.
-    """
-    b, s, n = draws.shape
-    rows = np.moveaxis(draws, 1, -1)  # (b, n, s)
-    if weights is None:
-        log_weights = np.zeros((b, s))  # (b, s)
-    else:
-        normalized = normalize_weights(weights, (b, s))  # (b, s)
-        # a weight of 0 enters as the log -inf, without a warning
-        log_weights = np.log(normalized, out=np.full((b, s), -np.inf), where=normalized > 0)
-    return rows, np.broadcast_to(log_weights[:, None, :], (b, n, s))  # (b, n, s)

@@ -25,7 +25,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from bayesvet.utils import average_present, log_sum_exp, normalize_weights, split_chunks
+from bayesvet.utils import (
+    average_present,
+    log_normalize_weights,
+    log_sum_exp,
+    normalize_weights,
+    split_chunks,
+)
 
 # =====================================================================================
 # the log score
@@ -108,9 +114,8 @@ def loo(
     present = _find_present(log_likelihood)  # (b, n)
     datasets, outcomes = np.nonzero(present)  # (present outcomes,)
     # the weights enter as log weights less their largest, as arviz-stats corrects the ratios
-    # of an approximate posterior, and a weight of 0 as -inf, without a warning
-    normalized = normalize_weights(weights, log_likelihood.shape[:-1])  # (b, s)
-    log_weights = np.log(normalized, out=np.full(normalized.shape, -np.inf), where=normalized > 0)
+    # of an approximate posterior
+    log_weights = log_normalize_weights(weights, log_likelihood.shape[:-1])  # (b, s)
     corrections = log_weights - log_weights.max(axis=1, keepdims=True)  # (b, s)
     scores = np.empty(len(datasets))  # (present outcomes,)
     khats = np.empty(len(datasets))  # (present outcomes,)
