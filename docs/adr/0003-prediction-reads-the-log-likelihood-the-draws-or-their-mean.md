@@ -24,7 +24,8 @@ Its three modules split the metrics by what they read.
    - its draws are not read, and it drops out of every mean over outcomes. A dataset without a
      present outcome scores NaN.
    - a log-likelihood that is NaN in only some draws, or +inf, raises. A log-likelihood of -inf
-     is a density of 0 and is scored.
+     is a density of 0, which `nll` and `elpd` score. `loo` raises on it in a draw of positive
+     weight, as R's loo does, since its importance ratio is infinite.
 3. Three modules split the metrics by what they read:
    - `likelihood` reads the pointwise log-likelihood: `nll`, `elpd` and `loo`.
    - `draws` reads the predictive draws or the PIT computed from them: `crps`, `pit`,
@@ -135,8 +136,16 @@ Its three modules split the metrics by what they read.
 8. **LOO with weights:**
    - An importance-sampled posterior is its weighted draws, so leaving out an outcome reweighs
      draw s by w_s / p(y_i | θ_s).
-   - Raw log ratios (log p - log q) would let LOO smooth that ratio only once, but they would
-     give one function a second form of weights beside (b, s).
+   - The raw ratios p/q passed as weights are smoothed once, as arviz-stats'
+     `loo_approximate_posterior` smooths the log ratios log p - log q. Log ratios as a second
+     form of weights would add nothing.
+   - Weights that PSIS already smoothed are smoothed twice. A check on a Bayesian linear
+     regression with an exact LOO density, over 50 seeds per proposal, measured what that costs.
+     On the proposals whose ratios have a Pareto shape below the threshold at 100 and 1,000
+     draws, smoothing twice changed the total ELPD by an RMS of at most 0.123 times the RMS error
+     of smoothing once.
+   - Smoothing twice raised the ELPD slightly, by at most +0.0429 ± 0.0196 (SE), and it moved
+     k̂ below the threshold for at most 0.087 of the outcomes.
 9. **r_eff:**
    - The arrays carry no chains to estimate it from, and arviz-stats' array functions default to 1.
    - It sets only the length of the smoothed tail.
