@@ -1,20 +1,23 @@
-"""efficiency.py holds what the efficiency studies of prediction share: their data, their timing
-and their records.
+"""efficiency.py holds what the studies of computational efficiency share: the grid, the data and
+the protocol.
 
-Each study times a function of `bayesvet.prediction` against the wrapper it replaces, on one grid
-of datasets, outcomes and draws, unweighted and weighted, and checks that both return the same
-numbers. Its script appends one JSON line per measurement to a file beside it, from which the
-notebook builds its tables.
+Each study measures a function of `bayesvet.prediction` against the wrapper it replaces, on one
+grid of datasets, outcomes and draws, unweighted and weighted, and checks that both return the
+same numbers. Its script names both arms and appends one JSON line per measurement to a file
+beside it, from which the notebook builds its tables.
 
 contents:
 ---------
-simulate          draws a normal mean's posterior, its outcomes and a proposal's weights
-score_likelihood  gets the pointwise log-likelihood of the posterior's draws
-predict           draws each outcome's predictive draws
-time_call         takes the least time of repeated calls
-measure_peak      measures the most memory one call allocates
-measure_gap       measures the largest difference from the wrapper and checks the tolerance
-Records           locks a study's setup and appends its measurements
+simulate              draws a normal mean's posterior, its outcomes and a proposal's weights
+build_log_likelihood  gets the pointwise log-likelihood of the posterior's draws
+build_predictions     draws each outcome's predictive draws
+iterate_cells         yields each cell of the grid with the arms' arguments
+simulate_seed         gives one seed's arguments for the equality check
+measure_call          measures the least time, the peak memory and the result of a call
+measure_gap           measures the largest difference from the wrapper and checks the tolerance
+measure_loo_gaps      measures the largest differences in PSIS-LOO's ELPD and k̂
+Records               locks a study's setup and appends its measurements
+measure_arms          measures and records both arms on one cell
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ import platform
 import subprocess
 import timeit
 import tracemalloc
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -33,7 +36,7 @@ from typing import Literal
 import numpy as np
 from scipy.stats import norm
 
-from bayesvet import utils
+from bayesvet import prediction, utils
 
 DIR = Path(__file__).parent
 ROOT = DIR.parents[1]
@@ -98,13 +101,56 @@ def simulate(
     return observed, mu, weights
 
 
-def score_likelihood(observed: np.ndarray, mu: np.ndarray) -> np.ndarray:
-    return norm.logpdf(observed[:, None, :], loc=mu[:, :, None])  # (b, s, n)
+def build_log_likelihood(
+    observed: np.ndarray, mu: np.ndarray, rng: np.random.Generator
+) -> list[np.ndarray]:
+    """The arrays that PSIS-LOO and the log-sum-exp read: the pointwise log-likelihood of the
+    posterior's draws. It takes `rng` only to share the signature of `build_predictions`.
+    """
+    return [norm.logpdf(observed[:, None, :], loc=mu[:, :, None])]  # [(b, s, n)]
 
 
-def predict(mu: np.ndarray, outcomes: int, rng: np.random.Generator) -> np.ndarray:
-    noise = rng.standard_normal((DATASETS, mu.shape[1], outcomes))  # (b, s, n)
-    return mu[:, :, None] + noise  # (b, s, n)
+def build_predictions(
+    observed: np.ndarray, mu: np.ndarray, rng: np.random.Generator
+) -> list[np.ndarray]:
+    """The arrays that the CRPS and the PIT read: each outcome's predictive draws μ_s + ε with
+    ε ~ N(0, 1), and the outcomes.
+    """
+    noise = rng.standard_normal((DATASETS, mu.shape[1], observed.shape[1]))  # (b, s, n)
+    return [mu[:, :, None] + noise, observed]  # [(b, s, n), (b, n)]
+
+
+def iterate_cells(build: Callable) -> Iterator[tuple[dict, list]]:
+    """Yields each cell's record fields and the arms' arguments, the arrays `build` returns and
+    the weights, all drawn from one generator in the grid's order.
+    """
+    rng = np.random.default_rng(0)
+    for draws in DRAWS:
+        for outcomes in OUTCOMES:
+            for kind in ('exact', 'proposal'):
+                observed, mu, weights = simulate(outcomes, draws, kind, rng)
+                arrays = build(observed, mu, rng)
+                cell = {
+                    'part': 'speed',
+                    'draws': draws,
+                    'outcomes': outcomes,
+                    'weighted': weights is not None,
+                    'input_gb': arrays[0].nbytes / 1e9,
+                }
+                yield cell, [*arrays, weights]
+
+
+def simulate_seed(kind: Kind | Literal['counts'], seed: int, build: Callable) -> list:
+    """One seed's arguments of the arms at 500 outcomes and 1,000 draws, for the equality check.
+    Counts are the exact draws and outcomes rounded to integers, which tie with each other.
+    """
+    rng = np.random.default_rng(seed)
+    simulated = 'exact' if kind == 'counts' else kind
+    observed, mu, weights = simulate(500, 1_000, simulated, rng)
+    arrays = build(observed, mu, rng)
+    if kind == 'counts':
+        arrays = [np.round(array) for array in arrays]
+    return [*arrays, weights]
 
 
 # =====================================================================================
@@ -112,22 +158,18 @@ def predict(mu: np.ndarray, outcomes: int, rng: np.random.Generator) -> np.ndarr
 # =====================================================================================
 
 
-def time_call(function: Callable, *args) -> tuple[float, object]:
-    """The least time in seconds of `REPEATS` calls after a warm-up, and the warm-up's result."""
+def measure_call(function: Callable, *args) -> tuple[float, float, object]:
+    """The least time in seconds of `REPEATS` calls after a warm-up, the most memory in GB that
+    one more call allocates, its input excluded, as Python's tracemalloc counts numpy's arrays,
+    and the warm-up's result.
+    """
     result = function(*args)
     seconds = min(timeit.repeat(partial(function, *args), number=1, repeat=REPEATS))
-    return seconds, result
-
-
-def measure_peak(function: Callable, *args) -> float:
-    """The most memory in GB that one call allocates, its input excluded, as Python's tracemalloc
-    counts numpy's arrays.
-    """
     tracemalloc.start()
     function(*args)
     _, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
-    return peak / 1e9
+    return seconds, peak / 1e9, result
 
 
 def measure_gap(expected: np.ndarray, actual: np.ndarray) -> tuple[float, bool]:
@@ -139,6 +181,15 @@ def measure_gap(expected: np.ndarray, actual: np.ndarray) -> tuple[float, bool]:
     finite = np.isfinite(expected)  # (b, n)
     gap = float(np.max(np.abs(actual[finite] - expected[finite])))
     return gap, bool(within)
+
+
+def measure_loo_gaps(expected: prediction.Loo, actual: prediction.Loo) -> tuple[float, float, bool]:
+    """The largest differences in PSIS-LOO's ELPD and k̂, and whether both lie within the
+    tolerance.
+    """
+    elpd_gap, elpd_within = measure_gap(expected.elpd, actual.elpd)
+    khat_gap, khat_within = measure_gap(expected.khat, actual.khat)
+    return elpd_gap, khat_gap, elpd_within and khat_within
 
 
 # =====================================================================================
@@ -184,3 +235,34 @@ class Records:
             ['git', *arguments], cwd=ROOT, capture_output=True, text=True, check=True
         )
         return completed.stdout.strip()
+
+
+# =====================================================================================
+# both arms
+# =====================================================================================
+
+
+def measure_arms(
+    records: Records,
+    cell: dict,
+    wrapper: Callable,
+    own: Callable,
+    arguments: list,
+    compare: Callable,
+) -> None:
+    """Measures both arms on one cell's arguments and records each, the own arm with whether it
+    returns the wrapper's numbers, which `compare` returns last.
+    """
+    wrapper_seconds, wrapper_peak, expected = measure_call(wrapper, *arguments)
+    records.append({**cell, 'arm': 'wrapper', 'seconds': wrapper_seconds, 'peak_gb': wrapper_peak})
+    own_seconds, own_peak, actual = measure_call(own, *arguments)
+    within = compare(expected, actual)[-1]
+    records.append(
+        {
+            **cell,
+            'arm': 'own',
+            'seconds': own_seconds,
+            'peak_gb': own_peak,
+            'within_tolerance': within,
+        }
+    )

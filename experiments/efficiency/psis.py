@@ -1,18 +1,18 @@
-"""psis.py times PSIS-LOO on chunks of outcomes, as `loo` runs it, against arviz-stats' loop over
+"""psis.py measures PSIS-LOO on chunks of outcomes, as `loo` runs it, against arviz-stats' loop over
 the outcomes, as the previous `loo` called it, and checks that both return the same numbers.
 
     uv run python experiments/efficiency/psis.py
 
 pipeline:
 ---------
-time_grid        -> the time and peak memory of each arm in each cell       psis.jsonl
+measure_grid     -> the time and peak memory of each arm in each cell       psis.jsonl
 check_equality   -> the largest differences in ELPD and k̂ on three kinds of data
 """
 
 from __future__ import annotations
 
-import numpy as np
 import efficiency
+import numpy as np
 from arviz_stats.base import array_stats
 
 from bayesvet import prediction
@@ -63,44 +63,12 @@ def score_by_loo(log_likelihood: np.ndarray, weights: np.ndarray | None) -> pred
 # =====================================================================================
 
 
-def time_grid(records: efficiency.Records) -> None:
-    """Times both arms on every cell of the grid and measures each call's peak memory."""
-    rng = np.random.default_rng(0)
-    for draws in efficiency.DRAWS:
-        for outcomes in efficiency.OUTCOMES:
-            for kind in ('exact', 'proposal'):
-                observed, mu, weights = efficiency.simulate(outcomes, draws, kind, rng)
-                log_likelihood = efficiency.score_likelihood(observed, mu)  # (b, s, n)
-                cell = {
-                    'part': 'speed',
-                    'draws': draws,
-                    'outcomes': outcomes,
-                    'weighted': weights is not None,
-                    'input_gb': log_likelihood.nbytes / 1e9,
-                }
-                wrapper_seconds, expected = efficiency.time_call(
-                    loo_by_arviz_stats, log_likelihood, weights
-                )
-                wrapper_peak = efficiency.measure_peak(loo_by_arviz_stats, log_likelihood, weights)
-                records.append(
-                    {**cell, 'arm': 'wrapper', 'seconds': wrapper_seconds, 'peak_gb': wrapper_peak}
-                )
-                own_seconds, actual = efficiency.time_call(score_by_loo, log_likelihood, weights)
-                own_peak = efficiency.measure_peak(score_by_loo, log_likelihood, weights)
-                within = all(
-                    efficiency.measure_gap(getattr(expected, field), getattr(actual, field))[1]
-                    for field in ('elpd', 'khat')
-                )
-                records.append(
-                    {
-                        **cell,
-                        'arm': 'own',
-                        'seconds': own_seconds,
-                        'peak_gb': own_peak,
-                        'within_tolerance': within,
-                    }
-                )
-                del log_likelihood, expected, actual
+def measure_grid(records: efficiency.Records) -> None:
+    """Measures both arms on every cell of the grid."""
+    for cell, arguments in efficiency.iterate_cells(efficiency.build_log_likelihood):
+        efficiency.measure_arms(
+            records, cell, loo_by_arviz_stats, score_by_loo, arguments, efficiency.measure_loo_gaps
+        )
 
 
 def check_equality(records: efficiency.Records) -> None:
@@ -113,18 +81,14 @@ def check_equality(records: efficiency.Records) -> None:
         khats = []
         all_within = True
         for seed in efficiency.SEEDS:
-            observed, mu, weights = efficiency.simulate(
-                500, 1_000, kind, np.random.default_rng(seed)
-            )
-            log_likelihood = efficiency.score_likelihood(observed, mu)  # (b, s, n)
-            expected = loo_by_arviz_stats(log_likelihood, weights)
-            actual = score_by_loo(log_likelihood, weights)
-            elpd_gap, elpd_within = efficiency.measure_gap(expected.elpd, actual.elpd)
-            khat_gap, khat_within = efficiency.measure_gap(expected.khat, actual.khat)
+            arguments = efficiency.simulate_seed(kind, seed, efficiency.build_log_likelihood)
+            expected = loo_by_arviz_stats(*arguments)
+            actual = score_by_loo(*arguments)
+            elpd_gap, khat_gap, within = efficiency.measure_loo_gaps(expected, actual)
             elpd_gaps += [elpd_gap]
             khat_gaps += [khat_gap]
             khats += [expected.khat]
-            all_within &= elpd_within and khat_within
+            all_within &= within
         pooled = np.concatenate(khats, axis=None)  # (seeds · b · n,)
         records.append(
             {
@@ -145,5 +109,5 @@ def check_equality(records: efficiency.Records) -> None:
 
 if __name__ == '__main__':
     records = efficiency.Records('psis', SETUP)
-    time_grid(records)
+    measure_grid(records)
     check_equality(records)

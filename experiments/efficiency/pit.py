@@ -1,4 +1,4 @@
-"""pit.py times the probability integral transform (PIT) on chunks of outcomes, as `pit` runs it,
+"""pit.py measures the probability integral transform (PIT) on chunks of outcomes, as `pit` runs it,
 against arviz-stats' `loo_pit`, as the previous `pit` called it, and checks that both return the
 same numbers. The PIT's cost is the memory of `loo_pit`, which holds several arrays of the input's
 size.
@@ -7,21 +7,20 @@ size.
 
 pipeline:
 ---------
-time_grid        -> the time and peak memory of each arm in each cell       pit.jsonl
+measure_grid     -> the time and peak memory of each arm in each cell       pit.jsonl
 check_equality   -> the largest difference in the PIT on three kinds of data
 """
 
 from __future__ import annotations
 
-import numpy as np
 import efficiency
+import numpy as np
 from arviz_stats.base import array_stats
 
 from bayesvet import prediction
 from bayesvet.utils import mask_absent, normalize_weights, refuse_invalid
 
-# counts are the exact draws and outcomes rounded to integers, which tie with each other, so
-# that the uniforms that break ties enter
+# counts tie with their draws, so that the uniforms that break ties enter
 KINDS = ['exact', 'proposal', 'counts']
 # both arms draw the uniforms from one seed
 TIES_SEED = 0
@@ -64,39 +63,12 @@ def pit_on_chunks(
 # =====================================================================================
 
 
-def time_grid(records: efficiency.Records) -> None:
-    """Times both arms on every cell of the grid and measures each call's peak memory."""
-    rng = np.random.default_rng(0)
-    for draws in efficiency.DRAWS:
-        for outcomes in efficiency.OUTCOMES:
-            for kind in ('exact', 'proposal'):
-                observed, mu, weights = efficiency.simulate(outcomes, draws, kind, rng)
-                predictive = efficiency.predict(mu, outcomes, rng)  # (b, s, n)
-                cell = {
-                    'part': 'speed',
-                    'draws': draws,
-                    'outcomes': outcomes,
-                    'weighted': weights is not None,
-                    'input_gb': predictive.nbytes / 1e9,
-                }
-                arguments = (predictive, observed, weights)
-                wrapper_seconds, expected = efficiency.time_call(pit_by_arviz_stats, *arguments)
-                wrapper_peak = efficiency.measure_peak(pit_by_arviz_stats, *arguments)
-                records.append(
-                    {**cell, 'arm': 'wrapper', 'seconds': wrapper_seconds, 'peak_gb': wrapper_peak}
-                )
-                own_seconds, actual = efficiency.time_call(pit_on_chunks, *arguments)
-                own_peak = efficiency.measure_peak(pit_on_chunks, *arguments)
-                records.append(
-                    {
-                        **cell,
-                        'arm': 'own',
-                        'seconds': own_seconds,
-                        'peak_gb': own_peak,
-                        'within_tolerance': efficiency.measure_gap(expected, actual)[1],
-                    }
-                )
-                del predictive, arguments, expected, actual
+def measure_grid(records: efficiency.Records) -> None:
+    """Measures both arms on every cell of the grid."""
+    for cell, arguments in efficiency.iterate_cells(efficiency.build_predictions):
+        efficiency.measure_arms(
+            records, cell, pit_by_arviz_stats, pit_on_chunks, arguments, efficiency.measure_gap
+        )
 
 
 def check_equality(records: efficiency.Records) -> None:
@@ -105,15 +77,9 @@ def check_equality(records: efficiency.Records) -> None:
         gaps = []
         all_within = True
         for seed in efficiency.SEEDS:
-            rng = np.random.default_rng(seed)
-            simulated = 'exact' if kind == 'counts' else kind
-            observed, mu, weights = efficiency.simulate(500, 1_000, simulated, rng)
-            predictive = efficiency.predict(mu, 500, rng)  # (b, s, n)
-            if kind == 'counts':
-                observed = np.round(observed)  # (b, n)
-                predictive = np.round(predictive)  # (b, s, n)
-            expected = pit_by_arviz_stats(predictive, observed, weights)  # (b, n)
-            actual = pit_on_chunks(predictive, observed, weights)  # (b, n)
+            arguments = efficiency.simulate_seed(kind, seed, efficiency.build_predictions)
+            expected = pit_by_arviz_stats(*arguments)  # (b, n)
+            actual = pit_on_chunks(*arguments)  # (b, n)
             gap, within = efficiency.measure_gap(expected, actual)
             gaps += [gap]
             all_within &= within
@@ -133,5 +99,5 @@ def check_equality(records: efficiency.Records) -> None:
 
 if __name__ == '__main__':
     records = efficiency.Records('pit', SETUP)
-    time_grid(records)
+    measure_grid(records)
     check_equality(records)
