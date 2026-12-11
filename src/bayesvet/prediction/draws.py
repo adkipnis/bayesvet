@@ -32,7 +32,13 @@ import numpy as np
 from arviz_stats.base import array_stats
 
 from bayesvet.correctness import calibration
-from bayesvet.utils import average_present, mask_absent, normalize_weights, refuse_invalid
+from bayesvet.utils import (
+    average_present,
+    mask_absent,
+    normalize_weights,
+    refuse_invalid,
+    split_chunks,
+)
 
 # =====================================================================================
 # proper scores
@@ -81,14 +87,29 @@ def pit(
     The draws tied with the outcome count below by a share drawn uniformly from `rng`, so the PITs
     of a calibrated discrete prediction are uniform too (Czado et al., 2009).
     On the outcomes a method was fit to it reads optimistic.
+    It takes the sums of arviz-stats 1.3.3's `loo_pit` on chunks of outcomes, so that its memory
+    does not grow with the input
+    (https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/diagnostics.py).
     """
     refuse_invalid(draws, outcomes)
-    rows, log_weights = _arrange_rows(draws, weights)  # (b, n, s)
-    # Σ_s w_s [x_s < y] + u Σ_s w_s [x_s = y], with u ~ U(0, 1) drawn per outcome
-    pits = array_stats.loo_pit(
-        rows, outcomes, log_weights, chain_axis=None, draw_axis=-1, random_state=rng
-    )  # (b, n)
-    # arviz-stats gives a NaN outcome the PIT 0
+    b, s, n = draws.shape
+    normalized = normalize_weights(weights, (b, s))  # (b, s)
+    # Σ_s w_s [x_s < y] and Σ_s w_s [x_s = y], one dataset's chunk of outcomes at a time
+    below = np.empty((b, n))  # (b, n)
+    tied = np.empty((b, n))  # (b, n)
+    # a sum over the draws adds them in one order whatever the chunk's width, unlike a matrix
+    # product, so the chunks do not change the PITs
+    for dataset in range(b):
+        column = normalized[dataset, :, None]  # (s, 1)
+        for chunk in split_chunks(n, s):
+            block = draws[dataset, :, chunk]  # (s, chunk)
+            observed = outcomes[dataset, chunk]  # (chunk,)
+            below[dataset, chunk] = np.sum(column * (block < observed), axis=0)  # (chunk,)
+            tied[dataset, chunk] = np.sum(column * (block == observed), axis=0)  # (chunk,)
+    # u ~ U(0, 1) per outcome, drawn as arviz-stats' `loo_pit` draws it, so that one seed gives
+    # its PITs
+    pits = below + rng.uniform(size=(b, n)) * tied  # (b, n)
+    # an absent outcome lies above no draw
     return mask_absent(pits, outcomes)  # (b, n)
 
 
