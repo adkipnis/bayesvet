@@ -149,20 +149,20 @@ def _pad(draws: np.ndarray, outcomes: np.ndarray) -> tuple[np.ndarray, np.ndarra
     return padded_draws, padded_outcomes
 
 
-def _pits(draws: np.ndarray, outcomes: np.ndarray) -> np.ndarray:
-    return prediction.pit(draws, outcomes, np.random.default_rng(0))  # (b, n)
+def _pit(draws: np.ndarray, outcomes: np.ndarray, weights: np.ndarray | None = None) -> np.ndarray:
+    return prediction.pit(draws, outcomes, np.random.default_rng(0), weights)  # (b, n)
 
 
 def _coverage(draws: np.ndarray, outcomes: np.ndarray) -> np.ndarray:
-    return prediction.coverage(_pits(draws, outcomes), np.array([0.5, 0.9]))  # (b, l)
+    return prediction.coverage(_pit(draws, outcomes), np.array([0.5, 0.9]))  # (b, l)
 
 
 def _coverage_error(draws: np.ndarray, outcomes: np.ndarray) -> np.ndarray:
-    return prediction.coverage_error(_pits(draws, outcomes))  # (b,)
+    return prediction.coverage_error(_pit(draws, outcomes))  # (b,)
 
 
 def _absolute_coverage_error(draws: np.ndarray, outcomes: np.ndarray) -> np.ndarray:
-    return prediction.absolute_coverage_error(_pits(draws, outcomes))  # (b,)
+    return prediction.absolute_coverage_error(_pit(draws, outcomes))  # (b,)
 
 
 DATASET_SCORES = [
@@ -175,7 +175,7 @@ DATASET_SCORES = [
 
 def test_an_absent_outcome_gets_a_nan_pit_and_a_nan_crps() -> None:
     padded_draws, padded_outcomes = _pad(*_simulate_gaussian())
-    pits = _pits(padded_draws, padded_outcomes)  # (b, n)
+    pits = _pit(padded_draws, padded_outcomes)  # (b, n)
     scores = prediction.crps(padded_draws, padded_outcomes, pointwise=True)  # (b, n)
     assert np.isnan(pits[0, 3])
     assert np.isnan(scores[0, 3])
@@ -208,10 +208,6 @@ def test_a_dataset_without_a_present_outcome_scores_nan_without_a_warning(score)
 def test_an_absent_observed_value_gets_a_nan_p_value() -> None:
     observed = np.array([[np.nan]])  # (b, t)
     assert np.isnan(prediction.predictive_p_value(STATISTICS, observed)[0, 0])
-
-
-def _pit(draws: np.ndarray, outcomes: np.ndarray, weights: np.ndarray) -> np.ndarray:
-    return prediction.pit(draws, outcomes, np.random.default_rng(0), weights)  # (b, n)
 
 
 WEIGHTED_SCORES = [
@@ -275,13 +271,11 @@ def _pit_by_arviz_stats(
         with np.errstate(divide='ignore'):
             log_weights = np.log(weights / weights.sum(axis=1, keepdims=True))  # (b, s)
     log_weights = np.broadcast_to(log_weights[:, None, :], rows.shape)  # (b, n, s)
+    # the seed of `_pit`
+    rng = np.random.default_rng(0)
     return array_stats.loo_pit(
-        rows, outcomes, log_weights, chain_axis=None, draw_axis=-1, random_state=_rng()
+        rows, outcomes, log_weights, chain_axis=None, draw_axis=-1, random_state=rng
     )  # (b, n)
-
-
-def _rng() -> np.random.Generator:
-    return np.random.default_rng(0)
 
 
 @pytest.mark.parametrize(
@@ -301,7 +295,7 @@ def test_pit_matches_the_pit_of_arviz_stats_up_to_rounding(
     """
     draws, outcomes = simulate()
     expected = _pit_by_arviz_stats(draws, outcomes, weights)  # (b, n)
-    pits = prediction.pit(draws, outcomes, _rng(), weights)  # (b, n)
+    pits = _pit(draws, outcomes, weights)  # (b, n)
     np.testing.assert_allclose(pits, expected, rtol=1e-10, atol=1e-12)
 
 
@@ -310,7 +304,7 @@ def test_chunks_of_outcomes_give_the_pits_of_one_chunk(monkeypatch) -> None:
     as one chunk.
     """
     draws, outcomes = _simulate_counts()
-    whole = prediction.pit(draws, outcomes, _rng(), ZERO_WEIGHTS)  # (b, n)
+    whole = _pit(draws, outcomes, ZERO_WEIGHTS)  # (b, n)
     monkeypatch.setattr(utils, 'CHUNK_VALUES', 300)
-    chunked = prediction.pit(draws, outcomes, _rng(), ZERO_WEIGHTS)  # (b, n)
+    chunked = _pit(draws, outcomes, ZERO_WEIGHTS)  # (b, n)
     np.testing.assert_array_equal(chunked, whole)
