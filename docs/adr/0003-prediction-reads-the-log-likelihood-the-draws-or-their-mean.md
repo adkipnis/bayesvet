@@ -196,7 +196,7 @@ Its three modules split the metrics by what they read.
       On 16 datasets of 100 to 2,000 outcomes at 1,000 and 4,000 draws, it ran 3.5 to 7.2 times
       faster than the previous `loo`, in at most 0.26 GB against up to 5.25 GB, and it matched
       its ELPD and k̂ up to rounding
-      ([the study](../../experiments/loo-speed/loo-speed.ipynb)).
+      ([the study](../../experiments/efficiency/efficiency.ipynb)).
     - One chunk takes about 0.09 GB, which exceeds the previous `loo`'s memory only on the
       smallest inputs.
     - Parallel processes would speed up either version, but a caller already runs its datasets

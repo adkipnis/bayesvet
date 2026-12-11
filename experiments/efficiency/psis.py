@@ -1,7 +1,7 @@
 """psis.py times PSIS-LOO on chunks of outcomes, as `loo` runs it, against arviz-stats' loop over
 the outcomes, as the previous `loo` called it, and checks that both return the same numbers.
 
-    uv run python experiments/loo-speed/psis.py
+    uv run python experiments/efficiency/psis.py
 
 pipeline:
 ---------
@@ -12,7 +12,7 @@ check_equality   -> the largest differences in ELPD and k̂ on three kinds of da
 from __future__ import annotations
 
 import numpy as np
-import speed
+import efficiency
 from arviz_stats.base import array_stats
 
 from bayesvet import prediction
@@ -20,7 +20,7 @@ from bayesvet.prediction.likelihood import _find_present
 from bayesvet.utils import normalize_weights
 
 KINDS = ['exact', 'heavier tails', 'proposal']
-SETUP = {**speed.SETUP, 'kinds': KINDS}
+SETUP = {**efficiency.SETUP, 'kinds': KINDS}
 
 # =====================================================================================
 # the arms
@@ -63,14 +63,14 @@ def score_by_loo(log_likelihood: np.ndarray, weights: np.ndarray | None) -> pred
 # =====================================================================================
 
 
-def time_grid(records: speed.Records) -> None:
+def time_grid(records: efficiency.Records) -> None:
     """Times both arms on every cell of the grid and measures each call's peak memory."""
     rng = np.random.default_rng(0)
-    for draws in speed.DRAWS:
-        for outcomes in speed.OUTCOMES:
+    for draws in efficiency.DRAWS:
+        for outcomes in efficiency.OUTCOMES:
             for kind in ('exact', 'proposal'):
-                observed, mu, weights = speed.simulate(outcomes, draws, kind, rng)
-                log_likelihood = speed.score_likelihood(observed, mu)  # (b, s, n)
+                observed, mu, weights = efficiency.simulate(outcomes, draws, kind, rng)
+                log_likelihood = efficiency.score_likelihood(observed, mu)  # (b, s, n)
                 cell = {
                     'part': 'speed',
                     'draws': draws,
@@ -78,17 +78,17 @@ def time_grid(records: speed.Records) -> None:
                     'weighted': weights is not None,
                     'input_gb': log_likelihood.nbytes / 1e9,
                 }
-                wrapper_seconds, expected = speed.time_call(
+                wrapper_seconds, expected = efficiency.time_call(
                     loo_by_arviz_stats, log_likelihood, weights
                 )
-                wrapper_peak = speed.measure_peak(loo_by_arviz_stats, log_likelihood, weights)
+                wrapper_peak = efficiency.measure_peak(loo_by_arviz_stats, log_likelihood, weights)
                 records.append(
                     {**cell, 'arm': 'wrapper', 'seconds': wrapper_seconds, 'peak_gb': wrapper_peak}
                 )
-                own_seconds, actual = speed.time_call(score_by_loo, log_likelihood, weights)
-                own_peak = speed.measure_peak(score_by_loo, log_likelihood, weights)
+                own_seconds, actual = efficiency.time_call(score_by_loo, log_likelihood, weights)
+                own_peak = efficiency.measure_peak(score_by_loo, log_likelihood, weights)
                 within = all(
-                    speed.measure_gap(getattr(expected, field), getattr(actual, field))[1]
+                    efficiency.measure_gap(getattr(expected, field), getattr(actual, field))[1]
                     for field in ('elpd', 'khat')
                 )
                 records.append(
@@ -103,7 +103,7 @@ def time_grid(records: speed.Records) -> None:
                 del log_likelihood, expected, actual
 
 
-def check_equality(records: speed.Records) -> None:
+def check_equality(records: efficiency.Records) -> None:
     """Compares both arms on 10 seeds of each kind of data at 500 outcomes and 1,000 draws. The
     outcomes with heavier tails give some outcomes a k̂ above 0.7.
     """
@@ -112,13 +112,15 @@ def check_equality(records: speed.Records) -> None:
         khat_gaps = []
         khats = []
         all_within = True
-        for seed in speed.SEEDS:
-            observed, mu, weights = speed.simulate(500, 1_000, kind, np.random.default_rng(seed))
-            log_likelihood = speed.score_likelihood(observed, mu)  # (b, s, n)
+        for seed in efficiency.SEEDS:
+            observed, mu, weights = efficiency.simulate(
+                500, 1_000, kind, np.random.default_rng(seed)
+            )
+            log_likelihood = efficiency.score_likelihood(observed, mu)  # (b, s, n)
             expected = loo_by_arviz_stats(log_likelihood, weights)
             actual = score_by_loo(log_likelihood, weights)
-            elpd_gap, elpd_within = speed.measure_gap(expected.elpd, actual.elpd)
-            khat_gap, khat_within = speed.measure_gap(expected.khat, actual.khat)
+            elpd_gap, elpd_within = efficiency.measure_gap(expected.elpd, actual.elpd)
+            khat_gap, khat_within = efficiency.measure_gap(expected.khat, actual.khat)
             elpd_gaps += [elpd_gap]
             khat_gaps += [khat_gap]
             khats += [expected.khat]
@@ -142,6 +144,6 @@ def check_equality(records: speed.Records) -> None:
 # =====================================================================================
 
 if __name__ == '__main__':
-    records = speed.Records('psis', SETUP)
+    records = efficiency.Records('psis', SETUP)
     time_grid(records)
     check_equality(records)

@@ -1,5 +1,5 @@
-"""speed.py holds what the speed studies of prediction share: their data, their timing and their
-records.
+"""efficiency.py holds what the efficiency studies of prediction share: their data, their timing
+and their records.
 
 Each study times a function of `bayesvet.prediction` against the wrapper it replaces, on one grid
 of datasets, outcomes and draws, unweighted and weighted, and checks that both return the same

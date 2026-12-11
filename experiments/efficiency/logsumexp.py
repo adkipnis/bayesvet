@@ -2,7 +2,7 @@
 `logsumexp`, as they called it before, and checks that both return the same numbers.
 `elpd` shares the path of `nll`, so the study times `nll` and `loo`.
 
-    uv run python experiments/loo-speed/logsumexp.py
+    uv run python experiments/efficiency/logsumexp.py
 
 pipeline:
 ---------
@@ -15,14 +15,14 @@ from __future__ import annotations
 from unittest import mock
 
 import numpy as np
-import speed
+import efficiency
 from scipy.special import logsumexp
 
 from bayesvet import prediction
 from bayesvet.prediction import likelihood
 
 KINDS = ['exact', 'heavier tails', 'proposal']
-SETUP = {**speed.SETUP, 'kinds': KINDS}
+SETUP = {**efficiency.SETUP, 'kinds': KINDS}
 
 # =====================================================================================
 # the arms
@@ -63,16 +63,16 @@ ARMS = {
 # =====================================================================================
 
 
-def time_grid(records: speed.Records) -> None:
+def time_grid(records: efficiency.Records) -> None:
     """Times both arms of each function on every cell of the grid and measures each call's peak
     memory.
     """
     rng = np.random.default_rng(0)
-    for draws in speed.DRAWS:
-        for outcomes in speed.OUTCOMES:
+    for draws in efficiency.DRAWS:
+        for outcomes in efficiency.OUTCOMES:
             for kind in ('exact', 'proposal'):
-                observed, mu, weights = speed.simulate(outcomes, draws, kind, rng)
-                log_likelihood = speed.score_likelihood(observed, mu)  # (b, s, n)
+                observed, mu, weights = efficiency.simulate(outcomes, draws, kind, rng)
+                log_likelihood = efficiency.score_likelihood(observed, mu)  # (b, s, n)
                 for function, (wrapper, own) in ARMS.items():
                     cell = {
                         'part': 'speed',
@@ -82,8 +82,10 @@ def time_grid(records: speed.Records) -> None:
                         'weighted': weights is not None,
                         'input_gb': log_likelihood.nbytes / 1e9,
                     }
-                    wrapper_seconds, expected = speed.time_call(wrapper, log_likelihood, weights)
-                    wrapper_peak = speed.measure_peak(wrapper, log_likelihood, weights)
+                    wrapper_seconds, expected = efficiency.time_call(
+                        wrapper, log_likelihood, weights
+                    )
+                    wrapper_peak = efficiency.measure_peak(wrapper, log_likelihood, weights)
                     records.append(
                         {
                             **cell,
@@ -92,8 +94,8 @@ def time_grid(records: speed.Records) -> None:
                             'peak_gb': wrapper_peak,
                         }
                     )
-                    own_seconds, actual = speed.time_call(own, log_likelihood, weights)
-                    own_peak = speed.measure_peak(own, log_likelihood, weights)
+                    own_seconds, actual = efficiency.time_call(own, log_likelihood, weights)
+                    own_peak = efficiency.measure_peak(own, log_likelihood, weights)
                     records.append(
                         {
                             **cell,
@@ -107,7 +109,7 @@ def time_grid(records: speed.Records) -> None:
                 del log_likelihood
 
 
-def check_equality(records: speed.Records) -> None:
+def check_equality(records: efficiency.Records) -> None:
     """Compares both arms on 10 seeds of each kind of data at 500 outcomes and 1,000 draws. The
     outcomes with heavier tails give some outcomes a k̂ above 0.7.
     """
@@ -116,9 +118,11 @@ def check_equality(records: speed.Records) -> None:
         elpd_gaps = []
         khat_gaps = []
         all_within = True
-        for seed in speed.SEEDS:
-            observed, mu, weights = speed.simulate(500, 1_000, kind, np.random.default_rng(seed))
-            log_likelihood = speed.score_likelihood(observed, mu)  # (b, s, n)
+        for seed in efficiency.SEEDS:
+            observed, mu, weights = efficiency.simulate(
+                500, 1_000, kind, np.random.default_rng(seed)
+            )
+            log_likelihood = efficiency.score_likelihood(observed, mu)  # (b, s, n)
             nll_gap, nll_within = _compare(
                 nll_by_scipy(log_likelihood, weights), nll_on_chunks(log_likelihood, weights)
             )
@@ -146,9 +150,9 @@ def _compare(expected: np.ndarray | prediction.Loo, actual: np.ndarray | predict
     tolerance.
     """
     if isinstance(expected, np.ndarray):
-        return speed.measure_gap(expected, actual)
-    elpd_gap, elpd_within = speed.measure_gap(expected.elpd, actual.elpd)
-    khat_gap, khat_within = speed.measure_gap(expected.khat, actual.khat)
+        return efficiency.measure_gap(expected, actual)
+    elpd_gap, elpd_within = efficiency.measure_gap(expected.elpd, actual.elpd)
+    khat_gap, khat_within = efficiency.measure_gap(expected.khat, actual.khat)
     return elpd_gap, khat_gap, elpd_within and khat_within
 
 
@@ -157,6 +161,6 @@ def _compare(expected: np.ndarray | prediction.Loo, actual: np.ndarray | predict
 # =====================================================================================
 
 if __name__ == '__main__':
-    records = speed.Records('logsumexp', SETUP)
+    records = efficiency.Records('logsumexp', SETUP)
     time_grid(records)
     check_equality(records)
