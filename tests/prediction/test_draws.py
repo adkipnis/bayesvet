@@ -140,13 +140,10 @@ def _simulate_gaussian() -> tuple[np.ndarray, np.ndarray]:
     return draws, outcomes
 
 
-def _pad(draws: np.ndarray, outcomes: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Marks outcome 3 of dataset 0 absent, as a padded row whose draws are NaN as well."""
-    padded_draws = draws.copy()
-    padded_outcomes = outcomes.copy()
-    padded_draws[0, :, 3] = np.nan
-    padded_outcomes[0, 3] = np.nan
-    return padded_draws, padded_outcomes
+@pytest.fixture
+def predictions() -> tuple[np.ndarray, np.ndarray]:
+    """The draws and outcomes that the fixtures `absent` and `spoiled` read."""
+    return _simulate_gaussian()
 
 
 def _pit(draws: np.ndarray, outcomes: np.ndarray, weights: np.ndarray | None = None) -> np.ndarray:
@@ -173,8 +170,10 @@ DATASET_SCORES = [
 ]
 
 
-def test_an_absent_outcome_gets_a_nan_pit_and_a_nan_crps() -> None:
-    padded_draws, padded_outcomes = _pad(*_simulate_gaussian())
+def test_an_absent_outcome_gets_a_nan_pit_and_a_nan_crps(
+    absent: tuple[np.ndarray, np.ndarray],
+) -> None:
+    padded_draws, padded_outcomes = absent
     pits = _pit(padded_draws, padded_outcomes)  # (b, n)
     scores = prediction.crps(padded_draws, padded_outcomes, pointwise=True)  # (b, n)
     assert np.isnan(pits[0, 3])
@@ -182,10 +181,14 @@ def test_an_absent_outcome_gets_a_nan_pit_and_a_nan_crps() -> None:
 
 
 @pytest.mark.parametrize('score', DATASET_SCORES)
-def test_an_absent_outcome_leaves_its_dataset_score_unchanged(score) -> None:
+def test_an_absent_outcome_leaves_its_dataset_score_unchanged(
+    score,
+    predictions: tuple[np.ndarray, np.ndarray],
+    absent: tuple[np.ndarray, np.ndarray],
+) -> None:
     """The draws hold no ties, so the generator breaks none and the PITs stay the same."""
-    draws, outcomes = _simulate_gaussian()
-    padded_draws, padded_outcomes = _pad(draws, outcomes)
+    draws, outcomes = predictions
+    padded_draws, padded_outcomes = absent
     kept_draws = np.delete(draws, 3, axis=2)  # (b, s, n - 1)
     kept_outcomes = np.delete(outcomes, 3, axis=1)  # (b, n - 1)
     np.testing.assert_allclose(
@@ -218,29 +221,13 @@ WEIGHTED_SCORES = [
 
 
 @pytest.mark.parametrize('score', WEIGHTED_SCORES)
-@pytest.mark.parametrize(
-    'where, value, message',
-    [
-        pytest.param(
-            'draws', np.nan, 'outcome is not finite', id='a NaN draw of a present outcome'
-        ),
-        pytest.param(
-            'draws', np.inf, 'outcome is not finite', id='an infinite draw of a present outcome'
-        ),
-        pytest.param('outcomes', np.inf, 'outcome is infinite', id='an infinite outcome'),
-        pytest.param('weights', np.nan, 'a weight', id='a NaN weight'),
-        pytest.param('weights', np.inf, 'a weight', id='an infinite weight'),
-        pytest.param('weights', -0.1, 'a weight', id='a negative weight'),
-    ],
-)
-def test_an_invalid_draw_outcome_or_weight_raises(score, where, value, message) -> None:
+def test_an_invalid_draw_outcome_or_weight_raises(
+    score, spoiled: tuple[tuple[np.ndarray, np.ndarray, np.ndarray], str]
+) -> None:
     """A failed sampler or a broken pipeline yields no score."""
-    draws, outcomes = _simulate_gaussian()
-    weights = np.ones((2, 100))  # (b, s)
-    inputs = {'draws': draws, 'outcomes': outcomes, 'weights': weights}
-    inputs[where][0, 0, ...] = value
+    inputs, message = spoiled
     with pytest.raises(ValueError, match=message):
-        score(draws, outcomes, weights)
+        score(*inputs)
 
 
 # =====================================================================================
