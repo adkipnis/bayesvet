@@ -1,21 +1,22 @@
-"""draws.py defines functions to score a predictive distribution by its draws of the observed
-outcomes.
+"""draws.py defines functions to score a posterior predictive
+by its draws of the observed outcomes.
 
-Each draw of a posterior yields one replicated dataset, so an outcome's draws, weighted as the
-posterior's draws are, form its predictive distribution.
-The continuous ranked probability score (CRPS) measures how far that distribution lies from the
-outcome.
-The probability integral transform (PIT) checks whether its uncertainty can be trusted: under a
-calibrated prediction the outcome behaves like any other of its draws, so the PITs of many
-outcomes are uniform, as the ranks of the ground truth are in correctness.
-A predictive check locates a statistic of the outcomes among its draws over the replicated
-datasets (Gelman et al., 2013).
+Each posterior draw yields one replicated dataset. Thus, the draws of an outcome, weighted as the
+posterior draws are, form its predictive distribution.
+The continuous ranked probability score (CRPS) measures how far this distribution lies from the
+observed outcome.
+The probability integral transform (PIT) checks whether its uncertainty can be trusted.
+Under a calibrated prediction, the observed outcome should behave like any other of its draws,
+i.e. the PITs of many outcomes should be uniform (like the ranks of the ground truth in
+correctness).
+A predictive check locates a statistic of the observed outcomes among its values over the
+replicated datasets (Gelman et al., 2013).
 
-The CRPS fits a continuous or a count outcome. The PIT fits any outcome whose values are ordered,
-since it breaks the ties of a discrete outcome with its draws at random.
-On the outcomes a method was fit to, every score here reads optimistic, since each outcome
-informed the draws that predict it.
-Leave-one-out corrects only the log predictive of `likelihood`.
+The CRPS fits a continuous or a count outcome.
+The PIT fits any outcome with ordered values, as it breaks ties between a discrete outcome and
+its draws at random.
+On the outcomes used for fitting the method, every score here is optimistic.
+Leave-one-out corrects only the log predictive in `likelihood`.
 
 contents:
 ---------
@@ -54,13 +55,19 @@ def crps(
     pointwise: bool = False,
 ) -> np.ndarray:
     """The CRPS of the weighted draws, averaged over a dataset's outcomes.
-    It measures in the outcome's unit how far the predictive distribution lies from the outcome,
-    and it is 0 only for draws that all equal it. At one draw it is the absolute error, so a point
-    prediction scores on the same scale.
-    On the outcomes a method was fit to it reads optimistic.
+    Measures how far the predictive distribution lies from the outcome, in the outcome's unit.
+    0 only if every draw equals the outcome.
+    The absolute error for a single draw (e.g. a point prediction).
+    Optimistic when used in-sample.
+
+    `pointwise=True` returns the CRPS per outcome instead.
+
+    Wraps the `loo_score` of arviz-stats 1.3.3.
+
+    See https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/diagnostics.py.
     """
     refuse_invalid(draws, outcomes)
-    # one row of s draws per outcome and its draws' log weights, the layout arviz-stats takes
+    # arviz-stats takes one row of s draws per outcome, with their log weights
     rows = np.moveaxis(draws, 1, -1)  # (b, n, s)
     log_weights = log_normalize_weights(weights, draws.shape[:-1])  # (b, s)
     row_log_weights = np.broadcast_to(log_weights[:, None, :], rows.shape)  # (b, n, s)
@@ -87,34 +94,33 @@ def pit(
     rng: np.random.Generator,
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
-    """The PIT of each outcome, the weighted share of its draws below it.
-    It is 0 for an outcome below every draw and 1 for one above every draw.
-    The draws tied with the outcome count below by a share drawn uniformly from `rng`, so the PITs
-    of a calibrated discrete prediction are uniform too (Czado et al., 2009).
-    On the outcomes a method was fit to it reads optimistic.
-    It takes the sums of arviz-stats 1.3.3's `loo_pit` on chunks of outcomes, so that its memory
-    does not grow with the input
-    (https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/diagnostics.py).
+    """The PIT of each outcome, i.e. the weighted share of its draws below it.
+    0 for an outcome below every draw, 1 for one above every draw.
+    Draws tied with the outcome count below by a share drawn uniformly from `rng`.
+    Thus, the PITs of a calibrated discrete prediction are uniform too (Czado et al., 2009).
+    Optimistic when used in-sample.
+
+    Follows the steps of `loo_pit` in arviz-stats 1.3.3 but operates on chunks of outcomes, so
+    that memory demands don't grow with input.
+
+    See https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/diagnostics.py.
     """
     refuse_invalid(draws, outcomes)
     b, s, n = draws.shape
     normalized = normalize_weights(weights, (b, s))  # (b, s)
-    # Σ_s w_s [x_s < y] and Σ_s w_s [x_s = y], one dataset's chunk of outcomes at a time
-    below = np.empty((b, n))  # (b, n)
-    tied = np.empty((b, n))  # (b, n)
-    # a sum over the draws adds them in one order whatever the chunk's width, unlike a matrix
-    # product, so the chunks do not change the PITs
+    # Σ_s w_s [x_s < y] and Σ_s w_s [x_s = y], one chunk of outcomes at a time
+    below = np.empty((b, n))
+    tied = np.empty((b, n))
     for dataset in range(b):
         column = normalized[dataset, :, None]  # (s, 1)
         for chunk in split_chunks(n, s):
             block = draws[dataset, :, chunk]  # (s, chunk)
             observed = outcomes[dataset, chunk]  # (chunk,)
+            # sum over the draws, adding them in one order whatever the chunk's width
             below[dataset, chunk] = np.sum(column * (block < observed), axis=0)  # (chunk,)
             tied[dataset, chunk] = np.sum(column * (block == observed), axis=0)  # (chunk,)
-    # u ~ U(0, 1) per outcome, drawn as arviz-stats' `loo_pit` draws it, so that one seed gives
-    # its PITs
+    # draw u ~ U(0, 1) per outcome in the order of `loo_pit`, so that one seed gives its PITs
     pits = below + rng.uniform(size=(b, n)) * tied  # (b, n)
-    # an absent outcome lies above no draw
     return mask_absent(pits, outcomes)  # (b, n)
 
 
@@ -124,7 +130,7 @@ def coverage(
 ) -> np.ndarray:
     """The share of a dataset's outcomes inside the central predictive interval at each level.
     It equals the level for a calibrated prediction. An outcome on the edge of an interval counts
-    as inside, and an absent outcome is ignored.
+    as inside, and an absent outcome is ignored. NaN if none is present.
     """
     # correctness reads coverage off the ranks of b datasets, here the PITs of n outcomes
     return calibration.coverage(pit.T, levels).T  # (b, l)
@@ -161,11 +167,12 @@ def predictive_p_value(
     observed: np.ndarray,  # (b, t)
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
-    """The predictive p-value of each statistic, the weighted share of its draws at or above its
-    observed value, a tie counted half.
-    The caller computes a statistic (e.g. the outcomes' maximum) on each replicated dataset and on
-    the observed one. A value near 0 says the prediction falls short of the observed statistic,
-    and a value near 1 that it overshoots it. An absent observed value gets a NaN p-value.
+    """The predictive p-value of each statistic, i.e. the weighted share of its draws at or above
+    its observed value.
+    The caller computes a statistic (e.g. the maximum outcome) on each replicated dataset and on
+    the observed one.
+    Near 0 if the prediction falls short of the observed statistic, near 1 if it overshoots it.
+    NaN for an absent observed value.
     """
     # the share at or above, a tie counted half, is one minus the share below, a tie counted half
     return 1 - calibration.fractional_ranks(statistics, observed, weights)  # (b, t)

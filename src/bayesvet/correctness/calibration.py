@@ -171,10 +171,9 @@ def coverage(
     # NaN ranks of absent parameters are neither inside nor counted as datasets
     datasets = np.sum(~np.isnan(ranks), axis=0)  # (p,)
     counts = inside.sum(axis=1)  # (l, p)
-    # a parameter absent from every dataset has no coverage
-    return np.divide(
-        counts, datasets, out=np.full(counts.shape, np.nan), where=datasets > 0
-    )  # (l, p)
+    # a parameter absent from every dataset gets 0 / 0, i.e. no coverage
+    with np.errstate(invalid='ignore'):
+        return counts / datasets  # (l, p)
 
 
 def coverage_error(
