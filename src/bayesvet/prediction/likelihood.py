@@ -16,7 +16,6 @@ nll           averages the negative log score over a dataset's outcomes
 elpd          sums the log score over a dataset's outcomes
 Loo           holds the log score of PSIS-LOO and its diagnostic k̂
 loo           estimates the log score of each outcome as if it were left out of the fit
-log_sum_exp   sums exponentials over the draws on a log scale
 """
 
 from __future__ import annotations
@@ -157,7 +156,7 @@ def _score_rows(rows: np.ndarray, corrections: np.ndarray) -> tuple[np.ndarray, 
     # PSIS caps the tail at the largest log ratio, 0, so the log sum of the weights needs no
     # shift to stay finite
     log_sums = np.log(np.sum(np.exp(log_ratios), axis=1))  # (chunk,)
-    log_scores = log_sum_exp((log_ratios + rows).T) - log_sums  # (chunk,)
+    log_scores = _log_sum_exp((log_ratios + rows).T) - log_sums  # (chunk,)
     return log_scores, khats  # (chunk,), (chunk,)
 
 
@@ -222,7 +221,7 @@ def _fit_pareto(exceedances: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     for point in range(grid_points):
         profile_k[:, point] = np.mean(np.log1p(-grid[:, point, None] * exceedances), axis=1)
     log_likelihoods = tail_draws * (np.log(-grid / profile_k) - profile_k - 1)  # (fittable, grid)
-    log_normalizers = log_sum_exp(log_likelihoods.T)[:, None]  # (fittable, 1)
+    log_normalizers = _log_sum_exp(log_likelihoods.T)[:, None]  # (fittable, 1)
     posterior = np.exp(log_likelihoods - log_normalizers)  # (fittable, grid)
     posterior = np.where(posterior >= 10 * np.finfo(float).eps, posterior, 0.0)
     posterior = posterior / posterior.sum(axis=1, keepdims=True)  # (fittable, grid)
@@ -261,7 +260,7 @@ def _measure_log_densities(log_likelihood: np.ndarray, weights: np.ndarray | Non
     _find_present(log_likelihood)
     normalized = normalize_weights(weights, log_likelihood.shape[:-1])  # (b, s)
     # log Σ_s w_s exp(ℓ_si), which skips a draw of weight 0 whatever its log-likelihood
-    return log_sum_exp(log_likelihood, normalized)  # (b, n)
+    return _log_sum_exp(log_likelihood, normalized)  # (b, n)
 
 
 # =====================================================================================
@@ -269,7 +268,7 @@ def _measure_log_densities(log_likelihood: np.ndarray, weights: np.ndarray | Non
 # =====================================================================================
 
 
-def log_sum_exp(
+def _log_sum_exp(
     values: np.ndarray,  # (..., s, n)
     weights: np.ndarray | None = None,  # (..., s)
 ) -> np.ndarray:

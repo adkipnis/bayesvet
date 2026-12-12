@@ -310,17 +310,17 @@ def _with(index: tuple, value: float) -> np.ndarray:
 def test_log_sum_exp_matches_scipy_up_to_rounding(
     values: np.ndarray, weights: np.ndarray | None
 ) -> None:
-    """`log_sum_exp` follows PyTorch's steps, where scipy's takes more passes for precision."""
+    """`_log_sum_exp` follows PyTorch's steps, where scipy's takes more passes for precision."""
     scipy_weights = None if weights is None else weights[:, :, None]  # (b, s, 1)
     with np.errstate(divide='ignore'):
         expected = logsumexp(values, axis=1, b=scipy_weights)  # (b, k)
-    sums = likelihood.log_sum_exp(values, weights)  # (b, k)
+    sums = likelihood._log_sum_exp(values, weights)  # (b, k)
     np.testing.assert_allclose(sums, expected, rtol=1e-10, atol=1e-12)
 
 
 def test_chunks_of_columns_give_the_log_sum_exp_of_one_chunk(monkeypatch) -> None:
     """Chunks of 3 of the 20 columns give each column the sum it gets as one chunk."""
-    whole = likelihood.log_sum_exp(VALUES, ZERO_WEIGHTS)  # (b, k)
+    whole = likelihood._log_sum_exp(VALUES, ZERO_WEIGHTS)  # (b, k)
     monkeypatch.setattr(utils, 'CHUNK_VALUES', 300)
-    chunked = likelihood.log_sum_exp(VALUES, ZERO_WEIGHTS)  # (b, k)
+    chunked = likelihood._log_sum_exp(VALUES, ZERO_WEIGHTS)  # (b, k)
     np.testing.assert_array_equal(chunked, whole)

@@ -36,7 +36,7 @@ def sum_by_scipy(values: np.ndarray, weights: np.ndarray | None = None) -> np.nd
 
 
 def nll_by_scipy(log_likelihood: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
-    with mock.patch.object(likelihood, 'log_sum_exp', sum_by_scipy):
+    with mock.patch.object(likelihood, '_log_sum_exp', sum_by_scipy):
         return prediction.nll(log_likelihood, weights, pointwise=True)  # (b, n)
 
 
@@ -45,7 +45,7 @@ def nll_on_chunks(log_likelihood: np.ndarray, weights: np.ndarray | None) -> np.
 
 
 def loo_by_scipy(log_likelihood: np.ndarray, weights: np.ndarray | None) -> prediction.Loo:
-    with mock.patch.object(likelihood, 'log_sum_exp', sum_by_scipy):
+    with mock.patch.object(likelihood, '_log_sum_exp', sum_by_scipy):
         return prediction.loo(log_likelihood, weights, pointwise=True)
 
 
