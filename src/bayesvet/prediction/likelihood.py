@@ -2,8 +2,7 @@
 by the density it assigns to observed outcomes.
 
 The log predictive of an observed outcome is the log of its likelihood averaged over the
-posterior draws.
-On the outcomes used for fitting the method, the log predictive is optimistic.
+posterior draws. On the outcomes used for fitting the method, the log predictive is optimistic.
 Leave-one-out cross-validation (LOO) scores each outcome under a posterior that was fit without it.
 Pareto-smoothed importance sampling (PSIS) approximates this posterior by reweighting the draws,
 as refitting the method once per outcome is too inefficient (Vehtari et al., 2017).
@@ -42,9 +41,11 @@ def nll(
     pointwise: bool = False,
 ) -> np.ndarray:
     """The negative log predictive density (NLL), averaged over a dataset's outcomes.
-    It falls as the prediction gives the outcomes more density, and it is +inf if the prediction
-    gives an outcome a density of 0.
-    On the outcomes a method was fit to, it reads optimistic, which `loo` corrects.
+    Gets smaller as the observed outcomes are likelier under the posterior.
+    Inf if an outcome is impossible under the posterior.
+    Optimistic when used in-sample, corrected by LOO.
+
+    `pointwise=True` returns the NLL per outcome instead.
     """
     log_densities = _measure_log_densities(log_likelihood, weights)  # (b, n)
     if pointwise:
@@ -59,9 +60,11 @@ def elpd(
 ) -> np.ndarray:
     """The expected log predictive density (ELPD), summed over a dataset's outcomes, as the
     literature on LOO reports it.
-    It differs from the NLL in being a sum with the opposite sign, so it is -inf if the prediction
-    gives an outcome a density of 0.
-    On the outcomes a method was fit to, it reads optimistic, which `loo` corrects.
+    Gets larger as the observed outcomes are likelier under the posterior.
+    -Inf if an outcome is impossible under the posterior.
+    Optimistic when used in-sample, corrected by LOO.
+
+    `pointwise=True` returns the ELPD per outcome instead.
     """
     log_densities = _measure_log_densities(log_likelihood, weights)  # (b, n)
     if pointwise:
@@ -106,9 +109,9 @@ def loo(
     """
     # the Pareto fit reads the largest ⌊s/5⌋ ratios, which below 30 draws leaves no outcome a
     # finite k̂
-    draws = log_likelihood.shape[1]
-    if draws < 30:
-        raise ValueError(f'LOO needs at least 30 draws, not {draws}')
+    s = log_likelihood.shape[1]
+    if s < 30:
+        raise ValueError(f'LOO needs at least 30 draws, not {s}')
     # PSIS runs on the present outcomes alone, one row of s draws each
     present = _find_present(log_likelihood)  # (b, n)
     datasets, outcomes = np.nonzero(present)  # (present outcomes,)
@@ -119,7 +122,7 @@ def loo(
     # an absent outcome keeps NaN
     log_densities = np.full(present.shape, np.nan)  # (b, n)
     khat = np.full(present.shape, np.nan)  # (b, n)
-    for chunk in split_chunks(len(datasets), draws):
+    for chunk in split_chunks(len(datasets), s):
         row_datasets = datasets[chunk]  # (chunk,)
         row_outcomes = outcomes[chunk]  # (chunk,)
         rows = log_likelihood[row_datasets, :, row_outcomes]  # (chunk, s)
@@ -162,14 +165,14 @@ def _smooth_tails(log_ratios: np.ndarray) -> np.ndarray:
     """Replaces the largest log ratios of each row, in place, by the quantiles of a Pareto tail
     fitted to them, and returns its k̂, inf where the tail cannot be fitted.
     """
-    draws = log_ratios.shape[1]
+    s = log_ratios.shape[1]
     # the tail's length at r_eff = 1 (Vehtari et al., 2024, appendix G)
-    if draws > 225:
-        tail_draws = math.floor(3 * math.sqrt(draws))
+    if s > 225:
+        tail_draws = math.floor(3 * math.sqrt(s))
     else:
-        tail_draws = math.floor(draws / 5)
+        tail_draws = math.floor(s / 5)
     # the tail and the largest ratio below it, sorted, after a partial sort of each row
-    cut = draws - tail_draws - 1
+    cut = s - tail_draws - 1
     top_order = np.argpartition(log_ratios, cut, axis=1)[:, cut:]  # (chunk, tail + 1)
     top = np.take_along_axis(log_ratios, top_order, axis=1)  # (chunk, tail + 1)
     ranks = np.argsort(top, axis=1)  # (chunk, tail + 1)
@@ -235,16 +238,14 @@ def _fit_pareto(exceedances: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 # =====================================================================================
 # shared steps
 # =====================================================================================
-# an outcome is absent if its log-likelihood is NaN in every draw, and its NaN drops out of
-# every sum, so that a dataset without a present outcome scores NaN
+# an outcome is absent if its log-likelihood is NaN in every draw (then it's ignored by sums)
 
 
 def _find_present(log_likelihood: np.ndarray) -> np.ndarray:
-    """Returns which outcomes are present, and raises if a log-likelihood is NaN in only some
-    draws or +inf, since a failed model yields no score.
+    """Returns which outcomes are present.
+    Raises if a log-likelihood is NaN in only some draws or +inf.
     """
-    # fmax skips a NaN, so its largest value is NaN only where every draw is NaN, and max's is NaN
-    # where any draw is
+    # fmax skips a NaN, so its largest value is NaN only where every draw is NaN
     largest = np.fmax.reduce(log_likelihood, axis=1)  # (b, n)
     absent = np.isnan(largest)  # (b, n)
     if np.any(np.isnan(np.max(log_likelihood, axis=1)) & ~absent):
@@ -256,13 +257,13 @@ def _find_present(log_likelihood: np.ndarray) -> np.ndarray:
 
 def _measure_log_densities(log_likelihood: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
     _find_present(log_likelihood)
-    normalized = normalize_weights(weights, log_likelihood.shape[:-1])  # (b, s)
-    # log Σ_s w_s exp(ℓ_si), which skips a draw of weight 0 whatever its log-likelihood
+    weights_shape = log_likelihood.shape[:-1]
+    normalized = normalize_weights(weights, weights_shape)  # (b, s)
     return _log_sum_exp(log_likelihood, normalized)  # (b, n)
 
 
 # =====================================================================================
-# the log-sum-exp
+# space-efficient log-sum-exp
 # =====================================================================================
 
 
@@ -271,38 +272,38 @@ def _log_sum_exp(
     weights: np.ndarray | None = None,  # (..., s)
 ) -> np.ndarray:
     """Returns log Σ_s w_s exp(x_s) over the s draws on axis -2, or log Σ_s exp(x_s) without
-    weights, on chunks of the n columns. A draw of weight 0 drops out, whatever its value.
-    It follows the steps of PyTorch's logsumexp, which shifts the values by their largest, so
-    that exp neither overflows nor underflows wholesale
+    weights. Runs on chunks of the n columns for memory efficiency.
+    Follows the steps of PyTorch's logsumexp
     (https://github.com/pytorch/pytorch/blob/main/aten/src/ATen/native/ReduceOps.cpp).
     """
-    draws, columns = values.shape[-2:]
-    # reshape cannot infer the count of blocks from -1 when there are no columns
-    blocks = values.reshape(math.prod(values.shape[:-2]), draws, columns)  # (blocks, s, n)
+    *leading, s, n = values.shape
     if weights is None:
-        block_weights = np.ones((len(blocks), draws))  # (blocks, s)
-    else:
-        block_weights = weights.reshape(-1, draws)  # (blocks, s)
-    sums = np.empty((len(blocks), columns))  # (blocks, n)
-    for block in range(len(blocks)):
-        for chunk in split_chunks(columns, draws):
-            sums[block, chunk] = _sum_chunk(blocks[block, :, chunk], block_weights[block])
-    return sums.reshape(*values.shape[:-2], columns)  # (..., n)
+        weights = np.ones(values.shape[:-1])  # (..., s)
+    sums = np.empty((*leading, n))  # (..., n)
+    # visit each index of the leading axes
+    for index in np.ndindex(*leading):
+        for chunk in split_chunks(n, s):
+            sums[index][chunk] = _sum_chunk(values[index][:, chunk], weights[index])
+    return sums  # (..., n)
 
 
 def _sum_chunk(
     values: np.ndarray,  # (s, chunk)
     weights: np.ndarray,  # (s,)
 ) -> np.ndarray:
-    """Returns log Σ_s w_s exp(x_s) of each column of a chunk."""
-    positive = weights[:, None] > 0  # (s, 1)
-    maxima = np.max(values, axis=0, where=positive, initial=-np.inf)  # (chunk,)
-    # a column without a finite value shifts by 0, so that a column of -inf gives log 0 = -inf
+    """Returns log Σ_s w_s exp(x_s) of each column of a chunk.
+    We shift each column by its largest value, with log Σ_s w_s exp(x_s - max) + max.
+    This way, exp neither over- nor underflows.
+    """
+    kept = weights[:, None] > 0  # (s, 1)
+    # find the largest value of the kept draws, or 0 for a column of -inf
+    maxima = np.max(values, axis=0, where=kept, initial=-np.inf)  # (chunk,)
     maxima = np.where(np.isinf(maxima), 0.0, maxima)  # (chunk,)
-    # a draw of weight 0 drops out even where exp would overflow, which gives inf · 0 = NaN
-    shifted = np.where(positive, values - maxima, -np.inf)  # (s, chunk)
+    # shift the values, with -inf for the dropped draws
+    shifted = np.where(kept, values - maxima, -np.inf)  # (s, chunk)
+    # sum the weighted exponentials, adding the draws in one order whatever the chunk's width
     exponentials = np.exp(shifted, out=shifted)  # (s, chunk)
-    # a sum over the draws adds them in one order whatever the chunk's width
     sums = np.sum(weights[:, None] * exponentials, axis=0)  # (chunk,)
+    # a column of -inf sums to 0, whose log is -inf
     with np.errstate(divide='ignore'):
         return np.log(sums) + maxima  # (chunk,)
