@@ -79,15 +79,11 @@ def elpd(
 
 @dataclass(frozen=True)
 class Loo:
-    """The log predictive of PSIS-LOO and its diagnostic, from one pass.
-    - nll, elpd: as `nll` and `elpd` define them, for each outcome left out of the fit
-    - khat: the shape of the Pareto tail fitted to an outcome's largest importance weights,
-      high where a few draws dominate and the score cannot be trusted
-    """
+    """The NLL and ELPD after PSIS correction to approximate their behavior under LOO fits."""
 
     nll: np.ndarray  # (b,), or (b, n) per outcome
     elpd: np.ndarray  # (b,), or (b, n) per outcome
-    khat: np.ndarray  # (b, n)
+    khat: np.ndarray  # (b, n), the shape of each outcome's Pareto tail
 
 
 def loo(
@@ -95,39 +91,37 @@ def loo(
     weights: np.ndarray | None = None,  # (b, s)
     pointwise: bool = False,
 ) -> Loo:
-    """The log predictive of each outcome as if it were left out of the fit, by PSIS-LOO.
-    Leaving an outcome out reweights each draw by the inverse of its likelihood, and PSIS replaces
-    the largest of these weights by the quantiles of a Pareto tail fitted to them.
-    It applies no threshold to the tail's shape k̂, but Vehtari et al. (2024) trust a k̂ below
-    min(1 - 1/log10 s, 0.7). A k̂ that PSIS cannot fit is inf.
-    The caller's weights multiply the new ones, so weights that PSIS already smoothed are smoothed
-    a second time, which lowers k̂ slightly. The raw importance ratios as weights are smoothed
-    once.
-    PSIS follows the steps of arviz-stats 1.3.3 on chunks of outcomes, so that its memory does
-    not grow with the input
-    (https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/diagnostics.py).
+    """The log predictive of each outcome as if that outcome were left out of the fit.
+    Leaving an outcome out reweights each draw by the inverse of its likelihood. PSIS smooths
+    these importance ratios by replacing the largest ones by the quantiles of a fitted Pareto tail.
+    The shape k̂ of that tail is high where a few draws dominate. Vehtari et al. (2024) recommend
+    a k̂ below min(1 - 1/log10 s, 0.7). A tail that PSIS cannot fit gets k̂ = inf.
+
+    The supplied `weights` are multiplied with the new ones. Supplied weights that PSIS already
+    smoothed are thus effectively smoothed a second time, which lowers k̂ slightly.
+
+    `pointwise=True` returns the NLL and ELPD per outcome instead.
+
+    Follows the steps of arviz-stats 1.3.3 but operates on chunks of outcomes, so that memory
+    demands don't grow with input.
+
+    See https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/diagnostics.py.
     """
-    # the Pareto fit reads the largest ⌊s/5⌋ ratios, which below 30 draws leaves no outcome a
-    # finite k̂
-    s = log_likelihood.shape[1]
+    b, s, n = log_likelihood.shape
     if s < 30:
         raise ValueError(f'LOO needs at least 30 draws, not {s}')
-    # PSIS runs on the present outcomes alone, one row of s draws each
     present = _find_present(log_likelihood)  # (b, n)
     datasets, outcomes = np.nonzero(present)  # (present outcomes,)
-    # the weights enter as log weights less their largest, as arviz-stats corrects the ratios
-    # of an approximate posterior
-    log_weights = log_normalize_weights(weights, log_likelihood.shape[:-1])  # (b, s)
+    log_weights = log_normalize_weights(weights, shape=(b, s))
     corrections = log_weights - log_weights.max(axis=1, keepdims=True)  # (b, s)
-    # an absent outcome keeps NaN
-    log_densities = np.full(present.shape, np.nan)  # (b, n)
-    khat = np.full(present.shape, np.nan)  # (b, n)
+    log_densities = np.full((b, n), np.nan)
+    khat = np.full((b, n), np.nan)
     for chunk in split_chunks(len(datasets), s):
         row_datasets = datasets[chunk]  # (chunk,)
         row_outcomes = outcomes[chunk]  # (chunk,)
         rows = log_likelihood[row_datasets, :, row_outcomes]  # (chunk, s)
         row_corrections = corrections[row_datasets]  # (chunk, s)
-        scores, khats = _score_rows(rows, row_corrections)  # (chunk,), (chunk,)
+        scores, khats = _run_psis_loo(rows, row_corrections)  # (chunk,), (chunk,)
         log_densities[row_datasets, row_outcomes] = scores
         khat[row_datasets, row_outcomes] = khats
     if pointwise:
@@ -140,38 +134,41 @@ def loo(
 # -------------------------------------------------------------------------------------
 
 
-def _score_rows(rows: np.ndarray, corrections: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Returns the log predictive and k̂ of each row of a chunk, from its log-likelihood
-    and the corrections of its draws' weights.
+def _run_psis_loo(rows: np.ndarray, corrections: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Runs PSIS-LOO on each row of a chunk based on its log-likelihood.
+    The optional importance weights enter as corrections, i.e. their logs minus the largest one
+    (0 where no weights were provided). Returns the log predictive and k̂ per row.
     """
     positive = corrections > -np.inf  # (chunk, s)
     # leaving out outcome i reweights draw s by w_s / p(y_i | θ_s), which a density of 0 makes inf
     if np.any((rows == -np.inf) & positive):
-        raise ValueError('a log-likelihood of a draw of positive weight is -inf')
-    # a draw of weight 0 drops out before PSIS: a log-likelihood of 0 in its place keeps its
-    # log ratio at -inf, where -inf would give the log ratio -inf - (-inf) = NaN
+        raise ValueError(
+            'LOO needs a finite log-likelihood in every draw of positive weight, not -inf'
+        )
     rows = np.where(positive, rows, 0.0)  # (chunk, s)
     log_ratios = corrections - rows  # (chunk, s)
     log_ratios -= log_ratios.max(axis=1, keepdims=True)
-    khats = _smooth_tails(log_ratios)  # (chunk,)
-    # PSIS caps the tail at the largest log ratio, 0, so the log sum of the weights needs no
-    # shift to stay finite
+    log_ratios, khats = _smooth_tails(log_ratios)  # (chunk, s), (chunk,)
     log_sums = np.log(np.sum(np.exp(log_ratios), axis=1))  # (chunk,)
     log_densities = _log_sum_exp((log_ratios + rows).T) - log_sums  # (chunk,)
     return log_densities, khats  # (chunk,), (chunk,)
 
 
-def _smooth_tails(log_ratios: np.ndarray) -> np.ndarray:
-    """Replaces the largest log ratios of each row, in place, by the quantiles of a Pareto tail
-    fitted to them, and returns its k̂, inf where the tail cannot be fitted.
+def _smooth_tails(log_ratios: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Replaces the largest log ratios of each row by the quantiles of a Pareto tail fitted to
+    them. Returns the smoothed log ratios and k̂ (inf where the tail cannot be fitted).
+
+    Follows the steps of `_get_ps_tails`, `_ps_tail` and `_gpinv` in arviz-stats 1.3.3, but on
+    all rows of a chunk at once.
+
+    See https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/diagnostics.py.
     """
     s = log_ratios.shape[1]
-    # the tail's length at r_eff = 1 (Vehtari et al., 2024, appendix G)
-    if s > 225:
+    if s > 225:  # the tail's length at r_eff = 1 (Vehtari et al., 2024)
         tail_draws = math.floor(3 * math.sqrt(s))
     else:
         tail_draws = math.floor(s / 5)
-    # the tail and the largest ratio below it, sorted, after a partial sort of each row
+    # the tail and the largest ratio below it
     cut = s - tail_draws - 1
     top_order = np.argpartition(log_ratios, cut, axis=1)[:, cut:]  # (chunk, tail + 1)
     top = np.take_along_axis(log_ratios, top_order, axis=1)  # (chunk, tail + 1)
@@ -184,31 +181,34 @@ def _smooth_tails(log_ratios: np.ndarray) -> np.ndarray:
     exceedances = np.exp(tail) - np.exp(cutoffs)  # (chunk, tail)
     khats, sigmas = _fit_pareto(exceedances)  # (chunk,)
     probabilities = np.arange(0.5, tail_draws) / tail_draws  # (tail,)
-    # a row without a finite k̂ keeps its tail, and placeholders of 1 spare it the arithmetic
+    # a row without a finite k̂ keeps its tail (placeholders of 1 spare it the arithmetic)
     fitted = np.isfinite(khats)[:, None]  # (chunk, 1)
     shapes = np.where(fitted, khats[:, None], 1.0)  # (chunk, 1)
     scales = np.where(fitted, sigmas[:, None], 1.0)  # (chunk, 1)
     # the Pareto tail's quantiles at the tail's midpoints, capped at its largest ratio
-    # (sigma > 0 holds for every fitted tail, and k̂ is never exactly 0)
     quantiles = (
         np.exp(cutoffs) + scales * np.expm1(-shapes * np.log1p(-probabilities)) / shapes
     )  # (chunk, tail)
     smoothed = np.minimum(np.log(quantiles), maxima)  # (chunk, tail)
     np.put_along_axis(log_ratios, tail_order, np.where(fitted, smoothed, tail), axis=1)
-    return khats  # (chunk,)
+    return log_ratios, khats  # (chunk, s), (chunk,)
 
 
 def _fit_pareto(exceedances: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Returns the shape k̂ and scale σ of a generalized Pareto distribution fitted to each row's
-    sorted exceedances, by the empirical Bayes estimate of Zhang & Stephens (2009) with the prior
-    on k̂ of Vehtari et al. (2024).
-    A row whose first quartile equals its minimum, or whose fit fails, gets k̂ = inf.
+    sorted exceedances (k̂ = inf where the first quartile of a row equals its minimum or the fit
+    fails). Uses the empirical Bayes estimate of Zhang & Stephens (2009) with the prior on k̂ of
+    Vehtari et al. (2024).
+
+    Follows the steps of `_gpdfit` in arviz-stats 1.3.3, but on all rows of a chunk at once.
+
+    See https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/diagnostics.py.
     """
     tail_draws = exceedances.shape[1]
     grid_points = 30 + int(tail_draws**0.5)
     quartile = int((tail_draws / 4 + 0.5) - 1)
     fittable = exceedances[:, quartile] > exceedances[:, 0]  # (chunk,)
-    # a k̂ that PSIS cannot fit is inf, as in R's loo, so that NaN marks an absent outcome
+    # inf as in R's loo, since NaN marks an absent outcome
     khats = np.full(len(fittable), np.inf)  # (chunk,)
     sigmas = np.full(len(fittable), np.nan)  # (chunk,)
     # only the rows that can be fitted enter the fit
@@ -217,15 +217,17 @@ def _fit_pareto(exceedances: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     # the grid of candidate b = -k/σ around 1/x_max (Zhang & Stephens, 2009, eq. 6)
     spread = 1 - np.sqrt(grid_points / (np.arange(1, grid_points + 1, dtype=float) - 0.5))
     grid = spread / (3 * quartiles[:, None]) + 1 / exceedances[:, -1:]  # (fittable, grid)
-    # the profile log-likelihood's k at each b, one grid point at a time to bound the memory
+    # the profile log-likelihood's k at each b (one grid point at a time to bound the memory)
     profile_k = np.empty_like(grid)  # (fittable, grid)
     for point in range(grid_points):
         profile_k[:, point] = np.mean(np.log1p(-grid[:, point, None] * exceedances), axis=1)
     log_likelihoods = tail_draws * (np.log(-grid / profile_k) - profile_k - 1)  # (fittable, grid)
     log_normalizers = _log_sum_exp(log_likelihoods.T)[:, None]  # (fittable, 1)
     posterior = np.exp(log_likelihoods - log_normalizers)  # (fittable, grid)
+    # drop the negligible posterior weights and renormalize
     posterior = np.where(posterior >= 10 * np.finfo(float).eps, posterior, 0.0)
     posterior = posterior / posterior.sum(axis=1, keepdims=True)  # (fittable, grid)
+    # the posterior mean of b gives k̂ and σ
     b_means = np.sum(grid * posterior, axis=1)  # (fittable,)
     kappas = np.mean(np.log1p(-b_means[:, None] * exceedances), axis=1)  # (fittable,)
     sigmas[fittable] = -kappas / b_means
@@ -273,13 +275,14 @@ def _log_sum_exp(
 ) -> np.ndarray:
     """Returns log Σ_s w_s exp(x_s) over the s draws on axis -2, or log Σ_s exp(x_s) without
     weights. Runs on chunks of the n columns for memory efficiency.
-    Follows the steps of PyTorch's logsumexp
-    (https://github.com/pytorch/pytorch/blob/main/aten/src/ATen/native/ReduceOps.cpp).
+    Follows the steps of PyTorch's logsumexp.
+
+    See https://github.com/pytorch/pytorch/blob/main/aten/src/ATen/native/ReduceOps.cpp.
     """
     *leading, s, n = values.shape
     if weights is None:
         weights = np.ones(values.shape[:-1])  # (..., s)
-    sums = np.empty((*leading, n))  # (..., n)
+    sums = np.empty((*leading, n))
     # visit each index of the leading axes
     for index in np.ndindex(*leading):
         for chunk in split_chunks(n, s):
