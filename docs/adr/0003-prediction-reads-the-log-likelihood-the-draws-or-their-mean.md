@@ -38,15 +38,16 @@ Its three modules split the metrics by what they read.
    - `pointwise=True` makes `nll`, `elpd`, `crps`, `brier` and `loo` return their scores per
      outcome, (b, n), with NaN for an absent outcome.
    - the PIT and k̂ exist only per outcome, so they come as (b, n).
-5. The log score comes in two forms:
+5. The log predictive density comes in two forms:
    - `nll` is the mean over outcomes of -log Σ_s w_s exp(ℓ_si), with w_s = 1/s without weights.
    - `elpd` is the sum over outcomes of log Σ_s w_s exp(ℓ_si).
    - on the outcomes a method was fit to, both read optimistic.
    - both sum the exponentials by a log-sum-exp of BayesVet's own, which follows the steps of
      PyTorch's `logsumexp` on chunks of outcomes. A test holds it to scipy's `logsumexp` up to
      rounding, and `loo` sums by it too.
-6. `loo` computes the log score by Pareto-smoothed importance sampling leave-one-out (PSIS-LOO),
-   with a PSIS of its own that follows the steps of arviz-stats 1.3.3 on chunks of outcomes:
+6. `loo` computes the log predictive density by Pareto-smoothed importance sampling leave-one-out
+   (PSIS-LOO), with a PSIS of its own that follows the steps of arviz-stats 1.3.3 on chunks of
+   outcomes:
    - without weights it smooths the ratio 1 / p(y_i | θ_s), as arviz-stats' `loo` does. With
      weights it smooths the ratio w_s / p(y_i | θ_s) of the caller's weighted posterior, as
      arviz-stats' `loo_approximate_posterior` does with log w as the difference of the target's
@@ -57,8 +58,8 @@ Its three modules split the metrics by what they read.
    - it returns a frozen dataclass with `nll` (b,), `elpd` (b,) and `khat` (b, n) from one pass.
      It applies no threshold to k̂, and its docstring cites the threshold min(1 - 1/log10 s, 0.7)
      of Vehtari et al. (2024).
-   - LOO corrects only the log score. The draws' metrics score the draws they get, and their
-     docstrings warn that draws for the outcomes a method was fit to read optimistic.
+   - LOO corrects only the log predictive density. The draws' metrics score the draws they get,
+     and their docstrings warn that draws for the outcomes a method was fit to read optimistic.
 7. The draws' metrics:
    - `crps` is the continuous ranked probability score (CRPS) of the weighted empirical
      distribution, E|X - y| - E|X - X'|/2, by arviz-stats' `loo_score` with the caller's weights
@@ -97,7 +98,7 @@ Its three modules split the metrics by what they read.
 | the modules | by what a metric reads | by what it captures, by model class |
 | the means' input | draws and weights | point predictions (b, n) |
 | scores | per dataset, per outcome on request | per outcome |
-| LOO's reach | the log score | the draws' metrics too |
+| LOO's reach | the log predictive density | the draws' metrics too |
 | LOO with weights | the weights every function takes | raw log ratios for LOO alone |
 | r_eff | 1 | estimated from chains |
 | CRPS | of the empirical distribution | the fair CRPS |
