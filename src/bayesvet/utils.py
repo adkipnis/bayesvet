@@ -2,8 +2,7 @@
 
 Each posterior holds s draws and optionally one weight per draw (from importance sampling).
 The mean and standard deviation (SD) take the draws on axis -2 and their weights on axis -1.
-A NaN ground truth marks a parameter absent from a dataset, and a NaN outcome marks an outcome
-absent from it.
+A NaN marks a parameter or outcome absent from a dataset.
 
 contents:
 ---------
@@ -54,7 +53,6 @@ def log_normalize_weights(
 ) -> np.ndarray:
     """Returns the log of the weights divided by their sum, -inf for a weight of 0."""
     normalized = normalize_weights(weights, shape)  # (..., s)
-    # a weight of 0 enters as -inf, without a warning
     return np.log(normalized, out=np.full(shape, -np.inf), where=normalized > 0)  # (..., s)
 
 
@@ -114,13 +112,11 @@ def refuse_invalid(
     draws: np.ndarray,  # (b, s, p)
     ground_truth: np.ndarray,  # (b, p)
 ) -> None:
-    """Raises if a draw of a present parameter is NaN or infinite or a ground truth is infinite,
-    since a failed sampler yields no score.
-    The draws of an absent parameter are not read.
-    Predictive draws and their outcomes take the place of the draws and the ground truth, with n
-    outcomes in place of p parameters.
+    """Raises if a parameter is present in the `ground_truth` but NaN or infinite in the `draws`.
+    Raises if a parameter in the `ground_truth` is infinite. The draws of an absent parameter
+    are skipped. It also checks predictive draws against observed outcomes, with outcomes in
+    place of parameters.
     """
-    # a NaN or an infinite draw makes the largest or the smallest draw not finite
     finite = np.isfinite(draws.max(axis=1)) & np.isfinite(draws.min(axis=1))  # (b, p)
     if not np.all(finite | np.isnan(ground_truth)):
         raise ValueError('a draw of a present parameter or outcome is not finite')
@@ -132,18 +128,14 @@ def mask_absent(
     scores: np.ndarray,  # (b, p)
     ground_truth: np.ndarray,  # (b, p)
 ) -> np.ndarray:
-    """Returns the scores, NaN wherever a parameter is absent.
-    Outcomes take the place of the ground truth, with n outcomes in place of p parameters.
-    """
+    """Returns scores with NaN for absent parameters or outcomes."""
     return np.where(np.isnan(ground_truth), np.nan, scores)  # (b, p)
 
 
 def sum_present(
     scores: np.ndarray,  # (b, n)
 ) -> np.ndarray:
-    """Returns each dataset's sum of scores over its present outcomes, NaN for a dataset without
-    one.
-    """
+    """Returns each dataset's sum of scores over its present outcomes. NaN if none is present."""
     present = ~np.isnan(scores)  # (b, n)
     sums = np.nansum(scores, axis=1)  # (b,)
     return np.where(present.any(axis=1), sums, np.nan)  # (b,)
@@ -152,27 +144,24 @@ def sum_present(
 def average_present(
     scores: np.ndarray,  # (b, n)
 ) -> np.ndarray:
-    """Returns each dataset's mean score over its present outcomes, NaN for a dataset without
-    one.
-    """
+    """Returns each dataset's mean score over its present outcomes. NaN if none is present."""
     counts = np.count_nonzero(~np.isnan(scores), axis=1)  # (b,)
-    # a dataset without a present outcome sums to NaN, which a count of 0 leaves NaN
     return sum_present(scores) / counts  # (b,)
 
 
 # =====================================================================================
 # chunks of outcomes
 # =====================================================================================
-# the scores that compare, smooth or sum each outcome's draws run on chunks of outcomes, so that
-# their memory does not grow with the input
+# the scores that compare, smooth or sum each outcome's draws run on chunks of outcomes,
+# so that their memory does not grow with the input
 
-# the values each array of a chunk holds, 8 MB in float64
+# number of values each array of a chunk can hold (8 MB in float64)
 CHUNK_VALUES = 2**20
 
 
 def split_chunks(count: int, s: int) -> list[slice]:
-    """Returns the slices that split `count` rows or columns of s draws each into chunks of at
-    most `CHUNK_VALUES` values, at least one row or column each.
+    """Returns the slices that split `count` rows or columns of s draws each into chunks
+    of at most `CHUNK_VALUES` values. At least one row or column per slice.
     """
     size = max(1, CHUNK_VALUES // s)
     return [slice(start, start + size) for start in range(0, count, size)]
