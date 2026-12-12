@@ -8,7 +8,7 @@ continuous, discrete or censored.
 On the outcomes a method was fit to, the log score reads optimistic, since each outcome informed the
 draws that predict it. Leave-one-out cross-validation (LOO) scores each outcome under the posterior
 fit without it. Pareto-smoothed importance sampling (PSIS) approximates that posterior by
-reweighing the draws, instead of refitting the method once per outcome (Vehtari et al., 2017).
+reweighting the draws, instead of refitting the method once per outcome (Vehtari et al., 2017).
 
 contents:
 ---------
@@ -47,7 +47,7 @@ def nll(
     """The negative log predictive density (NLL), averaged over a dataset's outcomes.
     It falls as the prediction gives the outcomes more density, and it is +inf if the prediction
     gives an outcome a density of 0.
-    On the outcomes a method was fit to it reads optimistic, which `loo` corrects.
+    On the outcomes a method was fit to, it reads optimistic, which `loo` corrects.
     """
     log_densities = _measure_log_densities(log_likelihood, weights)  # (b, n)
     if pointwise:
@@ -64,7 +64,7 @@ def elpd(
     literature on LOO reports it.
     It differs from the NLL in being a sum with the opposite sign, so it is -inf if the prediction
     gives an outcome a density of 0.
-    On the outcomes a method was fit to it reads optimistic, which `loo` corrects.
+    On the outcomes a method was fit to, it reads optimistic, which `loo` corrects.
     """
     log_densities = _measure_log_densities(log_likelihood, weights)  # (b, n)
     if pointwise:
@@ -96,18 +96,19 @@ def loo(
     pointwise: bool = False,
 ) -> Loo:
     """The log score of each outcome as if it were left out of the fit, by PSIS-LOO.
-    Leaving an outcome out reweighs each draw by the inverse of its likelihood, and PSIS replaces
+    Leaving an outcome out reweights each draw by the inverse of its likelihood, and PSIS replaces
     the largest of these weights by the quantiles of a Pareto tail fitted to them.
     It applies no threshold to the tail's shape k̂, but Vehtari et al. (2024) trust a k̂ below
     min(1 - 1/log10 s, 0.7). A k̂ that PSIS cannot fit is inf.
     The caller's weights multiply the new ones, so weights that PSIS already smoothed are smoothed
     a second time, which lowers k̂ slightly. The raw importance ratios as weights are smoothed
     once.
-    PSIS follows the steps of arviz-stats 1.3.3, which loops over the outcomes in Python, on
-    chunks of outcomes, so that its memory does not grow with the input
+    PSIS follows the steps of arviz-stats 1.3.3 on chunks of outcomes, so that its memory does
+    not grow with the input
     (https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/diagnostics.py).
     """
-    # the Pareto fit reads the largest ⌊s/5⌋ ratios, which below 30 draws gives a NaN k̂
+    # the Pareto fit reads the largest ⌊s/5⌋ ratios, which below 30 draws leaves no outcome a
+    # finite k̂
     draws = log_likelihood.shape[1]
     if draws < 30:
         raise ValueError(f'LOO needs at least 30 draws, not {draws}')
@@ -122,11 +123,13 @@ def loo(
     log_densities = np.full(present.shape, np.nan)  # (b, n)
     khat = np.full(present.shape, np.nan)  # (b, n)
     for chunk in split_chunks(len(datasets), draws):
-        rows = log_likelihood[datasets[chunk], :, outcomes[chunk]]  # (chunk, s)
-        row_corrections = corrections[datasets[chunk]]  # (chunk, s)
+        row_datasets = datasets[chunk]  # (chunk,)
+        row_outcomes = outcomes[chunk]  # (chunk,)
+        rows = log_likelihood[row_datasets, :, row_outcomes]  # (chunk, s)
+        row_corrections = corrections[row_datasets]  # (chunk, s)
         scores, khats = _score_rows(rows, row_corrections)  # (chunk,), (chunk,)
-        log_densities[datasets[chunk], outcomes[chunk]] = scores
-        khat[datasets[chunk], outcomes[chunk]] = khats
+        log_densities[row_datasets, row_outcomes] = scores
+        khat[row_datasets, row_outcomes] = khats
     if pointwise:
         return Loo(nll=-log_densities, elpd=log_densities, khat=khat)
     return Loo(nll=-average_present(log_densities), elpd=sum_present(log_densities), khat=khat)
@@ -142,11 +145,11 @@ def _score_rows(rows: np.ndarray, corrections: np.ndarray) -> tuple[np.ndarray, 
     corrections of its draws' weights.
     """
     positive = corrections > -np.inf  # (chunk, s)
-    # leaving out outcome i reweighs draw s by w_s / p(y_i | θ_s), which a density of 0 makes inf
+    # leaving out outcome i reweights draw s by w_s / p(y_i | θ_s), which a density of 0 makes inf
     if np.any((rows == -np.inf) & positive):
         raise ValueError('a log-likelihood of a draw of positive weight is -inf')
     # a draw of weight 0 drops out before PSIS: a log-likelihood of 0 in its place keeps its
-    # log ratio at -inf, where -inf would give the log ratio inf - inf = NaN
+    # log ratio at -inf, where -inf would give the log ratio -inf - (-inf) = NaN
     rows = np.where(positive, rows, 0.0)  # (chunk, s)
     log_ratios = corrections - rows  # (chunk, s)
     log_ratios -= log_ratios.max(axis=1, keepdims=True)
@@ -164,7 +167,10 @@ def _smooth_tails(log_ratios: np.ndarray) -> np.ndarray:
     """
     draws = log_ratios.shape[1]
     # the tail's length at r_eff = 1 (Vehtari et al., 2024, appendix G)
-    tail_draws = math.floor(3 * math.sqrt(draws)) if draws > 225 else math.floor(draws / 5)
+    if draws > 225:
+        tail_draws = math.floor(3 * math.sqrt(draws))
+    else:
+        tail_draws = math.floor(draws / 5)
     # the tail and the largest ratio below it, sorted, after a partial sort of each row
     cut = draws - tail_draws - 1
     top_order = np.argpartition(log_ratios, cut, axis=1)[:, cut:]  # (chunk, tail + 1)
@@ -180,12 +186,12 @@ def _smooth_tails(log_ratios: np.ndarray) -> np.ndarray:
     probabilities = np.arange(0.5, tail_draws) / tail_draws  # (tail,)
     # a row without a finite k̂ keeps its tail, and placeholders of 1 spare it the arithmetic
     fitted = np.isfinite(khats)[:, None]  # (chunk, 1)
-    kappas = np.where(fitted, khats[:, None], 1.0)  # (chunk, 1)
+    shapes = np.where(fitted, khats[:, None], 1.0)  # (chunk, 1)
     scales = np.where(fitted, sigmas[:, None], 1.0)  # (chunk, 1)
-    # the Pareto tail's quantiles at the tail's midpoints, capped at its largest ratio;
-    # sigma > 0 holds for every fitted tail, and k̂ is never exactly 0
+    # the Pareto tail's quantiles at the tail's midpoints, capped at its largest ratio
+    # (sigma > 0 holds for every fitted tail, and k̂ is never exactly 0)
     quantiles = (
-        np.exp(cutoffs) + scales * np.expm1(-kappas * np.log1p(-probabilities)) / kappas
+        np.exp(cutoffs) + scales * np.expm1(-shapes * np.log1p(-probabilities)) / shapes
     )  # (chunk, tail)
     smoothed = np.minimum(np.log(quantiles), maxima)  # (chunk, tail)
     np.put_along_axis(log_ratios, tail_order, np.where(fitted, smoothed, tail), axis=1)
@@ -263,32 +269,33 @@ def _measure_log_densities(log_likelihood: np.ndarray, weights: np.ndarray | Non
 
 
 def log_sum_exp(
-    values: np.ndarray,  # (..., s, k)
+    values: np.ndarray,  # (..., s, n)
     weights: np.ndarray | None = None,  # (..., s)
 ) -> np.ndarray:
     """Returns log Σ_s w_s exp(x_s) over the s draws on axis -2, or log Σ_s exp(x_s) without
-    weights, on chunks of the k columns. A draw of weight 0 drops out, whatever its value.
+    weights, on chunks of the n columns. A draw of weight 0 drops out, whatever its value.
     It follows the steps of PyTorch's logsumexp, which shifts the values by their largest, so
     that exp neither overflows nor underflows wholesale
     (https://github.com/pytorch/pytorch/blob/main/aten/src/ATen/native/ReduceOps.cpp).
     """
     draws, columns = values.shape[-2:]
-    blocks = values.reshape(-1, draws, columns)  # (blocks, s, k)
+    blocks = values.reshape(-1, draws, columns)  # (blocks, s, n)
     if weights is None:
         block_weights = np.ones((len(blocks), draws))  # (blocks, s)
     else:
         block_weights = weights.reshape(-1, draws)  # (blocks, s)
-    sums = np.empty((len(blocks), columns))  # (blocks, k)
+    sums = np.empty((len(blocks), columns))  # (blocks, n)
     for block in range(len(blocks)):
         for chunk in split_chunks(columns, draws):
             sums[block, chunk] = _sum_chunk(blocks[block, :, chunk], block_weights[block])
-    return sums.reshape(*values.shape[:-2], columns)  # (..., k)
+    return sums.reshape(*values.shape[:-2], columns)  # (..., n)
 
 
-def _sum_chunk(values: np.ndarray, weights: np.ndarray) -> np.ndarray:
-    """Returns log Σ_s w_s exp(x_s) of each column of a chunk, (s, chunk), from the weights of its
-    s draws.
-    """
+def _sum_chunk(
+    values: np.ndarray,  # (s, chunk)
+    weights: np.ndarray,  # (s,)
+) -> np.ndarray:
+    """Returns log Σ_s w_s exp(x_s) of each column of a chunk."""
     positive = weights[:, None] > 0  # (s, 1)
     maxima = np.max(values, axis=0, where=positive, initial=-np.inf)  # (chunk,)
     # a column without a finite value shifts by 0, so that a column of -inf gives log 0 = -inf
