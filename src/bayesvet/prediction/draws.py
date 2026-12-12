@@ -15,7 +15,7 @@ The CRPS fits a continuous or a count outcome. The PIT fits any outcome whose va
 since it breaks the ties of a discrete outcome with its draws at random.
 On the outcomes a method was fit to, every score here reads optimistic, since each outcome
 informed the draws that predict it.
-Leave-one-out corrects only the log predictive density of `likelihood`.
+Leave-one-out corrects only the log predictive of `likelihood`.
 
 contents:
 ---------

@@ -1,21 +1,19 @@
-"""likelihood.py defines functions to score a posterior predictive distribution
+"""likelihood.py defines functions to score a posterior predictive
 by the density it assigns to observed outcomes.
 
-The predictive density of an observed outcome is its likelihood averaged over the posterior draws.
-Its log fits any outcome a likelihood describes, whether continuous, discrete or censored.
-
-On the outcomes a method was fit to, the log predictive density reads optimistic, since each
-outcome informed the draws that predict it. Leave-one-out cross-validation (LOO) scores each
-outcome under the posterior fit without it. Pareto-smoothed importance sampling (PSIS)
-approximates that posterior by reweighting the draws, instead of refitting the method once per
-outcome (Vehtari et al., 2017).
+The log predictive of an observed outcome is the log of its likelihood averaged over the
+posterior draws.
+On the outcomes used for fitting the method, the log predictive is optimistic.
+Leave-one-out cross-validation (LOO) scores each outcome under a posterior that was fit without it.
+Pareto-smoothed importance sampling (PSIS) approximates this posterior by reweighting the draws,
+as refitting the method once per outcome is too inefficient (Vehtari et al., 2017).
 
 contents:
 ---------
-nll           averages the negative log predictive density over a dataset's outcomes
-elpd          sums the log predictive density over a dataset's outcomes
-Loo           holds the log predictive density of PSIS-LOO and its diagnostic k̂
-loo           estimates each outcome's log predictive density as if it were left out of the fit
+nll           averages the negative log predictive over a dataset's outcomes
+elpd          sums the log predictive over a dataset's outcomes
+Loo           holds the log predictive of PSIS-LOO and its diagnostic k̂
+loo           estimates each outcome's log predictive as if it were left out of the fit
 """
 
 from __future__ import annotations
@@ -34,7 +32,7 @@ from bayesvet.utils import (
 )
 
 # =====================================================================================
-# the log predictive density
+# the log predictive
 # =====================================================================================
 
 
@@ -78,7 +76,7 @@ def elpd(
 
 @dataclass(frozen=True)
 class Loo:
-    """The log predictive density of PSIS-LOO and its diagnostic, from one pass.
+    """The log predictive of PSIS-LOO and its diagnostic, from one pass.
     - nll, elpd: as `nll` and `elpd` define them, for each outcome left out of the fit
     - khat: the shape of the Pareto tail fitted to an outcome's largest importance weights,
       high where a few draws dominate and the score cannot be trusted
@@ -94,7 +92,7 @@ def loo(
     weights: np.ndarray | None = None,  # (b, s)
     pointwise: bool = False,
 ) -> Loo:
-    """The log predictive density of each outcome as if it were left out of the fit, by PSIS-LOO.
+    """The log predictive of each outcome as if it were left out of the fit, by PSIS-LOO.
     Leaving an outcome out reweights each draw by the inverse of its likelihood, and PSIS replaces
     the largest of these weights by the quantiles of a Pareto tail fitted to them.
     It applies no threshold to the tail's shape k̂, but Vehtari et al. (2024) trust a k̂ below
@@ -135,12 +133,12 @@ def loo(
 
 
 # -------------------------------------------------------------------------------------
-# log ratios -> Pareto tail -> log predictive density
+# log ratios -> Pareto tail -> log predictive
 # -------------------------------------------------------------------------------------
 
 
 def _score_rows(rows: np.ndarray, corrections: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Returns the log predictive density and k̂ of each row of a chunk, from its log-likelihood
+    """Returns the log predictive and k̂ of each row of a chunk, from its log-likelihood
     and the corrections of its draws' weights.
     """
     positive = corrections > -np.inf  # (chunk, s)
