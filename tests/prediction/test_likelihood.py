@@ -171,7 +171,7 @@ def test_a_log_likelihood_of_minus_inf_in_a_draw_of_weight_0_leaves_the_scores_f
 
 def test_fewer_than_30_draws_raise_in_loo() -> None:
     """The Pareto fit reads the largest ⌊s/5⌋ ratios, and below 30 draws their first quartile
-    is their minimum, which gives a NaN k̂.
+    is their minimum, which leaves no outcome a finite k̂.
     """
     log_likelihood, _ = _simulate_gaussian(draws=30)
     assert np.all(np.isfinite(prediction.loo(log_likelihood).khat))
@@ -191,33 +191,27 @@ def test_a_khat_that_psis_cannot_fit_is_inf() -> None:
 
 @pytest.mark.filterwarnings('error')
 @pytest.mark.parametrize(
-    'draws',
+    'draws, dataset, outcome',
     [
-        pytest.param(100, id='100 draws'),
-        pytest.param(1_112, id='1,112 draws: a grid of the Pareto fit that holds b = 0'),
+        pytest.param(100, 0, 3, id='one outcome'),
+        pytest.param(1_112, 0, 3, id='one outcome at 1,112 draws: a Pareto grid that holds b = 0'),
+        pytest.param(
+            100, slice(None), slice(None), id='every outcome: a chunk that leaves the fit no row'
+        ),
     ],
 )
 def test_a_log_likelihood_equal_in_every_draw_scores_exactly_with_an_inf_khat_and_no_warning(
-    draws: int,
+    draws: int, dataset: int | slice, outcome: int | slice
 ) -> None:
     """Its importance ratios are all equal, a tail the Pareto fit cannot fit, so they stay raw and
     give the outcome its exact log density. arviz-stats raises on such a tail, which made the whole
     call raise.
     """
     log_likelihood, _ = _simulate_gaussian(draws)
-    log_likelihood[0, :, 3] = -1.5
+    log_likelihood[dataset, :, outcome] = -1.5
     scores = prediction.loo(log_likelihood, pointwise=True)
-    assert scores.elpd[0, 3] == pytest.approx(-1.5)
-    assert scores.khat[0, 3] == np.inf
-
-
-@pytest.mark.filterwarnings('error')
-def test_a_chunk_without_a_tail_to_fit_scores_exactly_with_inf_khats() -> None:
-    """Every outcome's log-likelihood is equal in every draw, so the Pareto fit gets no row."""
-    log_likelihood = np.full((2, 100, 3), -1.5)  # (b, s, n)
-    scores = prediction.loo(log_likelihood, pointwise=True)
-    np.testing.assert_allclose(scores.elpd, -1.5)
-    assert np.all(scores.khat == np.inf)
+    np.testing.assert_allclose(scores.elpd[dataset, outcome], -1.5)
+    assert np.all(scores.khat[dataset, outcome] == np.inf)
 
 
 # =====================================================================================
@@ -282,7 +276,7 @@ def test_chunks_of_outcomes_give_the_scores_of_one_chunk(monkeypatch) -> None:
 # the log-sum-exp
 # =====================================================================================
 
-VALUES = np.random.default_rng(0).normal(-3.0, 2.0, size=(2, 100, 20))  # (b, s, k)
+VALUES = np.random.default_rng(0).normal(-3.0, 2.0, size=(2, 100, 20))  # (b, s, n)
 ZERO_WEIGHTS = np.random.default_rng(1).uniform(0.5, 1.5, size=(2, 100))  # (b, s)
 ZERO_WEIGHTS[:, :10] = 0.0
 
@@ -305,22 +299,23 @@ def _with(index: tuple, value: float) -> np.ndarray:
             _with((0, 5, 3), 1_000.0), ZERO_WEIGHTS, id='a draw of weight 0 that overflows'
         ),
         pytest.param(_with((0, 5, 3), -np.inf), ZERO_WEIGHTS, id='a draw of weight 0 at -inf'),
+        pytest.param(VALUES[0], None, id='values without leading axes'),
     ],
 )
 def test_log_sum_exp_matches_scipy_up_to_rounding(
     values: np.ndarray, weights: np.ndarray | None
 ) -> None:
     """`_log_sum_exp` follows PyTorch's steps, where scipy's takes more passes for precision."""
-    scipy_weights = None if weights is None else weights[:, :, None]  # (b, s, 1)
+    scipy_weights = None if weights is None else weights[..., None]  # (..., s, 1)
     with np.errstate(divide='ignore'):
-        expected = logsumexp(values, axis=1, b=scipy_weights)  # (b, k)
-    sums = likelihood._log_sum_exp(values, weights)  # (b, k)
+        expected = logsumexp(values, axis=-2, b=scipy_weights)  # (..., n)
+    sums = likelihood._log_sum_exp(values, weights)  # (..., n)
     np.testing.assert_allclose(sums, expected, rtol=1e-10, atol=1e-12)
 
 
 def test_chunks_of_columns_give_the_log_sum_exp_of_one_chunk(monkeypatch) -> None:
     """Chunks of 3 of the 20 columns give each column the sum it gets as one chunk."""
-    whole = likelihood._log_sum_exp(VALUES, ZERO_WEIGHTS)  # (b, k)
+    whole = likelihood._log_sum_exp(VALUES, ZERO_WEIGHTS)  # (b, n)
     monkeypatch.setattr(utils, 'CHUNK_VALUES', 300)
-    chunked = likelihood._log_sum_exp(VALUES, ZERO_WEIGHTS)  # (b, k)
+    chunked = likelihood._log_sum_exp(VALUES, ZERO_WEIGHTS)  # (b, n)
     np.testing.assert_array_equal(chunked, whole)
