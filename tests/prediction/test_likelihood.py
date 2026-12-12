@@ -190,18 +190,34 @@ def test_a_khat_that_psis_cannot_fit_is_inf() -> None:
 
 
 @pytest.mark.filterwarnings('error')
-def test_a_log_likelihood_equal_in_every_draw_scores_exactly_with_an_inf_khat_and_no_warning() -> (
-    None
-):
+@pytest.mark.parametrize(
+    'draws',
+    [
+        pytest.param(100, id='100 draws'),
+        pytest.param(1_112, id='1,112 draws: a grid of the Pareto fit that holds b = 0'),
+    ],
+)
+def test_a_log_likelihood_equal_in_every_draw_scores_exactly_with_an_inf_khat_and_no_warning(
+    draws: int,
+) -> None:
     """Its importance ratios are all equal, a tail the Pareto fit cannot fit, so they stay raw and
     give the outcome its exact log density. arviz-stats raises on such a tail, which made the whole
     call raise.
     """
-    log_likelihood, _ = _simulate_gaussian(draws=100)
+    log_likelihood, _ = _simulate_gaussian(draws)
     log_likelihood[0, :, 3] = -1.5
     scores = prediction.loo(log_likelihood, pointwise=True)
     assert scores.elpd[0, 3] == pytest.approx(-1.5)
     assert scores.khat[0, 3] == np.inf
+
+
+@pytest.mark.filterwarnings('error')
+def test_a_chunk_without_a_tail_to_fit_scores_exactly_with_inf_khats() -> None:
+    """Every outcome's log-likelihood is equal in every draw, so the Pareto fit gets no row."""
+    log_likelihood = np.full((2, 100, 3), -1.5)  # (b, s, n)
+    scores = prediction.loo(log_likelihood, pointwise=True)
+    np.testing.assert_allclose(scores.elpd, -1.5)
+    assert np.all(scores.khat == np.inf)
 
 
 # =====================================================================================
