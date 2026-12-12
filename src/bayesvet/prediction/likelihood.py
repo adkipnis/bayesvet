@@ -208,30 +208,31 @@ def _fit_pareto(exceedances: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     grid_points = 30 + int(tail_draws**0.5)
     quartile = int((tail_draws / 4 + 0.5) - 1)
     fittable = exceedances[:, quartile] > exceedances[:, 0]  # (chunk,)
-    # a row that cannot be fitted takes placeholders of 1, which spare it the arithmetic, since
-    # the exceedances of a tail of equal values are all 0
-    exceedances = np.where(fittable[:, None], exceedances, 1.0)  # (chunk, tail)
-    quartiles = exceedances[:, quartile]  # (chunk,)
+    # a k̂ that PSIS cannot fit is inf, as in R's loo, so that NaN marks an absent outcome
+    khats = np.full(len(fittable), np.inf)  # (chunk,)
+    sigmas = np.full(len(fittable), np.nan)  # (chunk,)
+    # only the rows that can be fitted enter the fit
+    exceedances = exceedances[fittable]  # (fittable, tail)
+    quartiles = exceedances[:, quartile]  # (fittable,)
     # the grid of candidate b = -k/σ around 1/x_max (Zhang & Stephens, 2009, eq. 6)
     spread = 1 - np.sqrt(grid_points / (np.arange(1, grid_points + 1, dtype=float) - 0.5))
-    grid = spread / (3 * quartiles[:, None]) + 1 / exceedances[:, -1:]  # (chunk, grid)
+    grid = spread / (3 * quartiles[:, None]) + 1 / exceedances[:, -1:]  # (fittable, grid)
     # the profile log-likelihood's k at each b, one grid point at a time to bound the memory
-    profile_k = np.empty_like(grid)  # (chunk, grid)
+    profile_k = np.empty_like(grid)  # (fittable, grid)
     for point in range(grid_points):
         profile_k[:, point] = np.mean(np.log1p(-grid[:, point, None] * exceedances), axis=1)
-    log_likelihoods = tail_draws * (np.log(-grid / profile_k) - profile_k - 1)  # (chunk, grid)
-    log_normalizers = log_sum_exp(log_likelihoods.T)[:, None]  # (chunk, 1)
-    posterior = np.exp(log_likelihoods - log_normalizers)  # (chunk, grid)
+    log_likelihoods = tail_draws * (np.log(-grid / profile_k) - profile_k - 1)  # (fittable, grid)
+    log_normalizers = log_sum_exp(log_likelihoods.T)[:, None]  # (fittable, 1)
+    posterior = np.exp(log_likelihoods - log_normalizers)  # (fittable, grid)
     posterior = np.where(posterior >= 10 * np.finfo(float).eps, posterior, 0.0)
-    posterior = posterior / posterior.sum(axis=1, keepdims=True)  # (chunk, grid)
-    b_means = np.sum(grid * posterior, axis=1)  # (chunk,)
-    kappas = np.mean(np.log1p(-b_means[:, None] * exceedances), axis=1)  # (chunk,)
-    sigmas = -kappas / b_means  # (chunk,)
+    posterior = posterior / posterior.sum(axis=1, keepdims=True)  # (fittable, grid)
+    b_means = np.sum(grid * posterior, axis=1)  # (fittable,)
+    kappas = np.mean(np.log1p(-b_means[:, None] * exceedances), axis=1)  # (fittable,)
+    sigmas[fittable] = -kappas / b_means
     # the prior N(0.5, ·) on k̂, worth 10 observations
     kappas = (tail_draws * kappas + 10 * 0.5) / (tail_draws + 10)
-    # a k̂ that PSIS cannot fit is inf, as in R's loo, so that NaN marks an absent outcome
-    khats = np.where(fittable & ~np.isnan(kappas), kappas, np.inf)  # (chunk,)
-    return khats, np.where(fittable, sigmas, np.nan)  # (chunk,), (chunk,)
+    khats[fittable] = np.where(np.isnan(kappas), np.inf, kappas)
+    return khats, sigmas  # (chunk,), (chunk,)
 
 
 # =====================================================================================
@@ -279,7 +280,8 @@ def log_sum_exp(
     (https://github.com/pytorch/pytorch/blob/main/aten/src/ATen/native/ReduceOps.cpp).
     """
     draws, columns = values.shape[-2:]
-    blocks = values.reshape(-1, draws, columns)  # (blocks, s, n)
+    # reshape cannot infer the count of blocks from -1 when there are no columns
+    blocks = values.reshape(math.prod(values.shape[:-2]), draws, columns)  # (blocks, s, n)
     if weights is None:
         block_weights = np.ones((len(blocks), draws))  # (blocks, s)
     else:
