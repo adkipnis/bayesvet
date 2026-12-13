@@ -1,12 +1,12 @@
-"""draws.py defines functions to score a posterior predictive by its draws of the observed outcomes.
+"""draws.py defines functions to score a predictive by its replications of the observed outcomes.
 
 Each posterior draw yields one replicated dataset, and the corresponding replicated outcomes form
 the predictive distribution. The continuous ranked probability score (CRPS) measures how far this
 distribution lies from each observed outcome. The probability integral transform (PIT) checks
 whether the uncertainty of the predictive can be trusted. Under a calibrated prediction,
-the observed outcome should behave like any other of its draws, i.e. the PITs of many outcomes
-should be uniform. A predictive check locates a statistic of the observed outcomes among the
-replicated outcomes (Gelman et al., 2013).
+the observed outcome should behave like any other of its replications, i.e. the PITs of many
+outcomes should be uniform. A predictive check locates a statistic of the observed outcomes among
+the replicated outcomes (Gelman et al., 2013).
 
 The CRPS fits a continuous or a count outcome. The PIT fits any outcome with ordered values.
 When run on in-sample replications, every score here is optimistic.
@@ -19,7 +19,7 @@ pit                       gets the position of each outcome within its predictiv
 coverage                  measures how often predictive intervals hold the outcomes
 coverage_error            averages the error between observed and nominal coverage
 absolute_coverage_error   removes the sign before averaging, so symmetrical errors do not cancel
-predictive_p_value        gets the position of an observed statistic within its draws
+predictive_p_value        gets the position of an observed statistic within its replications
 """
 
 from __future__ import annotations
@@ -43,16 +43,15 @@ from bayesvet.utils import (
 
 
 def crps(
-    draws: np.ndarray,  # (b, s, n)
+    replications: np.ndarray,  # (b, s, n)
     outcomes: np.ndarray,  # (b, n)
     weights: np.ndarray | None = None,  # (b, s)
     pointwise: bool = False,
 ) -> np.ndarray:
-    """The CRPS of the weighted draws, averaged over a dataset's outcomes.
-    Measures how far the predictive distribution lies from the outcome, in the outcome's unit.
-    0 only if every draw equals the outcome.
-    The absolute error for a single draw (e.g. a point prediction).
-    Optimistic when used in-sample.
+    """The CRPS of the (weighted) replications, averaged over a dataset's outcomes.
+    Measures how far the predictive distribution lies from the outcome, using the outcome's unit.
+    0 only if every replication equals the outcome. Optimistic when used in-sample.
+    We use the empirical CRPS, as the fair CRPS (Ferro, 2014) has no weighted form.
 
     `pointwise=True` returns the CRPS per outcome instead.
 
@@ -60,16 +59,13 @@ def crps(
 
     See https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/diagnostics.py.
     """
-    refuse_invalid(draws, outcomes)
-    # arviz-stats takes one row of s draws per outcome, with their log weights
-    rows = np.moveaxis(draws, 1, -1)  # (b, n, s)
-    log_weights = log_normalize_weights(weights, draws.shape[:-1])  # (b, s)
-    row_log_weights = np.broadcast_to(log_weights[:, None, :], rows.shape)  # (b, n, s)
-    # E|X - y| - E|X - X'|/2 of the weighted draws, since the fair CRPS (Ferro, 2014) has no
-    # weighted form
-    # arviz-stats returns it with its sign flipped, as a score to maximize
+    refuse_invalid(replications, outcomes)
+    log_weights = log_normalize_weights(weights, replications.shape[:-1])  # (b, s)
+    outcome_log_weights = np.broadcast_to(log_weights[..., None], replications.shape)  # (b, s, n)
+    # E|X - y| - E|X - X'|/2 of the weighted replications
+    # arviz-stats returns it with its sign flipped (as a score to maximize)
     scores = -array_stats.loo_score(
-        rows, outcomes, row_log_weights, chain_axis=None, draw_axis=-1
+        replications, outcomes, outcome_log_weights, chain_axis=None, draw_axis=-2
     )  # (b, n)
     scores = mask_absent(scores, outcomes)  # (b, n)
     if pointwise:
@@ -83,14 +79,15 @@ def crps(
 
 
 def pit(
-    draws: np.ndarray,  # (b, s, n)
+    replications: np.ndarray,  # (b, s, n)
     outcomes: np.ndarray,  # (b, n)
     rng: np.random.Generator,
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
-    """The PIT of each outcome, i.e. the weighted share of its draws below it.
-    0 for an outcome below every draw, 1 for one above every draw.
-    Draws tied with the outcome count below by a share drawn uniformly from `rng`.
+    """The PIT of each outcome is the (weighted) share of its replications below it.
+    0 for an outcome below every replication, 1 for one above every replication.
+    Ties place the PIT uniformly at random between the share of replications below the outcome
+    and the share at or below it.
     Thus, the PITs of a calibrated discrete prediction are uniform too (Czado et al., 2009).
     Optimistic when used in-sample.
 
@@ -99,8 +96,8 @@ def pit(
 
     See https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/diagnostics.py.
     """
-    refuse_invalid(draws, outcomes)
-    b, s, n = draws.shape
+    refuse_invalid(replications, outcomes)
+    b, s, n = replications.shape
     normalized = normalize_weights(weights, (b, s))  # (b, s)
     # Σ_s w_s [x_s < y] and Σ_s w_s [x_s = y], one chunk of outcomes at a time
     below = np.empty((b, n))
@@ -108,12 +105,11 @@ def pit(
     for dataset in range(b):
         column = normalized[dataset, :, None]  # (s, 1)
         for chunk in split_chunks(n, s):
-            block = draws[dataset, :, chunk]  # (s, chunk)
+            block = replications[dataset, :, chunk]  # (s, chunk)
             observed = outcomes[dataset, chunk]  # (chunk,)
-            # sum over the draws, adding them in one order whatever the chunk's width
             below[dataset, chunk] = np.sum(column * (block < observed), axis=0)  # (chunk,)
             tied[dataset, chunk] = np.sum(column * (block == observed), axis=0)  # (chunk,)
-    # draw u ~ U(0, 1) per outcome in the order of `loo_pit`, so that one seed gives its PITs
+    # draw u ~ U(0, 1) per outcome in the order of `loo_pit`
     pits = below + rng.uniform(size=(b, n)) * tied  # (b, n)
     return mask_absent(pits, outcomes)  # (b, n)
 
@@ -134,9 +130,8 @@ def coverage_error(
     pit: np.ndarray,  # (b, n)
 ) -> np.ndarray:
     """The mean difference between observed and nominal coverage over every predictive interval
-    from 50% to 99%.
-    It is 0 for a calibrated prediction, negative for intervals that are too narrow and positive
-    for intervals that are too wide. Errors of opposite sign cancel.
+    from 50% to 99%. It is 0 for a calibrated prediction, negative for intervals that are too
+    narrow and positive for intervals that are too wide. Errors of opposite sign cancel.
     """
     return calibration.coverage_error(pit.T)  # (b,)
 
@@ -161,12 +156,10 @@ def predictive_p_value(
     observed: np.ndarray,  # (b, t)
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
-    """The predictive p-value of each statistic, i.e. the weighted share of its draws at or above
-    its observed value.
-    The caller computes a statistic (e.g. the maximum outcome) on each replicated dataset and on
-    the observed one.
-    Near 0 if the prediction falls short of the observed statistic, near 1 if it overshoots it.
-    NaN for an absent observed value.
+    """The predictive p-value of each statistic, i.e. the weighted share of its replicated values at
+    or above its observed value (a tie counted half). The caller computes a statistic (e.g. the
+    maximum outcome) on each replicated dataset and on the observed one. Near 0 if the prediction
+    falls short of the observed statistic, near 1 if it overshoots it. NaN for an absent observed
+    value.
     """
-    # the share at or above, a tie counted half, is one minus the share below, a tie counted half
     return 1 - calibration.fractional_ranks(statistics, observed, weights)  # (b, t)
