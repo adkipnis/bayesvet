@@ -6,6 +6,9 @@ column per parameter. The two may differ in their number of draws. For comparabi
 parameters, we measure the mean difference and the Wasserstein-1 distance (W1) in reference
 standard deviations (SDs).
 
+The formulas below read, for one parameter, the mean μ_c and SD σ_c of the candidate's draws and
+the mean μ_r and SD σ_r of the reference's, whose SDs divide their sums by s - 1 and s' - 1.
+
 The metric that detects each difference best (verdicts in experiments/forms):
 - mean difference: location (as does W1)
 - sigma ratio: spread
@@ -40,6 +43,8 @@ def mean_difference(
     """The candidate's posterior mean minus the reference's, in reference SDs.
     It is 0 for a candidate centered on the reference, positive for one shifted above it and
     negative for one shifted below it.
+
+    mean difference = (μ_c - μ_r)/σ_r
     """
     candidate_means = measure_mean(candidate)  # (p,)
     reference_means, reference_sds = measure_moments(reference)  # (p,), (p,)
@@ -54,6 +59,8 @@ def sigma_ratio(
     """The candidate's posterior SD over the reference's.
     It is 1 for a candidate as wide as the reference, above 1 for a wider one and below 1 for a
     narrower one.
+
+    sigma ratio = σ_c/σ_r
     """
     _, candidate_sds = measure_moments(candidate)  # (p,)
     _, reference_sds = measure_moments(reference)  # (p,)
@@ -68,6 +75,9 @@ def wasserstein(
     the reference, in reference SDs.
     It is 0 for equal marginals and grows with any difference between them (e.g. in location,
     spread or shape). Note that it equals the absolute mean difference for a pure shift.
+
+    W1 = ∫|F_c(x) - F_r(x)| dx/σ_r, with F_c and F_r the empirical distribution functions of the
+    candidate's and the reference's draws.
     """
     _, reference_sds = measure_moments(reference)  # (p,)
     (s, p), s_reference = candidate.shape, len(reference)
@@ -133,6 +143,10 @@ def correlation(
     It is 1 for a candidate whose posterior means order and space the datasets as the reference's
     do (whatever their shift or scale) and near 0 for one whose posterior means are unrelated to
     them.
+
+    r = Σ_i (μ_ci - μ̄_c)(μ_ri - μ̄_r)/√(Σ_i (μ_ci - μ̄_c)² Σ_i (μ_ri - μ̄_r)²), with μ_ci and μ_ri
+    the means of dataset i, the candidate's weighted by the normalized weights w_s (1/s without
+    weights), and μ̄_c and μ̄_r their means over the N datasets that hold the parameter.
     """
     absent = _find_absent(reference)  # (b, p)
     candidate_means = measure_mean(candidate, weights, absent)  # (b, p)
