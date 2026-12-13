@@ -280,9 +280,9 @@ def test_a_round_scores_each_candidate_by_its_c2sts(round: tuning.Round, c2sts: 
 # =====================================================================================
 
 
-def _write_work(work: Path, candidates: list[str], setups: tuple[str, str] = ('x', 'x')) -> None:
-    """Writes the tables of two problems into the directory of each candidate, or into the
-    round's own if it names none. The tables of problem 1 carry the second setup.
+def _write_work(work: Path, candidates: list[str], setups: tuple[str, ...] = ('x', 'x')) -> None:
+    """Writes the table of one problem per setup into the directory of each candidate, or into
+    the round's own if it names none. The tables of problem 1 carry the second setup.
     """
     directories = [work / candidate for candidate in candidates] or [work]
     for directory in directories:
@@ -291,6 +291,9 @@ def _write_work(work: Path, candidates: list[str], setups: tuple[str, str] = ('x
             table = pd.DataFrame({'problem': [task], 'auc': [0.5], 'setup': [setup]})
             table.to_parquet(directory / f'{task}.parquet')
 
+
+# the folds of the two problems that _write_work writes
+FOLDS = pd.Series(0, index=['a', 'b'], name='fold')
 
 # the directories of a round's tasks, and the tables they hold
 LAYOUTS = [
@@ -304,21 +307,39 @@ def test_collect_joins_every_task_of_a_round(
     tmp_path: Path, candidates: list[str], tables: int
 ) -> None:
     _write_work(tmp_path, candidates)
-    assert len(tuning.collect(tmp_path, tasks=2)) == tables
+    assert len(tuning.collect(tmp_path, FOLDS)) == tables
 
 
 def test_collect_fails_on_a_missing_task(tmp_path: Path) -> None:
     _write_work(tmp_path, ['one', 'two'])
     (tmp_path / 'two' / '1.parquet').unlink()
     with pytest.raises(FileNotFoundError, match='two'):
-        tuning.collect(tmp_path, tasks=2)
+        tuning.collect(tmp_path, FOLDS)
 
 
 def test_collect_fails_on_tables_of_two_setups(tmp_path: Path) -> None:
     """Results are compared only under one setup."""
     _write_work(tmp_path, ['one', 'two'], setups=('x', 'y'))
     with pytest.raises(ValueError, match='setups'):
-        tuning.collect(tmp_path, tasks=2)
+        tuning.collect(tmp_path, FOLDS)
+
+
+# a dropped problem's task: its changes wrote no table, but its nulls did
+DROPS = [
+    pytest.param(False, id="the changes: the dropped problem's table is missing"),
+    pytest.param(True, id="the nulls: the dropped problem's table is there"),
+]
+
+
+@pytest.mark.parametrize('written', DROPS)
+def test_collect_skips_the_task_of_a_dropped_problem(tmp_path: Path, written: bool) -> None:
+    """The study drops a problem for every candidate, so all are compared on the same problems."""
+    _write_work(tmp_path, ['one'], setups=('x', 'x', 'x'))
+    if not written:
+        (tmp_path / 'one' / '1.parquet').unlink()
+    folds = pd.Series(0, index=['a', tuning.DROPPED[0], 'b'], name='fold')
+    table = tuning.collect(tmp_path, folds)
+    assert list(table['problem']) == [0, 2]
 
 
 # =====================================================================================

@@ -300,6 +300,11 @@ THREADS = 1
 # the C2STs of a candidate's changes on a problem: each size of each axis on each of three splits
 CHANGES = 3 * sum(len(sizes) for sizes in SIZES.values())
 
+# the problems the study drops for every candidate, so all are compared on the same problems: on
+# the suite's largest (p 198) the changes of the four per-parameter networks with two layers would
+# outlast the run (#22)
+DROPPED = ('github_sigrist2023/data/airbnb.csv.gz/1',)
+
 # =====================================================================================
 # the classifiers by name
 # =====================================================================================
@@ -566,17 +571,19 @@ def _read_commit() -> str:
 # =====================================================================================
 
 
-def collect(work: Path, tasks: int) -> pd.DataFrame:
-    """Joins the tables of every task in the work directory of a round, and fails on a missing task
-    or on tables of two setups.
+def collect(work: Path, folds: pd.Series) -> pd.DataFrame:
+    """Joins the tables of every task in the work directory of a round but the dropped problems',
+    and fails on a missing task or on tables of two setups.
     """
     # the changes keep a directory per candidate, and the other rounds keep their tables in their own
     directories = sorted(work.glob('*/'))
     if not directories:
         directories = [work]
+    # the folds' order numbers the tasks, the dropped problems' included
+    tasks = [task for task, problem in enumerate(folds.index) if problem not in DROPPED]
     paths = []
     for directory in directories:
-        paths += [directory / f'{task}.parquet' for task in range(tasks)]
+        paths += [directory / f'{task}.parquet' for task in tasks]
     # Lustre opens small files slowly, so many threads read them at once
     with ThreadPoolExecutor(max_workers=32) as pool:
         tables = list(pool.map(pd.read_parquet, paths))
@@ -821,7 +828,7 @@ if __name__ == '__main__':
             score_task(args.references, args.round, args.task, args.candidate, args.work)
         case 'collect':
             folds, _ = lock_study()
-            collect(args.work / args.round, len(folds)).to_parquet(TABLES[args.round])
+            collect(args.work / args.round, folds).to_parquet(TABLES[args.round])
         case 'bound':
             bound = check_bound(pd.read_parquet(TABLES['nulls']))
             print(bound.to_string())
