@@ -85,14 +85,13 @@ Four scripted studies in [`experiments/`](https://github.com/adkipnis/bayesvet/b
 back the design decisions in BayesVet. Each experiment is rerunnable from fixed seeds:
 
 - **[Forms](https://github.com/adkipnis/bayesvet/blob/main/experiments/forms/forms.ipynb):**
-  carefully checks which `agreement` is best for detecting certain types of differences between two posteriors.
+  carefully checks which `agreement` score is best for detecting certain types of differences between two posteriors.
 - **[Tuning](https://github.com/adkipnis/bayesvet/blob/main/experiments/tuning/README.md):**
   settles which settings each classifier takes to offer an optimally sensitive C2ST.
 - **[Efficiency](https://github.com/adkipnis/bayesvet/blob/main/experiments/efficiency/efficiency.ipynb):**
-  tests how much faster or leaner some reimplemented scores are, compared to their counterparts in `arviz-stats` and `SciPy`.
+  tests how much faster or leaner some reimplemented scores are, compared to their counterparts in `arviz-stats` and `scipy`.
 - **[PIT distance](https://github.com/adkipnis/bayesvet/blob/main/experiments/pit-distance/pit-distance.ipynb):**
   compares the Wasserstein distance with a metric based on the PIT, and shows where both are closely related and where they differ.
-
 
 ## License
 
