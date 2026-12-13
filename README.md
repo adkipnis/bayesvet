@@ -12,12 +12,6 @@ or amortized inference) on three panels:
 
 BayesVet is built for efficiently evaluating Bayesian inference methods over many datasets. It is lightweight and blazingly fast.
 
-## When to use
-[scikit-learn](https://github.com/scikit-learn/scikit-learn) is a general toolkit for machine learning built on [SciPy](https://github.com/scipy/scipy).
-[ArviZ](https://github.com/arviz-devs/arviz) is a general toolkit for evaluating Bayesian models.
-BayesVet builds on `scipy.stats`, `sklearn`, `arviz-stats` or follows their steps for many of the scores.
-It also adds a C2ST, null-tests, coverage error, the Brier score and the AUC, which ArviZ does not offer (in its [v1.3.0](https://github.com/arviz-devs/arviz/releases/tag/v1.3.0)).
-
 ## Install
 
 ```
@@ -26,9 +20,8 @@ pip install bayesvet
 
 ## Panels
 
-**Agreement** scores a method's draws against a reference's draws, by the Wasserstein-1 distance,
-the mean difference, the sigma ratio and a classifier two-sample test (C2ST). A null from chain
-splits or permutations gives each score its floor.
+**Agreement** offers the Wasserstein-1 distance, the mean difference, the sigma ratio and a
+classifier two-sample test (C2ST). A null from chain splits or permutations gives each its floor.
 
 ```python
 import numpy as np
@@ -44,9 +37,8 @@ nulls.chain_split_null(agreement.wasserstein, chains)  # [0.06 0.06], the floor
 agreement.c2st(candidate, reference, rng)  # 0.56, where 0.5 is a perfect match
 ```
 
-**Correctness** scores posteriors against the ground truth over many simulated datasets, by
-simulation-based calibration (SBC) with simultaneous bands, the coverage of credible intervals and
-the recovery of the posterior mean.
+**Correctness** offers simulation-based calibration (SBC) with simultaneous bands, the coverage of
+credible intervals and the recovery of the posterior mean.
 
 ```python
 from bayesvet import correctness
@@ -60,9 +52,9 @@ correctness.coverage_error(ranks)  # [-0.31 -0.31], intervals too narrow
 correctness.nrmse(draws, ground_truth)  # [0.69 0.72]
 ```
 
-**Prediction** scores predictive draws or a pointwise log-likelihood against observed outcomes, by
-the log score with PSIS-LOO, the continuous ranked probability score (CRPS), the probability
-integral transform (PIT) and the error of the predictive mean (e.g. RMSE, AUC).
+**Prediction** offers the log score with PSIS-LOO, the continuous ranked probability score
+(CRPS), the probability integral transform (PIT) and the error of the predictive mean (e.g. RMSE,
+AUC). It reads predictive draws or a pointwise log-likelihood.
 
 ```python
 from scipy import stats
@@ -77,6 +69,29 @@ prediction.loo(log_likelihood).nll.mean()  # 1.44
 prediction.crps(replications, outcomes).mean()  # 0.57
 prediction.coverage_error(prediction.pit(replications, outcomes, rng)).mean()  # -0.00
 ```
+
+## Related libraries
+
+[scikit-learn](https://github.com/scikit-learn/scikit-learn) is a general toolkit for machine
+learning built on [SciPy](https://github.com/scipy/scipy).
+[ArviZ](https://github.com/arviz-devs/arviz) is a general toolkit for evaluating Bayesian models.
+BayesVet calls them for many of its scores, or follows their steps in less time or memory.
+Beyond ArviZ [v1.3.0](https://github.com/arviz-devs/arviz/releases/tag/v1.3.0), it adds C2ST,
+the nulls and coverage error.
+
+## Experiments
+
+Four scripted studies in [`experiments/`](https://github.com/adkipnis/bayesvet/blob/main/experiments/README.md)
+back the design, each rerunnable from fixed seeds:
+
+- **[PIT distance](https://github.com/adkipnis/bayesvet/blob/main/experiments/pit-distance/pit-distance.ipynb):**
+  what the PIT distance tells about two posteriors that W1 does not.
+- **[Forms](https://github.com/adkipnis/bayesvet/blob/main/experiments/forms/forms.ipynb):**
+  which difference between two posteriors each agreement score detects.
+- **[Tuning](https://github.com/adkipnis/bayesvet/blob/main/experiments/tuning/README.md):**
+  which settings each classifier of C2ST takes.
+- **[Efficiency](https://github.com/adkipnis/bayesvet/blob/main/experiments/efficiency/efficiency.ipynb):**
+  how much faster or leaner prediction's scores run than through arviz-stats and SciPy.
 
 
 ## License
