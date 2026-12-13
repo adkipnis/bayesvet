@@ -1,12 +1,13 @@
-"""means.py defines functions to score a predictive by its mean at each observed outcome.
+"""means.py defines functions to score a predictive by comparing its mean with observed outcomes.
 
-Each metric here is based on a point prediction. We call the predictive mean of an outcome the
-(weighted) mean of its draws. A method that is not Bayesian enters its point predictions as one
-draw.
+Each metric here is based on a point prediction, the predictive mean m_i of each outcome y_i. We
+estimate it by the (weighted) mean of the draws, which may be replications or the conditional
+means of the outcome given each posterior draw (e.g. the probability of a 1 for a binary outcome).
+Both estimate the same predictive mean (but the conditional means are less noisy). Each sum in
+the formulas below runs over the n present outcomes of a dataset.
 
-The RMSE and R² fit a continuous outcome. The Brier score and the AUC fit a binary outcome coded
-as 0 and 1. Its draws may be predicted probabilities or replications of 0 and 1, since both have
-the same mean.
+The RMSE and R² apply to a continuous outcome. The Brier score and the AUC apply to a binary
+outcome coded as 0 and 1, whose predictive mean is the predicted probability of a 1.
 When used in-sample, every score here is optimistic.
 
 contents:
@@ -40,10 +41,12 @@ def rmse(
     Uses the outcome's unit. 0 only if every predictive mean equals its outcome.
     Optimistic when used in-sample.
 
+    RMSE = √(Σ(y_i - m_i)²/n)
+
     Wraps scikit-learn's `root_mean_squared_error`.
     """
     means = _predict_means(draws, outcomes, weights)  # (b, n)
-    return _score_datasets(root_mean_squared_error, means, outcomes)  # (b,)
+    return _score_with_sklearn(means, outcomes, metric=root_mean_squared_error)  # (b,)
 
 
 def r2(
@@ -52,16 +55,17 @@ def r2(
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
     """The coefficient of determination R² is the share of variance in the outcomes that the
-    predictive means explain. Meant for continuous outcomes.
-    1 if every predictive mean equals its outcome, 0 for means no better than the mean of the
-    scored outcomes, negative for worse ones. Optimistic when used in-sample.
+    predictive means explain. Meant for continuous outcomes. 1 if every predictive mean equals
+    its outcome. If the average observed outcome is an equally good prediction, R² is 0. It is
+    negative if the predictive means are even worse. Optimistic when used in-sample.
     NaN for a dataset of one outcome, with scikit-learn's warning.
+
+    R² = 1 - Σ(y_i - m_i)²/Σ(y_i - ȳ)², with ȳ the average observed outcome.
 
     Wraps scikit-learn's `r2_score`.
     """
     means = _predict_means(draws, outcomes, weights)  # (b, n)
-    # 1 - Σ(y_i - m_i)²/Σ(y_i - ȳ)², with ȳ the mean of the dataset's present outcomes
-    return _score_datasets(r2_score, means, outcomes)  # (b,)
+    return _score_with_sklearn(means, outcomes, metric=r2_score)  # (b,)
 
 
 # =====================================================================================
@@ -76,10 +80,11 @@ def brier(
     pointwise: bool = False,
 ) -> np.ndarray:
     """The Brier score is the squared error of each predicted probability, averaged over a
-    dataset's outcomes.
-    0 only if every probability equals its outcome, 1 if every probability is certain of the
-    wrong class. A probability of 1/2 scores 1/4 at any outcome. Optimistic when used in-sample.
-    Equals the CRPS on replications of 0 and 1.
+    dataset's outcomes. 0 only if every probability equals its outcome, 1 if every probability
+    is certain of the wrong class. A probability of 1/2 scores 1/4 at any outcome. Optimistic
+    when used in-sample. Equal to the CRPS when its `replications` are binary.
+
+    Brier = Σ(y_i - m_i)²/n
 
     `pointwise=True` returns the Brier score per outcome instead.
     """
@@ -96,18 +101,21 @@ def auc(
     outcomes: np.ndarray,  # (b, n)
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
-    """The AUC (area under the receiver operating characteristic curve) is the share of a
-    dataset's pairs of a 1 and a 0 in which the 1 gets the higher predicted probability (a tie
-    counted half).
-    1 if every 1 ranks above every 0, 1/2 for a ranking no better than chance, 0 for a reversed
-    one. Optimistic when used in-sample.
-    NaN for a dataset with only 1s or only 0s, with scikit-learn's warning.
+    """The AUC is the area under the receiver operating characteristic (ROC) curve. For each
+    threshold on the predicted probability, the ROC curve plots the sensitivity (i.e. the share
+    of 1s above the threshold) against 1 - specificity (i.e. the share of 0s above it).
+    Effectively, the AUC is the share of a dataset's pairs of 1 and 0 in which the 1 ranks higher
+    (a tie counted half). 1 if every 1 ranks above every 0, 1/2 for a ranking no better than
+    chance, 0 for a reversed one. Optimistic when used in-sample. NaN for a dataset with only 1s
+    or only 0s, with scikit-learn's warning.
+
+    AUC = Σ_{y_i=1} Σ_{y_j=0} ([m_i > m_j] + [m_i = m_j]/2) / (n_1 * n_0)
 
     Wraps scikit-learn's `roc_auc_score`.
     """
     means = _predict_means(draws, outcomes, weights)  # (b, n)
     _refuse_nonbinary(outcomes)
-    return _score_datasets(roc_auc_score, means, outcomes)  # (b,)
+    return _score_with_sklearn(means, outcomes, metric=roc_auc_score)  # (b,)
 
 
 # =====================================================================================
@@ -129,16 +137,16 @@ def _refuse_nonbinary(outcomes: np.ndarray) -> None:
         raise ValueError('an outcome is neither 0 nor 1')
 
 
-def _score_datasets(
-    metric: Callable[[np.ndarray, np.ndarray], float], means: np.ndarray, outcomes: np.ndarray
+def _score_with_sklearn(
+    means: np.ndarray, outcomes: np.ndarray, *, metric: Callable[[np.ndarray, np.ndarray], float]
 ) -> np.ndarray:
     """Returns a scikit-learn metric over the present outcomes of each dataset. NaN if none is
     present (scikit-learn takes neither a NaN nor an empty array).
     """
-    b = outcomes.shape[0]
+    b = len(outcomes)
     scores = np.full(b, np.nan)
-    for dataset in range(b):
-        present = ~np.isnan(outcomes[dataset])  # (n,)
+    for i in range(b):
+        present = ~np.isnan(outcomes[i])  # (n,)
         if present.any():
-            scores[dataset] = metric(outcomes[dataset, present], means[dataset, present])
+            scores[i] = metric(outcomes[i, present], means[i, present])
     return scores  # (b,)
