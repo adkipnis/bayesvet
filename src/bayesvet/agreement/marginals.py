@@ -22,10 +22,11 @@ correlation       measures how faithfully the candidate's posterior means follow
 
 from __future__ import annotations
 
-import numpy as np
-from scipy.stats import wasserstein_distance
+import math
 
-from bayesvet.utils import correlate, measure_mean, measure_moments
+import numpy as np
+
+from bayesvet.utils import correlate, measure_mean, measure_moments, split_chunks
 
 # =====================================================================================
 # the metrics per parameter
@@ -68,12 +69,54 @@ def wasserstein(
     It is 0 for equal marginals and grows with any difference between them (e.g. in location,
     spread or shape). Note that it equals the absolute mean difference for a pure shift.
     """
-    # the mean refuses a non-finite draw of the candidate
-    measure_mean(candidate)
     _, reference_sds = measure_moments(reference)  # (p,)
-    # one distance per parameter, between the columns of the two samples
-    distances = [wasserstein_distance(c, r) for c, r in zip(candidate.T, reference.T, strict=True)]
-    return np.array(distances) / reference_sds  # (p,)
+    (s, p), s_reference = candidate.shape, len(reference)
+    candidate_indices, reference_indices, widths = _merge_levels(s, s_reference)  # (u,) each
+    distances = np.empty(p)
+    # W1 is the area between the quantile functions (Ramdas et al., 2017,
+    # https://arxiv.org/abs/1509.02237), which step at the levels i/s and j/s' and read the
+    # draws in order
+    for chunk in split_chunks(p, s + s_reference):
+        candidate_ordered = _sort_columns(candidate[:, chunk])  # (k, s)
+        # NaN sorts last and an infinity to either end
+        if not np.all(np.isfinite(candidate_ordered[:, [0, -1]])):
+            raise ValueError('a draw of the candidate is not finite')
+        reference_ordered = _sort_columns(reference[:, chunk])  # (k, s')
+        candidate_quantiles = candidate_ordered[:, candidate_indices]  # (k, u)
+        reference_quantiles = reference_ordered[:, reference_indices]  # (k, u)
+        # rows in C order give each row's sum one order, whatever the chunk
+        differences = np.subtract(candidate_quantiles, reference_quantiles, order='C')  # (k, u)
+        gaps = np.abs(differences)  # (k, u)
+        distances[chunk] = np.einsum('ku,u->k', gaps, widths)
+    return distances / reference_sds  # (p,)
+
+
+def _sort_columns(
+    draws: np.ndarray,  # (s, k)
+) -> np.ndarray:
+    """Returns each column's draws in ascending order as a row."""
+    # a copy in C order sorts its rows faster than np.sort sorts the transposed view
+    rows = draws.T.copy()  # (k, s)
+    rows.sort()
+    return rows  # (k, s)
+
+
+def _merge_levels(s: int, s_reference: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Returns, on each interval between the levels i/s and j/s' merged, the index of the draw
+    that each quantile function reads, and the interval's width.
+    """
+    common = math.lcm(s, s_reference)
+    # the levels in units of 1/common, an integer each
+    candidate_step = common // s
+    reference_step = common // s_reference
+    candidate_levels = np.arange(1, s + 1) * candidate_step  # (s,)
+    reference_levels = np.arange(1, s_reference + 1) * reference_step  # (s',)
+    levels = np.union1d(candidate_levels, reference_levels)  # (u,)
+    # on the interval up to level a/common, a quantile function of step c reads draw ⌈a/c⌉ - 1
+    candidate_indices = (levels - 1) // candidate_step  # (u,)
+    reference_indices = (levels - 1) // reference_step  # (u,)
+    widths = np.diff(levels, prepend=0) / common  # (u,)
+    return candidate_indices, reference_indices, widths
 
 
 # =====================================================================================
