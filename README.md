@@ -76,7 +76,7 @@ pip install bayesvet
 learning built on [SciPy](https://github.com/scipy/scipy).
 [ArviZ](https://github.com/arviz-devs/arviz) is a general toolkit for evaluating Bayesian models.
 BayesVet calls them for many of its scores, or follows their steps in less time or memory, and adds
-diagnostics like C2ST, SBC, and nulls.
+diagnostics (e.g. C2ST, SBC and the nulls).
 [sbi](https://github.com/sbi-dev/sbi) and [BayesFlow](https://github.com/bayesflow-org/bayesflow)
 also ship diagnostics of their own (e.g. C2ST, SBC), but need PyTorch or Keras.
 BayesVet scores the draws of any method without either dependency, and experimentally backs up
