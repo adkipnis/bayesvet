@@ -20,7 +20,7 @@ from arviz_stats.base import array_stats
 from bayesvet import prediction
 from bayesvet.utils import mask_absent, normalize_weights, refuse_invalid
 
-# counts tie with their draws, so that the uniforms that break ties enter
+# counts tie with their replications, so that the uniforms that break ties enter
 KINDS = ['exact', 'proposal', 'counts']
 # both arms draw the uniforms from one seed
 TIES_SEED = 0
@@ -31,13 +31,13 @@ SETUP = {**efficiency.SETUP, 'kinds': KINDS, 'ties_seed': TIES_SEED}
 # =====================================================================================
 
 
-def pit_by_arviz_stats(
-    draws: np.ndarray, outcomes: np.ndarray, weights: np.ndarray | None
+def score_by_arviz_stats(
+    replications: np.ndarray, outcomes: np.ndarray, weights: np.ndarray | None
 ) -> np.ndarray:
     """The PIT of the previous `pit`, which called arviz-stats' `loo_pit` (commit 34401dd)."""
-    refuse_invalid(draws, outcomes)
-    b, s, n = draws.shape
-    rows = np.moveaxis(draws, 1, -1)  # (b, n, s)
+    refuse_invalid(replications, outcomes)
+    b, s, n = replications.shape
+    rows = np.moveaxis(replications, 1, -1)  # (b, n, s)
     if weights is None:
         log_weights = np.zeros((b, s))  # (b, s)
     else:
@@ -51,11 +51,11 @@ def pit_by_arviz_stats(
     return mask_absent(pits, outcomes)  # (b, n)
 
 
-def pit_on_chunks(
-    draws: np.ndarray, outcomes: np.ndarray, weights: np.ndarray | None
+def score_on_chunks(
+    replications: np.ndarray, outcomes: np.ndarray, weights: np.ndarray | None
 ) -> np.ndarray:
     rng = np.random.default_rng(TIES_SEED)
-    return prediction.pit(draws, outcomes, rng, weights)  # (b, n)
+    return prediction.pit(replications, outcomes, rng, weights)  # (b, n)
 
 
 # =====================================================================================
@@ -65,9 +65,14 @@ def pit_on_chunks(
 
 def measure_grid(records: efficiency.Records) -> None:
     """Measures both arms on every cell of the grid."""
-    for cell, arguments in efficiency.iterate_cells(efficiency.build_predictions):
+    for cell, arguments in efficiency.iterate_cells(build=efficiency.build_replications):
         efficiency.measure_arms(
-            records, cell, pit_by_arviz_stats, pit_on_chunks, arguments, efficiency.measure_gap
+            records,
+            cell,
+            arguments,
+            wrapper=score_by_arviz_stats,
+            own=score_on_chunks,
+            compare=efficiency.measure_gap,
         )
 
 
@@ -77,9 +82,9 @@ def check_equality(records: efficiency.Records) -> None:
         gaps = []
         all_within = True
         for seed in efficiency.SEEDS:
-            arguments = efficiency.simulate_seed(kind, seed, efficiency.build_predictions)
-            expected = pit_by_arviz_stats(*arguments)  # (b, n)
-            actual = pit_on_chunks(*arguments)  # (b, n)
+            arguments = efficiency.simulate_seed(kind, seed, build=efficiency.build_replications)
+            expected = score_by_arviz_stats(*arguments)  # (b, n)
+            actual = score_on_chunks(*arguments)  # (b, n)
             gap, within = efficiency.measure_gap(expected, actual)
             gaps += [gap]
             all_within &= within

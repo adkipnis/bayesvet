@@ -27,25 +27,25 @@ SETUP = {**efficiency.SETUP, 'kinds': KINDS}
 
 
 def score_by_arviz_stats(
-    draws: np.ndarray, outcomes: np.ndarray, weights: np.ndarray | None
+    replications: np.ndarray, outcomes: np.ndarray, weights: np.ndarray | None
 ) -> np.ndarray:
-    return prediction.crps(draws, outcomes, weights, pointwise=True)  # (b, n)
+    return prediction.crps(replications, outcomes, weights, pointwise=True)  # (b, n)
 
 
 def score_on_chunks(
-    draws: np.ndarray, outcomes: np.ndarray, weights: np.ndarray | None
+    replications: np.ndarray, outcomes: np.ndarray, weights: np.ndarray | None
 ) -> np.ndarray:
     """The pointwise CRPS by the steps of arviz-stats' `loo_score` on chunks of outcomes, the
     prototype that missed the bar.
     """
-    refuse_invalid(draws, outcomes)
-    normalized = normalize_weights(weights, draws.shape[:-1])  # (b, s)
-    # the CRPS runs on the present outcomes alone, one row of s draws each
+    refuse_invalid(replications, outcomes)
+    normalized = normalize_weights(weights, replications.shape[:-1])  # (b, s)
+    # the CRPS runs on the present outcomes alone, one row of s replications each
     datasets, positions = np.nonzero(~np.isnan(outcomes))  # (present outcomes,)
     observed = outcomes[datasets, positions]  # (present outcomes,)
     present_scores = np.empty(len(datasets))  # (present outcomes,)
-    for chunk in split_chunks(len(datasets), draws.shape[1]):
-        rows = draws[datasets[chunk], :, positions[chunk]]  # (chunk, s)
+    for chunk in split_chunks(len(datasets), replications.shape[1]):
+        rows = replications[datasets[chunk], :, positions[chunk]]  # (chunk, s)
         row_weights = normalized[datasets[chunk]]  # (chunk, s)
         present_scores[chunk] = score_rows(rows, observed[chunk], row_weights)
     scores = np.full(outcomes.shape, np.nan)  # (b, n)
@@ -54,14 +54,14 @@ def score_on_chunks(
 
 
 def score_rows(rows: np.ndarray, outcomes: np.ndarray, weights: np.ndarray) -> np.ndarray:
-    """Returns the CRPS of each row of a chunk, from its draws, its outcome and the normalized
-    weights of its draws.
+    """Returns the CRPS of each row of a chunk, from its replications, its outcome and the
+    normalized weights of its replications.
     """
-    # E|X - y| - E|X - X'|/2 of the weighted draws
+    # E|X - y| - E|X - X'|/2 of the weighted replications
     errors = np.sum(weights * np.abs(rows - outcomes[:, None]), axis=1)  # (chunk,)
     means = np.sum(weights * rows, axis=1)  # (chunk,)
-    # over the sorted draws, E|X - X'|/2 = 2 Σ w_i x_i F_i - Σ w_i x_i, with F_i the weight below
-    # draw i plus half its own; tied draws give the same sum in either order
+    # over the sorted replications, E|X - X'|/2 = 2 Σ w_i x_i F_i - Σ w_i x_i, with F_i the weight
+    # below replication i plus half its own; tied replications give the same sum in either order
     order = np.argsort(rows, axis=1)  # (chunk, s)
     sorted_rows = np.take_along_axis(rows, order, axis=1)  # (chunk, s)
     sorted_weights = np.take_along_axis(weights, order, axis=1)  # (chunk, s)
@@ -78,9 +78,14 @@ def score_rows(rows: np.ndarray, outcomes: np.ndarray, weights: np.ndarray) -> n
 
 def measure_grid(records: efficiency.Records) -> None:
     """Measures both arms on every cell of the grid."""
-    for cell, arguments in efficiency.iterate_cells(efficiency.build_predictions):
+    for cell, arguments in efficiency.iterate_cells(build=efficiency.build_replications):
         efficiency.measure_arms(
-            records, cell, score_by_arviz_stats, score_on_chunks, arguments, efficiency.measure_gap
+            records,
+            cell,
+            arguments,
+            wrapper=score_by_arviz_stats,
+            own=score_on_chunks,
+            compare=efficiency.measure_gap,
         )
 
 
@@ -90,7 +95,7 @@ def check_equality(records: efficiency.Records) -> None:
         gaps = []
         all_within = True
         for seed in efficiency.SEEDS:
-            arguments = efficiency.simulate_seed(kind, seed, efficiency.build_predictions)
+            arguments = efficiency.simulate_seed(kind, seed, build=efficiency.build_replications)
             expected = score_by_arviz_stats(*arguments)  # (b, n)
             actual = score_on_chunks(*arguments)  # (b, n)
             gap, within = efficiency.measure_gap(expected, actual)

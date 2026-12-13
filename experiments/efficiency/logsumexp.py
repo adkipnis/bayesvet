@@ -35,28 +35,28 @@ def sum_by_scipy(values: np.ndarray, weights: np.ndarray | None = None) -> np.nd
     return logsumexp(values, axis=-2, b=scipy_weights)  # (..., k)
 
 
-def nll_by_scipy(log_likelihood: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
+def score_nll_by_scipy(log_likelihood: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
     with mock.patch.object(likelihood, '_log_sum_exp', sum_by_scipy):
         return prediction.nll(log_likelihood, weights, pointwise=True)  # (b, n)
 
 
-def nll_on_chunks(log_likelihood: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
+def score_nll_on_chunks(log_likelihood: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
     return prediction.nll(log_likelihood, weights, pointwise=True)  # (b, n)
 
 
-def loo_by_scipy(log_likelihood: np.ndarray, weights: np.ndarray | None) -> prediction.Loo:
+def score_loo_by_scipy(log_likelihood: np.ndarray, weights: np.ndarray | None) -> prediction.Loo:
     with mock.patch.object(likelihood, '_log_sum_exp', sum_by_scipy):
         return prediction.loo(log_likelihood, weights, pointwise=True)
 
 
-def loo_on_chunks(log_likelihood: np.ndarray, weights: np.ndarray | None) -> prediction.Loo:
+def score_loo_on_chunks(log_likelihood: np.ndarray, weights: np.ndarray | None) -> prediction.Loo:
     return prediction.loo(log_likelihood, weights, pointwise=True)
 
 
 # each function's arms and the comparison of their results
 ARMS = {
-    'nll': (nll_by_scipy, nll_on_chunks, efficiency.measure_gap),
-    'loo': (loo_by_scipy, loo_on_chunks, efficiency.measure_loo_gaps),
+    'nll': (score_nll_by_scipy, score_nll_on_chunks, efficiency.measure_gap),
+    'loo': (score_loo_by_scipy, score_loo_on_chunks, efficiency.measure_loo_gaps),
 }
 
 # =====================================================================================
@@ -66,10 +66,12 @@ ARMS = {
 
 def measure_grid(records: efficiency.Records) -> None:
     """Measures both arms of each function on every cell of the grid."""
-    for cell, arguments in efficiency.iterate_cells(efficiency.build_log_likelihood):
+    for cell, arguments in efficiency.iterate_cells(build=efficiency.build_log_likelihood):
         for function, (wrapper, own, compare) in ARMS.items():
             function_cell = {**cell, 'function': function}
-            efficiency.measure_arms(records, function_cell, wrapper, own, arguments, compare)
+            efficiency.measure_arms(
+                records, function_cell, arguments, wrapper=wrapper, own=own, compare=compare
+            )
 
 
 def check_equality(records: efficiency.Records) -> None:
@@ -82,12 +84,12 @@ def check_equality(records: efficiency.Records) -> None:
         khat_gaps = []
         all_within = True
         for seed in efficiency.SEEDS:
-            arguments = efficiency.simulate_seed(kind, seed, efficiency.build_log_likelihood)
+            arguments = efficiency.simulate_seed(kind, seed, build=efficiency.build_log_likelihood)
             nll_gap, nll_within = efficiency.measure_gap(
-                nll_by_scipy(*arguments), nll_on_chunks(*arguments)
+                score_nll_by_scipy(*arguments), score_nll_on_chunks(*arguments)
             )
             elpd_gap, khat_gap, loo_within = efficiency.measure_loo_gaps(
-                loo_by_scipy(*arguments), loo_on_chunks(*arguments)
+                score_loo_by_scipy(*arguments), score_loo_on_chunks(*arguments)
             )
             nll_gaps += [nll_gap]
             elpd_gaps += [elpd_gap]

@@ -26,7 +26,7 @@ SETUP = {**efficiency.SETUP, 'kinds': KINDS}
 # =====================================================================================
 
 
-def loo_by_arviz_stats(log_likelihood: np.ndarray, weights: np.ndarray | None) -> prediction.Loo:
+def score_by_arviz_stats(log_likelihood: np.ndarray, weights: np.ndarray | None) -> prediction.Loo:
     """The pointwise ELPD and k̂ of the previous `loo`, which gathered the present outcomes as
     rows and called arviz-stats' loop over them (commit 8d9a971).
     """
@@ -66,7 +66,7 @@ def _find_present(log_likelihood: np.ndarray) -> np.ndarray:
     return ~absent  # (b, n)
 
 
-def score_by_loo(log_likelihood: np.ndarray, weights: np.ndarray | None) -> prediction.Loo:
+def score_on_chunks(log_likelihood: np.ndarray, weights: np.ndarray | None) -> prediction.Loo:
     return prediction.loo(log_likelihood, weights, pointwise=True)
 
 
@@ -77,9 +77,14 @@ def score_by_loo(log_likelihood: np.ndarray, weights: np.ndarray | None) -> pred
 
 def measure_grid(records: efficiency.Records) -> None:
     """Measures both arms on every cell of the grid."""
-    for cell, arguments in efficiency.iterate_cells(efficiency.build_log_likelihood):
+    for cell, arguments in efficiency.iterate_cells(build=efficiency.build_log_likelihood):
         efficiency.measure_arms(
-            records, cell, loo_by_arviz_stats, score_by_loo, arguments, efficiency.measure_loo_gaps
+            records,
+            cell,
+            arguments,
+            wrapper=score_by_arviz_stats,
+            own=score_on_chunks,
+            compare=efficiency.measure_loo_gaps,
         )
 
 
@@ -93,9 +98,9 @@ def check_equality(records: efficiency.Records) -> None:
         khats = []
         all_within = True
         for seed in efficiency.SEEDS:
-            arguments = efficiency.simulate_seed(kind, seed, efficiency.build_log_likelihood)
-            expected = loo_by_arviz_stats(*arguments)
-            actual = score_by_loo(*arguments)
+            arguments = efficiency.simulate_seed(kind, seed, build=efficiency.build_log_likelihood)
+            expected = score_by_arviz_stats(*arguments)
+            actual = score_on_chunks(*arguments)
             elpd_gap, khat_gap, within = efficiency.measure_loo_gaps(expected, actual)
             elpd_gaps += [elpd_gap]
             khat_gaps += [khat_gap]

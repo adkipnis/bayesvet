@@ -10,7 +10,7 @@ contents:
 ---------
 simulate              draws a normal mean's posterior, its outcomes and a proposal's weights
 build_log_likelihood  gets the pointwise log-likelihood of the posterior's draws
-build_predictions     draws each outcome's predictive draws
+build_replications    draws each outcome's replications
 iterate_cells         yields each cell of the grid with the arms' arguments
 simulate_seed         gives one seed's arguments for the equality check
 measure_call          measures the least time, the peak memory and the result of a call
@@ -105,22 +105,22 @@ def build_log_likelihood(
     observed: np.ndarray, mu: np.ndarray, rng: np.random.Generator
 ) -> list[np.ndarray]:
     """The arrays that PSIS-LOO and the log-sum-exp read: the pointwise log-likelihood of the
-    posterior's draws. It takes `rng` only to share the signature of `build_predictions`.
+    posterior's draws. It takes `rng` only to share the signature of `build_replications`.
     """
     return [norm.logpdf(observed[:, None, :], loc=mu[:, :, None])]  # [(b, s, n)]
 
 
-def build_predictions(
+def build_replications(
     observed: np.ndarray, mu: np.ndarray, rng: np.random.Generator
 ) -> list[np.ndarray]:
-    """The arrays that the CRPS and the PIT read: each outcome's predictive draws μ_s + ε with
+    """The arrays that the CRPS and the PIT read: each outcome's replications μ_s + ε with
     ε ~ N(0, 1), and the outcomes.
     """
     noise = rng.standard_normal((DATASETS, mu.shape[1], observed.shape[1]))  # (b, s, n)
     return [mu[:, :, None] + noise, observed]  # [(b, s, n), (b, n)]
 
 
-def iterate_cells(build: Callable) -> Iterator[tuple[dict, list]]:
+def iterate_cells(*, build: Callable) -> Iterator[tuple[dict, list]]:
     """Yields each cell's record fields and the arms' arguments, the arrays `build` returns and
     the weights, all drawn from one generator in the grid's order.
     """
@@ -140,7 +140,7 @@ def iterate_cells(build: Callable) -> Iterator[tuple[dict, list]]:
                 yield cell, [*arrays, weights]
 
 
-def simulate_seed(kind: Kind | Literal['counts'], seed: int, build: Callable) -> list:
+def simulate_seed(kind: Kind | Literal['counts'], seed: int, *, build: Callable) -> list:
     """One seed's arguments of the arms at 500 outcomes and 1,000 draws, for the equality check.
     Counts are the exact draws and outcomes rounded to integers, which tie with each other.
     """
@@ -245,9 +245,10 @@ class Records:
 def measure_arms(
     records: Records,
     cell: dict,
+    arguments: list,
+    *,
     wrapper: Callable,
     own: Callable,
-    arguments: list,
     compare: Callable,
 ) -> None:
     """Measures both arms on one cell's arguments and records each, the own arm with whether it
