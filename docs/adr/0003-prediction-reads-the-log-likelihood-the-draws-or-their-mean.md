@@ -29,10 +29,10 @@ Its three modules split the metrics by what they read.
 3. Three modules split the metrics by what they read:
    - `likelihood` reads the pointwise log-likelihood: `nll`, `elpd` and `loo`.
    - `draws` reads the replications or the PIT computed from them: `crps`, `pit`,
-     `coverage`, `coverage_error`, `absolute_coverage_error` and the predictive p-value.
+     `coverage`, `coverage_error`, `absolute_coverage_error` and `predictive_p_value`.
    - `means` reads the weighted mean of the draws: `rmse`, `r2`, `brier` and `auc`. A point
      prediction enters as one draw, (b, 1, n).
-   - each module's docstring says which outcomes its metrics fit.
+   - each module's docstring says which outcomes its metrics apply to.
 4. Every function takes optional weights, and every score comes per dataset:
    - a score averages over the present outcomes, except `elpd`, which sums over them.
    - `pointwise=True` makes `nll`, `elpd`, `crps`, `brier` and `loo` return their scores per
@@ -71,7 +71,7 @@ Its three modules split the metrics by what they read.
    - `coverage(pit, levels)` reads coverage off the PIT per dataset, (b, l), as correctness reads
      it off the ranks (ADR 0002, decision 3). `coverage_error` and `absolute_coverage_error`
      average over the levels 0.50, 0.51, ..., 0.99, (b,).
-   - the predictive p-value is the share of a statistic's replicated values at or above its
+   - `predictive_p_value` is the share of a statistic's replicated values at or above its
      observed value, a tie counted half.
 8. The means' metrics take the predictive mean m_i of each outcome:
    - `brier` is the mean of (m_i - y_i)².
@@ -80,7 +80,7 @@ Its three modules split the metrics by what they read.
    - both take outcomes of 0 and 1 only, and any other value raises.
    - `rmse` and `r2` are scikit-learn's `root_mean_squared_error` and `r2_score`. R² takes the
      scored outcomes' mean as its baseline, and its docstring says it is meant for continuous
-     outcomes.
+     outcomes. A dataset with one outcome gets a NaN R².
 9. The caller computes every quantity prediction scores:
    - the log-likelihoods (censored ones included), the predictive draws (conditional on drawn
      group effects or marginal over new groups) and the statistics of the outcomes.
@@ -101,7 +101,7 @@ Its three modules split the metrics by what they read.
 | LOO's reach | the log predictive | the draws' metrics too |
 | LOO with weights | the weights every function takes | raw log ratios for LOO alone |
 | r_eff | 1 | estimated from chains |
-| CRPS | of the empirical distribution | the fair CRPS |
+| the CRPS's estimator | of the empirical distribution | the fair CRPS |
 | ties in the PIT | broken at random | counted half |
 | Brier's outcomes | 0 and 1 | binomial proportions |
 | the p-value | one-sided | two-sided |
@@ -146,7 +146,7 @@ Its three modules split the metrics by what they read.
    - Held-out outcomes, or outcomes simulated afresh from the ground truth, need no LOO.
    - LOO-weighted metrics of the draws would need weights per outcome, (b, s, n), beside (b, s).
 8. **LOO with weights:**
-   - An importance-sampled posterior is its weighted draws, so leaving out an outcome reweighs
+   - An importance-sampled posterior is its weighted draws, so leaving out an outcome reweights
      draw s by w_s / p(y_i | θ_s).
    - The raw ratios p/q passed as weights are smoothed once, as arviz-stats'
      `loo_approximate_posterior` smooths the log ratios log p - log q. Log ratios as a second
@@ -161,7 +161,7 @@ Its three modules split the metrics by what they read.
 9. **r_eff:**
    - The arrays carry no chains to estimate it from, and arviz-stats' array functions default to 1.
    - It sets only the length of the smoothed tail.
-10. **CRPS:**
+10. **The CRPS's estimator:**
     - The empirical distribution's CRPS takes weights directly, and the fair CRPS
       (Ferro 2014) has no weighted form.
     - The empirical CRPS exceeds the fair one by E|X - X'|/(2(s - 1)), which shrinks as the
@@ -223,5 +223,5 @@ Its three modules split the metrics by what they read.
       faster in no more memory.
 19. **The draws of the outcomes:**
     - `crps` and `pit` read only draws of the outcomes, which `replications` names.
-    - `means` also reads draws of a predicted probability, which are no replications, so it keeps
-      `draws`.
+    - `means` also reads the conditional means of the outcome given each posterior draw (e.g. the
+      probability of a 1), which are no replications, so it keeps `draws`.
