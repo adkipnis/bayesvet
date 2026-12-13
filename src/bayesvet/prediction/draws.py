@@ -1,21 +1,15 @@
-"""draws.py defines functions to score a posterior predictive
-by its draws of the observed outcomes.
+"""draws.py defines functions to score a posterior predictive by its draws of the observed outcomes.
 
-Each posterior draw yields one replicated dataset. Thus, the draws of an outcome, weighted as the
-posterior draws are, form its predictive distribution.
-The continuous ranked probability score (CRPS) measures how far this distribution lies from the
-observed outcome.
-The probability integral transform (PIT) checks whether its uncertainty can be trusted.
-Under a calibrated prediction, the observed outcome should behave like any other of its draws,
-i.e. the PITs of many outcomes should be uniform (like the ranks of the ground truth in
-correctness).
-A predictive check locates a statistic of the observed outcomes among its values over the
-replicated datasets (Gelman et al., 2013).
+Each posterior draw yields one replicated dataset, and the corresponding replicated outcomes form
+the predictive distribution. The continuous ranked probability score (CRPS) measures how far this
+distribution lies from each observed outcome. The probability integral transform (PIT) checks
+whether the uncertainty of the predictive can be trusted. Under a calibrated prediction,
+the observed outcome should behave like any other of its draws, i.e. the PITs of many outcomes
+should be uniform. A predictive check locates a statistic of the observed outcomes among the
+replicated outcomes (Gelman et al., 2013).
 
-The CRPS fits a continuous or a count outcome.
-The PIT fits any outcome with ordered values, as it breaks ties between a discrete outcome and
-its draws at random.
-On the outcomes used for fitting the method, every score here is optimistic.
+The CRPS fits a continuous or a count outcome. The PIT fits any outcome with ordered values.
+When run on in-sample replications, every score here is optimistic.
 Leave-one-out corrects only the log predictive in `likelihood`.
 
 contents:
