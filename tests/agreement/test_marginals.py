@@ -9,7 +9,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.stats import wasserstein_distance
 
+from bayesvet import utils
 from bayesvet.agreement import marginals
 
 FIXTURES = Path(__file__).parent.parent / 'fixtures'
@@ -44,6 +46,61 @@ def test_a_shift_by_delta_reference_sds_gives_a_w1_of_its_size(delta: float) -> 
     """The reference twice over has the reference's distribution, so only the shift moves mass."""
     distance = marginals.wasserstein(_shifted(delta), REFERENCE)
     assert distance == pytest.approx([abs(delta), abs(delta)])
+
+
+SIZES = [
+    pytest.param(11, 11, False, id='equal sizes'),
+    pytest.param(7, 11, False, id='coprime sizes'),
+    pytest.param(11, 7, False, id='a candidate larger than the reference'),
+    pytest.param(6, 9, False, id='sizes of a common factor, as 1,000 and 4,000'),
+    pytest.param(30, 45, True, id='ties within and across the samples'),
+]
+
+
+@pytest.mark.parametrize(('s', 's_reference', 'tied'), SIZES)
+def test_w1_matches_scipys_distance_per_parameter(s: int, s_reference: int, tied: bool) -> None:
+    """W1 reads the quantile functions, whose steps differ from scipy's CDFs where the sizes
+    differ or draws tie, so it must agree with scipy at those sizes and ties.
+    """
+    rng = np.random.default_rng(0)
+    candidate = rng.normal(0.5, 2.0, size=(s, 3))  # (s, p)
+    reference = rng.normal(0.0, 1.0, size=(s_reference, 3))  # (s', p)
+    if tied:
+        candidate, reference = np.round(candidate), np.round(reference)
+    distances = marginals.wasserstein(candidate, reference)
+    assert distances == pytest.approx(_measure_w1_with_scipy(candidate, reference), rel=1e-12)
+
+
+def _draw_columns() -> tuple[np.ndarray, np.ndarray]:
+    """A candidate of 7 draws and a reference of 11 draws of 5 parameters, 18 values a column."""
+    rng = np.random.default_rng(1)
+    return rng.normal(size=(7, 5)), rng.normal(size=(11, 5))  # (s, p), (s', p)
+
+
+def test_chunks_of_parameters_give_the_w1_of_one_chunk(monkeypatch) -> None:
+    """Chunks of 2 of the 5 parameters give each parameter the W1 it gets as one chunk."""
+    candidate, reference = _draw_columns()
+    whole = marginals.wasserstein(candidate, reference)
+    monkeypatch.setattr(utils, 'CHUNK_VALUES', 40)
+    chunked = marginals.wasserstein(candidate, reference)
+    np.testing.assert_array_equal(chunked, whole)
+
+
+@pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
+def test_w1_refuses_a_non_finite_draw_in_a_later_chunk(monkeypatch, value: float) -> None:
+    """Chunks of 2 of the 5 parameters put parameter 4 in the third chunk."""
+    candidate, reference = _draw_columns()
+    candidate[3, 4] = value
+    monkeypatch.setattr(utils, 'CHUNK_VALUES', 40)
+    with pytest.raises(ValueError, match='not finite'):
+        marginals.wasserstein(candidate, reference)
+
+
+def _measure_w1_with_scipy(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
+    """Scipy's W1 of each parameter in reference SDs."""
+    pairs = zip(candidate.T, reference.T, strict=True)
+    distances = np.array([wasserstein_distance(c, r) for c, r in pairs])  # (p,)
+    return distances / np.std(reference, axis=0, ddof=1)  # (p,)
 
 
 SCALES = [
