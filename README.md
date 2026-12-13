@@ -78,6 +78,9 @@ learning built on [SciPy](https://github.com/scipy/scipy).
 BayesVet calls them for many of its scores, or follows their steps in less time or memory.
 Beyond ArviZ [v1.3.0](https://github.com/arviz-devs/arviz/releases/tag/v1.3.0), it adds C2ST,
 the nulls and coverage error.
+[sbi](https://github.com/sbi-dev/sbi) and [BayesFlow](https://github.com/bayesflow-org/bayesflow)
+ship diagnostics of their own (e.g. C2ST, SBC), which need PyTorch or Keras.
+BayesVet scores the draws of any method without either.
 
 ## Experiments
 
