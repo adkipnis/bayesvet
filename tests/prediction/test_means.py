@@ -4,11 +4,15 @@ datasets.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from sklearn.exceptions import UndefinedMetricWarning
 
 from bayesvet import prediction
+
+FIXTURES = Path(__file__).parent.parent / 'fixtures'
 
 # two draws of four continuous outcomes, whose means are [1, 3, 3, 3] unweighted and [1, 3, 3, 4]
 # weighted
@@ -197,3 +201,26 @@ def test_an_invalid_draw_outcome_or_weight_raises(
     inputs, message = spoiled
     with pytest.raises(ValueError, match=message):
         score(*inputs)
+
+
+@pytest.mark.parametrize(
+    'suffix', [pytest.param('', id='unweighted'), pytest.param('_weighted', id='weighted')]
+)
+def test_the_scores_return_their_stored_numbers(suffix: str) -> None:
+    """Release 0.3.0 scored the stored replications and probabilities once (fixtures/stored.py),
+    so a change of its numbers fails before a minor release.
+    Sums differ between CPUs only in their last digits.
+    """
+    stored = np.load(FIXTURES / 'stored.npz')
+    continuous = stored['replications'], stored['outcomes']
+    binary = stored['probabilities'], stored['binary_outcomes']
+    weights = stored['predictive_weights'] if suffix else None
+    scores = {
+        'rmse': prediction.rmse(*continuous, weights),
+        'r2': prediction.r2(*continuous, weights),
+        'brier': prediction.brier(*binary, weights),
+        'auc': prediction.auc(*binary, weights),
+    }
+    for name, score in scores.items():
+        expected = stored[f'prediction_{name}{suffix}']
+        np.testing.assert_allclose(score, expected, rtol=1e-12, err_msg=name)

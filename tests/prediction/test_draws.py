@@ -4,12 +4,16 @@ replications of b datasets.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from arviz_stats.base import array_stats
 from scipy.stats import kstest
 
 from bayesvet import prediction, utils
+
+FIXTURES = Path(__file__).parent.parent / 'fixtures'
 
 # three replications of one outcome, which is 2
 REPLICATIONS = np.array([[[0.0], [1.0], [3.0]]])  # (b, s, n)
@@ -312,3 +316,31 @@ def test_chunks_of_outcomes_give_the_pits_of_one_chunk(monkeypatch) -> None:
     monkeypatch.setattr(utils, 'CHUNK_VALUES', 300)
     chunked = _pit(replications, outcomes, ZERO_WEIGHTS)  # (b, n)
     np.testing.assert_array_equal(chunked, whole)
+
+
+@pytest.mark.parametrize(
+    'suffix', [pytest.param('', id='unweighted'), pytest.param('_weighted', id='weighted')]
+)
+def test_the_scores_return_their_stored_numbers(suffix: str) -> None:
+    """Release 0.3.0 scored the stored replications once (fixtures/stored.py),
+    so a change of its numbers fails before a minor release.
+    Sums differ between CPUs only in their last digits, and a score whose exact value is 0
+    (a coverage error, a p-value) holds only such a rounding error, which `atol` bounds.
+    """
+    stored = np.load(FIXTURES / 'stored.npz')
+    replications, outcomes = stored['replications'], stored['outcomes']
+    weights = stored['predictive_weights'] if suffix else None
+    rng = np.random.default_rng(int(stored['seed']))
+    pits = prediction.pit(replications, outcomes, rng, weights)
+    statistics = stored['statistics'], stored['observed_statistics']
+    scores = {
+        'crps': prediction.crps(replications, outcomes, weights),
+        'pit': pits,
+        'coverage': prediction.coverage(pits, stored['levels']),
+        'coverage_error': prediction.coverage_error(pits),
+        'absolute_coverage_error': prediction.absolute_coverage_error(pits),
+        'predictive_p_value': prediction.predictive_p_value(*statistics, weights),
+    }
+    for name, score in scores.items():
+        expected = stored[f'prediction_{name}{suffix}']
+        np.testing.assert_allclose(score, expected, rtol=1e-12, atol=1e-15, err_msg=name)

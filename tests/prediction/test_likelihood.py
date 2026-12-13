@@ -4,6 +4,8 @@ log-likelihood of b datasets, and the log-sum-exp they share.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from arviz_stats.base import array_stats
@@ -12,6 +14,8 @@ from scipy.stats import norm
 
 from bayesvet import prediction, utils
 from bayesvet.prediction import likelihood
+
+FIXTURES = Path(__file__).parent.parent / 'fixtures'
 
 # draw 0 gives outcomes 0 and 1 the densities 0.2 and 0.6, draw 1 gives them 0.4 and 0.2
 DENSITIES = np.array([[[0.2, 0.6], [0.4, 0.2]]])  # (b, s, n)
@@ -319,3 +323,27 @@ def test_chunks_of_columns_give_the_log_sum_exp_of_one_chunk(monkeypatch) -> Non
     monkeypatch.setattr(utils, 'CHUNK_VALUES', 300)
     chunked = likelihood._log_sum_exp(VALUES, ZERO_WEIGHTS)  # (b, n)
     np.testing.assert_array_equal(chunked, whole)
+
+
+@pytest.mark.parametrize(
+    'suffix', [pytest.param('', id='unweighted'), pytest.param('_weighted', id='weighted')]
+)
+def test_the_scores_return_their_stored_numbers(suffix: str) -> None:
+    """Release 0.3.0 scored the stored log-likelihood once (fixtures/stored.py),
+    so a change of its numbers fails before a minor release.
+    Sums differ between CPUs only in their last digits.
+    """
+    stored = np.load(FIXTURES / 'stored.npz')
+    log_likelihood = stored['log_likelihood']
+    weights = stored['predictive_weights'] if suffix else None
+    left_out = prediction.loo(log_likelihood, weights)
+    scores = {
+        'nll': prediction.nll(log_likelihood, weights),
+        'elpd': prediction.elpd(log_likelihood, weights),
+        'loo_nll': left_out.nll,
+        'loo_elpd': left_out.elpd,
+        'loo_khat': left_out.khat,
+    }
+    for name, score in scores.items():
+        expected = stored[f'prediction_{name}{suffix}']
+        np.testing.assert_allclose(score, expected, rtol=1e-12, err_msg=name)
