@@ -10,13 +10,7 @@ or amortized inference) on three panels:
 - `correctness` scores against a simulated ground truth,
 - `prediction` scores against observed outcomes.
 
-BayesVet is built for efficiently evaluating Bayesian inference methods over many datasets. It is lightweight and blazingly fast.
-
-## Install
-
-```
-pip install bayesvet
-```
+BayesVet is built for efficiently evaluating Bayesian inference methods over many datasets.<br>It is lightweight and blazingly fast.
 
 ## Panels
 
@@ -70,6 +64,12 @@ prediction.crps(replications, outcomes).mean()  # 0.57
 prediction.coverage_error(prediction.pit(replications, outcomes, rng)).mean()  # -0.00
 ```
 
+## Install
+
+```
+pip install bayesvet
+```
+
 ## Related libraries
 
 [scikit-learn](https://github.com/scikit-learn/scikit-learn) is a general toolkit for machine
@@ -82,16 +82,16 @@ the nulls and coverage error.
 ## Experiments
 
 Four scripted studies in [`experiments/`](https://github.com/adkipnis/bayesvet/blob/main/experiments/README.md)
-back the design, each rerunnable from fixed seeds:
+back the design decisions in BayesVet. Each experiment is rerunnable from fixed seeds:
 
-- **[PIT distance](https://github.com/adkipnis/bayesvet/blob/main/experiments/pit-distance/pit-distance.ipynb):**
-  what the PIT distance tells about two posteriors that W1 does not.
 - **[Forms](https://github.com/adkipnis/bayesvet/blob/main/experiments/forms/forms.ipynb):**
-  which difference between two posteriors each agreement score detects.
+  carefully checks which `agreement` is best for detecting certain types of differences between two posteriors.
 - **[Tuning](https://github.com/adkipnis/bayesvet/blob/main/experiments/tuning/README.md):**
-  which settings each classifier of C2ST takes.
+  settles which settings each classifier takes to offer an optimally sensitive C2ST.
 - **[Efficiency](https://github.com/adkipnis/bayesvet/blob/main/experiments/efficiency/efficiency.ipynb):**
-  how much faster or leaner prediction's scores run than through arviz-stats and SciPy.
+  tests how much faster or leaner some reimplemented scores are, compared to their counterparts in `arviz-stats` and `SciPy`.
+- **[PIT distance](https://github.com/adkipnis/bayesvet/blob/main/experiments/pit-distance/pit-distance.ipynb):**
+  compares the Wasserstein distance with a metric based on the PIT, and shows where both are closely related and where they differ.
 
 
 ## License
