@@ -8,7 +8,8 @@ the observed outcome should behave like any other of its replications, i.e. the 
 outcomes should be uniform. A predictive check locates a statistic of the observed outcomes among
 the replicated outcomes (Gelman et al., 2013).
 
-The CRPS fits a continuous or a count outcome. The PIT fits any outcome with ordered values.
+The CRPS applies to a continuous or a count outcome. The PIT applies to any outcome with ordered
+values.
 When run on in-sample replications, every score here is optimistic.
 Leave-one-out corrects only the log predictive in `likelihood`.
 
@@ -53,6 +54,8 @@ def crps(
     0 only if every replication equals the outcome. Optimistic when used in-sample.
     We use the empirical CRPS, as the fair CRPS (Ferro, 2014) has no weighted form.
 
+    CRPS = E|X - y| - E|X - X'|/2, with X and X' independent replications of the outcome y.
+
     `pointwise=True` returns the CRPS per outcome instead.
 
     Wraps the `loo_score` of arviz-stats 1.3.3.
@@ -62,8 +65,7 @@ def crps(
     refuse_invalid(replications, outcomes)
     log_weights = log_normalize_weights(weights, replications.shape[:-1])  # (b, s)
     outcome_log_weights = np.broadcast_to(log_weights[..., None], replications.shape)  # (b, s, n)
-    # E|X - y| - E|X - X'|/2 of the weighted replications
-    # arviz-stats returns it with its sign flipped (as a score to maximize)
+    # arviz-stats returns the CRPS with its sign flipped (as a score to maximize)
     scores = -array_stats.loo_score(
         replications, outcomes, outcome_log_weights, chain_axis=None, draw_axis=-2
     )  # (b, n)
