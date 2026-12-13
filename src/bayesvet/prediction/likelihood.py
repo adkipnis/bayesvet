@@ -45,6 +45,9 @@ def nll(
     Inf if an outcome is impossible under the posterior.
     Optimistic when used in-sample, corrected by LOO.
 
+    NLL = -1/n Σ_i log(Σ_s w_s p(y_i | θ_s)), with p(y_i | θ_s) the likelihood of outcome y_i under
+    draw θ_s and w_s the normalized weight of that draw (1/s without weights).
+
     `pointwise=True` returns the NLL per outcome instead.
     """
     log_densities = _measure_log_densities(log_likelihood, weights)  # (b, n)
@@ -63,6 +66,9 @@ def elpd(
     Gets larger as the observed outcomes are likelier under the posterior.
     -Inf if an outcome is impossible under the posterior.
     Optimistic when used in-sample, corrected by LOO.
+
+    ELPD = Σ_i log(Σ_s w_s p(y_i | θ_s)), with p(y_i | θ_s) the likelihood of outcome y_i under
+    draw θ_s and w_s the normalized weight of that draw (1/s without weights).
 
     `pointwise=True` returns the ELPD per outcome instead.
     """
@@ -99,6 +105,9 @@ def loo(
 
     The supplied `weights` are multiplied with the new ones. Supplied weights that PSIS already
     smoothed are thus effectively smoothed a second time, which lowers k̂ slightly.
+
+    ELPD = Σ_i log(Σ_s r̃_is p(y_i | θ_s)/Σ_s r̃_is) and NLL = -ELPD/n, with r̃_is the smoothed
+    ratios r_is = w_s/p(y_i | θ_s).
 
     `pointwise=True` returns the NLL and ELPD per outcome instead.
 
