@@ -9,8 +9,7 @@ outcomes should be uniform. A predictive check locates a statistic of the observ
 the replicated outcomes (Gelman et al., 2013).
 
 The CRPS applies to a continuous or a count outcome. The PIT applies to any outcome with ordered
-values.
-When run on in-sample replications, every score here is optimistic.
+values. When run on in-sample replications, every score here is optimistic.
 Leave-one-out corrects only the log predictive in `likelihood`.
 
 contents:
@@ -93,6 +92,8 @@ def pit(
     Thus, the PITs of a calibrated discrete prediction are uniform too (Czado et al., 2009).
     Optimistic when used in-sample.
 
+    PIT = P(X < y) + u P(X = y), with X a replication of the outcome y and u ~ U(0, 1).
+
     Follows the steps of `loo_pit` in arviz-stats 1.3.3 but operates on chunks of outcomes, so
     that memory demands don't grow with input.
 
@@ -123,6 +124,9 @@ def coverage(
     """The share of a dataset's outcomes inside the central predictive interval at each level.
     It equals the level for a calibrated prediction. An outcome on the edge of an interval counts
     as inside, and an absent outcome is ignored. NaN if none is present.
+
+    coverage(α) = 1/n Σ_i [(1 - α)/2 <= PIT_i <= (1 + α)/2], with PIT_i the PIT of outcome y_i and
+    α the level (e.g. 0.95).
     """
     # correctness reads coverage off the ranks of b datasets, here the PITs of n outcomes
     return calibration.coverage(pit.T, levels).T  # (b, l)
@@ -134,6 +138,9 @@ def coverage_error(
     """The mean difference between observed and nominal coverage over every predictive interval
     from 50% to 99%. It is 0 for a calibrated prediction, negative for intervals that are too
     narrow and positive for intervals that are too wide. Errors of opposite sign cancel.
+
+    coverage-error = 1/L Σ_α (c_α - α), with c_α the coverage at each of the L levels
+    α = 0.50, 0.51, ..., 0.99.
     """
     return calibration.coverage_error(pit.T)  # (b,)
 
@@ -144,6 +151,8 @@ def absolute_coverage_error(
     """The mean absolute difference between observed and nominal coverage over the same
     intervals, so errors of opposite sign do not cancel. Even a calibrated prediction scores
     above 0, and more so on fewer outcomes, so compare methods at equal n.
+
+    absolute-coverage-error = 1/L Σ_α |c_α - α|, over the same L levels.
     """
     return calibration.absolute_coverage_error(pit.T)  # (b,)
 
@@ -163,5 +172,8 @@ def predictive_p_value(
     maximum outcome) on each replicated dataset and on the observed one. Near 0 if the prediction
     falls short of the observed statistic, near 1 if it overshoots it. NaN for an absent observed
     value.
+
+    p = P(T(X) > T(y)) + P(T(X) = T(y))/2, with X a replicated dataset, y the observed one and T
+    the statistic.
     """
     return 1 - calibration.fractional_ranks(statistics, observed, weights)  # (b, t)
