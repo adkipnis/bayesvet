@@ -366,5 +366,5 @@ agreement.joint
 - **Docstring content:** the idea in the field's words and what its extreme values mean, then its
   formula as a paragraph of its own (`R² = 1 - Σ(y_i - m_i)²/Σ(y_i - ȳ)²`).
 - **Formulas:** written term by term in symbols a docstring introduces (`(b - c)|b - c|`), not
-  through an extra symbol (`G(x) = x|x|`).
+  through an extra symbol (`G(x) = x|x|`), and a mean as `1/n Σ_i`.
 - **Abbreviations:** a field's abbreviation spelled out at its first use in a module.
