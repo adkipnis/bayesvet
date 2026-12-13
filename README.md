@@ -5,14 +5,24 @@
 # BayesVet
 
 BayesVet scores the draws of a Bayesian method (e.g. MCMC, variational
-or amortized inference) against a reference posterior, the ground truth or observed outcomes.
+or amortized inference) on three panels:
+- `agreement` scores against a reference posterior,
+- `correctness` scores against a simulated ground truth,
+- `prediction` scores against observed outcomes.
 
-> **Beta.** Release 0.3 scores all three panels.
+BayesVet is built for efficiently evaluating Bayesian inference methods over many datasets. It is lightweight and blazingly fast.
 
-## When to use it
+## When to use
+[scikit-learn](https://github.com/scikit-learn/scikit-learn) is a general toolkit for machine learning built on [SciPy](https://github.com/scipy/scipy).
+[ArviZ](https://github.com/arviz-devs/arviz) is a general toolkit for evaluating Bayesian models.
+BayesVet builds on `scipy.stats`, `sklearn`, `arviz-stats` or follows their steps for many of the scores.
+It also adds a C2ST, null-tests, coverage error, the Brier score and the AUC, which ArviZ does not offer (in its [v1.3.0](https://github.com/arviz-devs/arviz/releases/tag/v1.3.0)).
 
-ArviZ checks how well one model fits its data. BayesVet benchmarks an inference method over many
-datasets instead, and takes plain NumPy arrays.
+## Install
+
+```
+pip install bayesvet
+```
 
 ## Panels
 
@@ -68,16 +78,6 @@ prediction.crps(replications, outcomes).mean()  # 0.57
 prediction.coverage_error(prediction.pit(replications, outcomes, rng)).mean()  # -0.00
 ```
 
-## Built on ArviZ
-
-BayesVet calls arviz-stats for the CRPS and follows its steps for PSIS-LOO and the PIT. It adds
-C2ST, the nulls, coverage error, the Brier score and the AUC, which ArviZ does not offer.
-
-## Install
-
-```
-pip install bayesvet
-```
 
 ## License
 
