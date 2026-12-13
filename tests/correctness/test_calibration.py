@@ -135,6 +135,15 @@ def test_coverage_counts_only_the_datasets_that_hold_the_parameter(
     np.testing.assert_array_equal(shares[:, :2], calibration.coverage(ranks, levels)[:, :2])
 
 
+@pytest.mark.filterwarnings('error')
+def test_coverage_of_a_parameter_absent_from_every_dataset_is_nan_without_a_warning() -> None:
+    """Prediction meets this case as a dataset without a present outcome."""
+    ranks = np.array([[0.5, np.nan], [0.2, np.nan]])  # (b, p)
+    shares = calibration.coverage(ranks, np.array([0.5, 0.9]))  # (l, p)
+    assert np.all(np.isnan(shares[:, 1]))
+    assert np.all(np.isfinite(shares[:, 0]))
+
+
 def _place_ranks(centered: int, outside: int) -> np.ndarray:
     """Ranks of one parameter: `centered` at 1/2, inside every interval,
     and `outside` at 0, outside every interval below level 1.
@@ -240,6 +249,7 @@ def _leave_bands(b: int, s: int, rng: np.random.Generator) -> bool:
     return bool(np.any((bands.ecdf < bands.lower) | (bands.upper < bands.ecdf)))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ('b', 's'),
     [

@@ -47,6 +47,9 @@ How well predictive draws or a pointwise log-likelihood match observed outcomes.
 An observed value of a dataset's response, which predictive draws or a pointwise log-likelihood are scored against.
 _Avoid_: target, label
 
+**Replication**:
+A draw of a dataset's outcomes from the posterior predictive, one per posterior draw.
+
 **Absent outcome**:
 An outcome some datasets do not hold (e.g. a padded row of a smaller dataset), marked by a NaN outcome or a log-likelihood that is NaN in every draw, and left out of every score.
 _Avoid_: missing outcome, masked outcome

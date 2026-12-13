@@ -7,7 +7,7 @@ last heading. The [ADRs](adr) give the reasons behind the larger ones.
 ## Tooling
 
 - **uv:** for all Python; `uv run` everything from the repository root, without `cd`.
-- **CI:** `ruff format` (100 columns, single quotes) and `pytest`.
+- **CI:** `ruff format` (100 columns, single quotes) and `pytest`, the slow tests included.
 - **argparse:** blocks wrapped in `# fmt: off` / `# fmt: on`.
 - **Dependencies:** an issue before adding a heavyweight one.
 
@@ -83,6 +83,7 @@ After Ousterhout, *A Philosophy of Software Design*.
   prefix.
 - **Directories:** `dir`, not `folder`.
 - **DataFrames:** `table` and `tables`, never `df` or `frame`.
+- **Rows:** a row is one observation of a dataset, never one dataset of a batch.
 - **Leading underscore:** a pipeline step, or anything no other module imports.
 
 ## Code
@@ -145,7 +146,8 @@ After Ousterhout, *A Philosophy of Software Design*.
 ### Arrays and tensors
 
 - **Shapes:** commented inline on the line that returns them (`# (b, n, d)` for b datasets of n
-  rows and d columns), never in a docstring.
+  rows and d columns), never in a docstring, and left out where the line spells them out
+  (`np.full((b, n), np.nan)`).
 - **Reshaping:** `einops` where the package depends on it; never mutate a reused array in place.
 - **Vectorization:** broadcasting and advanced indexing, not loops; batch over datasets.
 - **Shape letters:** one lowercase letter per counted quantity, in shape comments and count
@@ -232,6 +234,9 @@ Prior             draws fixed effects and variance components
 - **Tables:** cases of one check are one parametrized table, each case's reason in its id.
 - **Cross-checks:** names listed in two modules (a `Literal`, a catalog, a table's columns) are
   checked against each other by a test, never at import.
+- **Slow tests:** a test of a second or more is marked `slow`, which a plain `pytest` deselects
+  (`addopts = "-m 'not slow'"`) and CI runs with `-m slow`. A test that needs the cluster's data
+  or compute is marked `cluster` instead, deselected alike, and runs there.
 - **Coverage:** no gate.
 
 ## Docs
@@ -294,6 +299,8 @@ Markdown meets the same bar as code: simple, read top to bottom.
   caveats that leave the result unchanged belong in the code or the issue.
 - **Sentences:** short and plain, one per line, `<br>` between them in a paragraph.
 - **Bullets:** a bold label and one fact; a second fact is a second bullet, never a `<br>`.
+- **Summaries:** a result's verdict and its reason, without the numbers its table or figure
+  shows, which the conclusion's table carries.
 <!-- end of shared conventions -->
 
 ## In bayesvet
@@ -306,8 +313,10 @@ The modules form layers: each arrow points to a module that imports it, and no i
 
 ```
 utils -> agreement.marginals -> nulls
-utils -> correctness.calibration
+utils -> correctness.calibration -> prediction.draws
 utils -> correctness.recovery
+utils -> prediction.likelihood
+utils -> prediction.means
 agreement.joint
 ```
 
@@ -315,16 +324,20 @@ agreement.joint
 |---|---|---|
 | `agreement.joint` | how draws are compared with a reference as a whole: C2ST's pooled ranks (a NaN tied below every draw), forest and folds | `agreement`'s `__init__` |
 | `agreement.marginals` | how draws are compared with a reference one parameter at a time: the SD unit (ddof=1), the refusal of non-finite draws, and the correlation's absent parameter, where all reference draws are NaN | `nulls`, `agreement`'s `__init__` |
-| `correctness.calibration` | how posteriors are scored by the ranks of their ground truth: the ranks with a tie counted half, the bands on the ranks' lattice with γ from 2,000 simulations, coverage read off the ranks with an edge counted inside, and the coverage errors' fixed levels | `correctness`'s `__init__` |
+| `correctness.calibration` | how posteriors are scored by the ranks of their ground truth: the ranks with a tie counted half, the bands on the ranks' lattice with γ from 2,000 simulations, coverage read off the ranks with an edge counted inside and NaN where no dataset holds the parameter, and the coverage errors' fixed levels | `correctness`'s `__init__`, `prediction.draws` |
 | `correctness.recovery` | how posteriors are scored by their means and SDs against the ground truth: the NRMSE over the ground truth's SD (ddof=1), and the contraction over the caller's prior variance per dataset, unclipped, with the refusal of a present parameter's prior variance that is not positive and finite | `correctness`'s `__init__` |
+| `prediction.likelihood` | how a pointwise log-likelihood is scored: an absent outcome as NaN in every draw, the refusal of NaN in only some draws or of +inf, the log-sum-exp after PyTorch's steps and PSIS after arviz-stats' steps on chunks of outcomes, r_eff = 1, a k̂ it cannot fit as inf, and the refusal in `loo` of fewer than 30 draws or of -inf in a draw of positive weight | `prediction`'s `__init__` |
+| `prediction.draws` | how replications are scored: the empirical CRPS through arviz-stats' `loo_score`, the PIT after `loo_pit`'s steps on chunks of outcomes with ties broken by the caller's generator, coverage read off the PIT by `correctness.calibration`, and the predictive p-value as one minus the fractional rank | `prediction`'s `__init__` |
+| `prediction.means` | how the predictive mean is scored: the weighted mean of the draws, a point prediction as one draw, the RMSE, R² and AUC through scikit-learn per dataset with its NaN for one class or one outcome, R² against the mean of the scored outcomes, and the refusal of a binary outcome other than 0 or 1 | `prediction`'s `__init__` |
 | `nulls` | a score's floor: the three chain splits with chain 0 in the candidate half, the mean difference averaged by its absolute size and the sigma ratio by its absolute logarithm, the shuffles of the pooled draws at the samples' sizes, and `Comparison` with its refusal of a NaN and its p-value (k + 1)/(B + 1) | the package's `__init__` |
-| `utils` | the helpers the panels share: the draws on axis -2 and their weights on axis -1, the refusal of weights whose shape differs from the draws' without the parameters or that rest on fewer than 2 draws, the weights divided by their sum, a weight of 0 dropping its draw, numpy's mean and SD without weights, each posterior's weighted mean, its SD over 1 - Σw², Pearson's r over the datasets where neither value is NaN, an absent parameter as a NaN ground truth that scores NaN, and the refusal of a non-finite draw of a present parameter or an infinite ground truth | `agreement.marginals`, `correctness` |
+| `utils` | the helpers the panels share: the draws on axis -2 and their weights on axis -1, the weights divided by their sum (a weight of 0 dropping its draw) and their refusal on fewer than 2 draws, numpy's mean and SD without weights, the weighted SD over 1 - Σw², Pearson's r over the datasets where neither value is NaN, an absent parameter or outcome as a NaN that scores NaN, each dataset's sum and mean over its present outcomes, the refusal of an infinite ground truth or outcome or of a non-finite draw of a present one, and the chunks of 2^20 values that bound a score's memory | `agreement.marginals`, `correctness`, `prediction.draws`, `prediction.likelihood`, `prediction.means` |
 
 ### Changing code
 
 - **Library first:** a computation a dependency already offers (ranks, a distance) calls it, not
-  a hand-written version. A version of our own replaces it only if it runs much faster, with a
-  test that it matches the library up to numeric noise.
+  a hand-written version. A version of our own replaces it only if it runs much faster or takes
+  much less memory, at no more cost in the other (one chunk's fixed memory aside), with a test that
+  it matches the library up to numeric noise.
 - **Moved code:** code moved from one of our own repositories cites nothing, since the commit that
   moves it names the source.
 
@@ -338,7 +351,8 @@ agreement.joint
 ### Arrays and tensors
 
 - **Shape letters:** `c` counts a reference's chains and `s'` its draws, `g` the points of the bands'
-  grid, `l` the levels of the intervals and `r` the simulations, beside the shared letters.
+  grid, `l` the levels of the intervals, `r` the simulations and `t` the statistics of a predictive
+  check (the test quantities T(y) of Gelman et al., 2013), beside the shared letters.
 - **Input shapes:** commented on each array parameter's line of a public function, one parameter
   per line.
 
@@ -349,8 +363,8 @@ agreement.joint
 
 ### Comments and docstrings
 
-- **Docstring content:** the idea in the field's words and what its extreme values mean; the
-  formula goes into a comment.
-- **Formulas:** written in the code's own names, term by term (`(b - c)|b - c|`), not through an
-  extra symbol (`G(x) = x|x|`).
+- **Docstring content:** the idea in the field's words and what its extreme values mean, then its
+  formula as a paragraph of its own (`R² = 1 - Σ(y_i - m_i)²/Σ(y_i - ȳ)²`).
+- **Formulas:** written term by term in symbols a docstring introduces (`(b - c)|b - c|`), not
+  through an extra symbol (`G(x) = x|x|`), and a mean as `1/n Σ_i`.
 - **Abbreviations:** a field's abbreviation spelled out at its first use in a module.

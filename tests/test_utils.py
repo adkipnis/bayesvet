@@ -1,5 +1,5 @@
-"""The utils module's seams: each posterior's weighted mean and SD, and the weights they
-refuse.
+"""The utils module's seams: each posterior's weighted mean and SD, and the weights and draws
+it refuses.
 """
 
 from __future__ import annotations
@@ -71,3 +71,20 @@ def test_draws_of_groups_give_the_sds_of_their_reshape_to_one_posterior_per_grou
     sds = utils.measure_sd(draws, weights)  # (b, m, p)
     flat = utils.measure_sd(draws.reshape(6, 20, 2), weights.reshape(6, 20))  # (b × m, p)
     np.testing.assert_array_equal(sds, flat.reshape(2, 3, 2))
+
+
+@pytest.mark.parametrize(
+    'value',
+    [
+        pytest.param(np.nan, id='NaN, which both the largest and the smallest draw carry'),
+        pytest.param(np.inf, id='+inf, which the largest draw carries'),
+        pytest.param(-np.inf, id='-inf, which only the smallest draw carries'),
+    ],
+)
+def test_a_non_finite_draw_of_a_present_parameter_raises(value: float) -> None:
+    """`refuse_invalid` reads each posterior's largest and smallest draw, not every draw."""
+    draws = np.zeros((1, 3, 2))  # (b, s, p)
+    draws[0, 1, 0] = value
+    ground_truth = np.zeros((1, 2))  # (b, p)
+    with pytest.raises(ValueError, match='not finite'):
+        utils.refuse_invalid(draws, ground_truth)

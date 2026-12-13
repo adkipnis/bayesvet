@@ -59,4 +59,7 @@ quote-style = "single"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--import-mode=importlib"
+addopts = "-m 'not slow' --import-mode=importlib"
+markers = [
+    "slow: checks that take a second or more (simulations over seeds or many fits); runs by `-m slow`",
+]

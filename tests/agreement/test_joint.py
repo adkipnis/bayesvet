@@ -144,6 +144,7 @@ def test_c2st_ranks_a_missing_value_below_every_value() -> None:
 
 
 # each example fits ten forests, so a few suffice
+@pytest.mark.slow
 @settings(max_examples=10, deadline=None)
 @given(samples=_samples(), transform=MONOTONE)
 def test_a_monotone_transform_leaves_c2st_unchanged(
