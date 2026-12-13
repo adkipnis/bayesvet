@@ -102,12 +102,12 @@ def auc(
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
     """The AUC is the area under the receiver operating characteristic (ROC) curve. For each
-    threshold on the predicted probability, the ROC curve plots the sensitivity (i.e. the share
-    of 1s above the threshold) against 1 - specificity (i.e. the share of 0s above it).
+    probability threshold for classifying an outcome as 1, the ROC curve plots the sensitivity
+    (i.e. the true positive rate) against 1 - specificity (i.e. the false positive rate).
     Effectively, the AUC is the share of a dataset's pairs of 1 and 0 in which the 1 ranks higher
-    (a tie counted half). 1 if every 1 ranks above every 0, 1/2 for a ranking no better than
-    chance, 0 for a reversed one. Optimistic when used in-sample. NaN for a dataset with only 1s
-    or only 0s, with scikit-learn's warning.
+    under the predictive (a tie counts as half). 1 if every 1 ranks above every 0, 1/2 for a
+    ranking no better than chance, 0 for a reversed one. Optimistic when used in-sample. NaN for
+    a dataset with only 1s or only 0s, with scikit-learn's warning.
 
     AUC = Σ_{y_i=1} Σ_{y_j=0} ([m_i > m_j] + [m_i = m_j]/2) / (n_1 * n_0)
 
