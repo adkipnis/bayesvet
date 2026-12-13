@@ -1,6 +1,6 @@
 [project]
 name = "bayesvet"
-version = "0.1.0"
+version = "0.3.0"
 description = "Scores the draws of a Bayesian method against a reference posterior, the ground truth or observed outcomes"
 readme = "README.md"
 license = "Apache-2.0"
@@ -59,4 +59,7 @@ quote-style = "single"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--import-mode=importlib"
+addopts = "-m 'not slow' --import-mode=importlib"
+markers = [
+    "slow: checks that take a second or more (simulations over seeds or many fits); runs by `-m slow`",
+]
