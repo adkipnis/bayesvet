@@ -37,7 +37,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.stats import binom
 
-from bayesvet.utils import mask_absent, measure_mean, refuse_invalid
+from bayesvet.utils import mask_absent, measure_mean, refuse_infinite, split_chunks
 
 # the rounding margin, under which a rank on an interval's edge counts as inside
 EDGE_TOLERANCE = 1e-9
@@ -63,11 +63,18 @@ def fractional_ranks(
     Optionally takes weights from importance sampling.
     An absent parameter gets a NaN rank and is ignored by later functions.
     """
-    refuse_invalid(draws, ground_truth)
-    gt = ground_truth[:, None, :]  # (b, 1, p)
-    shares = (draws == gt) / 2  # ties count as half
-    shares += draws < gt  # (b, s, p)
-    ranks = measure_mean(shares, weights)  # (b, p)
+    refuse_infinite(ground_truth)
+    absent = np.isnan(ground_truth)  # (b, p)
+    ranks = np.empty(ground_truth.shape)  # (b, p)
+    for chunk in split_chunks(len(draws), draws[0].size):
+        block = draws[chunk]  # (k, s, p)
+        truth = ground_truth[chunk, None, :]  # (k, 1, p)
+        block_weights = None if weights is None else weights[chunk]  # (k, s)
+        # the mean refuses a non-finite draw of a present parameter
+        measure_mean(block, block_weights, absent[chunk])
+        # twice each draw's share in one byte: 2 below the ground truth, 1 tied, 0 above
+        doubled = np.add(block < truth, block <= truth, dtype=np.int8)  # (k, s, p)
+        ranks[chunk] = measure_mean(doubled, block_weights) / 2
     return mask_absent(ranks, ground_truth)  # (b, p)
 
 
