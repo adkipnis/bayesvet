@@ -126,3 +126,13 @@ It knows no model, likelihood, prior or pass mark.
 - Why not log weights, as ArviZ takes them: MetaBeta's importance sampling returns its weights
   normalized on the natural scale, and a weight that underflowed is exactly 0. A caller would
   have to take their log, which warns on every 0.
+
+## Amendment 2026-12-13: W1 without scipy
+
+- Decision: W1 sorts each sample once over a chunk of parameters and sums the area between
+  their quantile functions. It replaces scipy's `wasserstein_distance`, which decision 2
+  adopted, and a test matches it to scipy per parameter at equal and unequal sizes and with ties.
+- Why: scipy sorts both samples and their pool anew in one call per parameter, and the
+  permutation null calls W1 200 times. On one problem of 2 to 198 parameters at 1,000 and 4,000
+  draws, our W1 ran 2.13 to 6.66 times faster, with its memory within the chunk floor
+  ([the efficiency study](../../experiments/efficiency/efficiency.ipynb)).
