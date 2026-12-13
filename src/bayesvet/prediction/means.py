@@ -41,7 +41,7 @@ def rmse(
     Uses the outcome's unit. 0 only if every predictive mean equals its outcome.
     Optimistic when used in-sample.
 
-    RMSE = √(Σ(y_i - m_i)²/n)
+    RMSE = √(1/n Σ_i (y_i - m_i)²)
 
     Wraps scikit-learn's `root_mean_squared_error`.
     """
@@ -84,7 +84,7 @@ def brier(
     is certain of the wrong class. A probability of 1/2 scores 1/4 at any outcome. Optimistic
     when used in-sample. Equal to the CRPS when its `replications` are binary.
 
-    Brier = Σ(y_i - m_i)²/n
+    Brier = 1/n Σ_i (y_i - m_i)²
 
     `pointwise=True` returns the Brier score per outcome instead.
     """
@@ -109,7 +109,7 @@ def auc(
     ranking no better than chance, 0 for a reversed one. Optimistic when used in-sample. NaN for
     a dataset with only 1s or only 0s, with scikit-learn's warning.
 
-    AUC = Σ_{y_i=1} Σ_{y_j=0} ([m_i > m_j] + [m_i = m_j]/2) / (n_1 * n_0)
+    AUC = 1/(n_1 * n_0) Σ_{y_i=1} Σ_{y_j=0} ([m_i > m_j] + [m_i = m_j]/2)
 
     Wraps scikit-learn's `roc_auc_score`.
     """
