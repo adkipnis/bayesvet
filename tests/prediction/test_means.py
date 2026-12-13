@@ -110,14 +110,31 @@ def test_weights_scaled_by_a_constant_give_the_same_scores(score) -> None:
     )
 
 
-def test_a_dataset_with_one_class_gets_a_nan_auc_and_scikit_learns_warning() -> None:
-    """AUC ranks the 1s against the 0s, so it needs both. The warning says why the AUC is NaN,
-    since a NaN score otherwise marks a dataset without a present outcome.
+UNDEFINED_SCORES = [
+    pytest.param(
+        prediction.auc,
+        BINARY[0],
+        np.zeros((1, 4)),
+        id='auc of a dataset with only 0s, which leaves no pair of 1 and 0',
+    ),
+    pytest.param(
+        prediction.r2,
+        CONTINUOUS[0][..., :1],
+        CONTINUOUS[1][:, :1],
+        id='r2 of a dataset of one outcome, which leaves no variance to explain',
+    ),
+]
+
+
+@pytest.mark.parametrize(('score', 'draws', 'outcomes'), UNDEFINED_SCORES)
+def test_an_undefined_score_is_nan_with_scikit_learns_warning(
+    score, draws: np.ndarray, outcomes: np.ndarray
+) -> None:
+    """The warning says why the score is NaN, since a NaN score otherwise marks a dataset without
+    a present outcome.
     """
-    draws, _ = BINARY
-    outcomes = np.zeros((1, 4))  # (b, n)
     with pytest.warns(UndefinedMetricWarning):
-        scores = prediction.auc(draws, outcomes)
+        scores = score(draws, outcomes)
     assert np.isnan(scores[0])
 
 
