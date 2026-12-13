@@ -28,7 +28,7 @@ Its three modules split the metrics by what they read.
      weight, as R's loo does, since its importance ratio is infinite.
 3. Three modules split the metrics by what they read:
    - `likelihood` reads the pointwise log-likelihood: `nll`, `elpd` and `loo`.
-   - `draws` reads the predictive draws or the PIT computed from them: `crps`, `pit`,
+   - `draws` reads the replications or the PIT computed from them: `crps`, `pit`,
      `coverage`, `coverage_error`, `absolute_coverage_error` and the predictive p-value.
    - `means` reads the weighted mean of the draws: `rmse`, `r2`, `brier` and `auc`. A point
      prediction enters as one draw, (b, 1, n).
@@ -64,15 +64,15 @@ Its three modules split the metrics by what they read.
    - `crps` is the continuous ranked probability score (CRPS) of the weighted empirical
      distribution, E|X - y| - E|X - X'|/2, by arviz-stats' `loo_score` with the caller's weights
      as log weights and its sign flipped.
-   - `pit` is the probability integral transform (PIT): the weighted share of draws below the
-     outcome, with a tie broken uniformly at random by the caller's generator. It takes the sums
+   - `pit` is the probability integral transform (PIT): the weighted share of replications below
+     the outcome, with a tie broken uniformly at random by the caller's generator. It takes the sums
      of arviz-stats' `loo_pit` on chunks of outcomes and draws the uniforms in `loo_pit`'s order,
      so a test holds it to `loo_pit`'s numbers up to rounding.
    - `coverage(pit, levels)` reads coverage off the PIT per dataset, (b, l), as correctness reads
      it off the ranks (ADR 0002, decision 3). `coverage_error` and `absolute_coverage_error`
      average over the levels 0.50, 0.51, ..., 0.99, (b,).
-   - the predictive p-value is the share of a statistic's draws at or above its observed value,
-     a tie counted half.
+   - the predictive p-value is the share of a statistic's replicated values at or above its
+     observed value, a tie counted half.
 8. The means' metrics take the predictive mean m_i of each outcome:
    - `brier` is the mean of (m_i - y_i)².
    - `auc` is scikit-learn's `roc_auc_score`, which counts a tie half. A dataset with one class
@@ -110,6 +110,7 @@ Its three modules split the metrics by what they read.
 | the CRPS | arviz-stats' loop over the outcomes | a sort on chunks of outcomes |
 | the PIT | its own sums, on chunks of outcomes | arviz-stats' `loo_pit` |
 | the log-sum-exp | its own, on chunks of outcomes | scipy's `logsumexp` |
+| the draws of the outcomes | `replications` in `crps` and `pit` | `draws` |
 
 1. **The datasets' axis:**
    - Methods differ in their draws, weights and absent values (e.g. 1,000 weighted draws of an
@@ -220,3 +221,7 @@ Its three modules split the metrics by what they read.
     - It clears the study's efficiency bar by its memory. In `nll` it held at most half of
       scipy's memory in every cell, and it ran 1.4 to 1.9 times faster. In `loo` it ran 1.1 times
       faster in no more memory.
+19. **The draws of the outcomes:**
+    - `crps` and `pit` read only draws of the outcomes, which `replications` names.
+    - `means` also reads draws of a predicted probability, which are no replications, so it keeps
+      `draws`.

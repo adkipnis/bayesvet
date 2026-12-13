@@ -6,7 +6,7 @@ mean of its draws, weighted as the posterior's draws are. A method that is not B
 point predictions as one draw.
 
 The RMSE and R² fit a continuous outcome. The Brier score and the AUC fit a binary outcome coded
-as 0 and 1, whose draws may be probabilities or replicates of 0 and 1, since both have the same
+as 0 and 1, whose draws may be probabilities or replications of 0 and 1, since both have the same
 mean.
 On the outcomes a method was fit to, every score here reads optimistic, since each outcome
 informed the draws that predict it.
