@@ -3,6 +3,11 @@
 Each recovery method is based on a point estimate from the posterior. We call the (posterior) error
 the difference between the posterior mean and the ground truth.
 
+The formulas below read, for one parameter of dataset i, the posterior mean m_i = Σ_s w_s θ_is
+and the posterior SD σ_i = √(Σ_s w_s (θ_is - m_i)²/(1 - Σ_s w_s²)), with θ_is the draw s and w_s
+its normalized weight (1/s without weights, which divides the SD's sum by s - 1). θ*_i is the
+ground truth, and each sum over i runs over the N datasets that hold the parameter.
+
 contents:
 ---------
 bias          averages the signed errors
@@ -38,6 +43,8 @@ def bias(
     """The posterior error, averaged across datasets.
     It is positive for a method that overestimates the ground truth and negative for one that
     underestimates it. Errors of opposite sign cancel.
+
+    bias = 1/N Σ_i (m_i - θ*_i)
     """
     errors = _measure_errors(draws, ground_truth, weights)  # (b, p)
     return np.nanmean(errors, axis=0)  # (p,)
@@ -51,6 +58,8 @@ def rmse(
     """The squared posterior error, as a root mean across datasets.
     It is 0 for a method whose posterior means hit the ground truth.
     Unlike in the bias, errors of opposite sign do not cancel.
+
+    RMSE = √(1/N Σ_i (m_i - θ*_i)²)
     """
     errors = _measure_errors(draws, ground_truth, weights)  # (b, p)
     return np.sqrt(np.nanmean(errors**2, axis=0))  # (p,)
@@ -64,6 +73,9 @@ def nrmse(
     """The RMSE in units of the ground truth's SD across datasets.
     It is 0 for a method whose posterior means hit the ground truth and about 1 for one that always
     guesses the ground truth's average.
+
+    NRMSE = RMSE/σ*, with σ* = √(1/(N - 1) Σ_i (θ*_i - θ̄*)²) the ground truth's SD and θ̄* its
+    mean.
     """
     root_mean_square = rmse(draws, ground_truth, weights)  # (p,)
     truth_sds = np.nanstd(ground_truth, axis=0, ddof=1)  # (p,)
@@ -79,6 +91,9 @@ def correlation(
     It is 1 for a method whose posterior means order and space the datasets as the ground truth
     does (whatever their shift or scale) and near 0 for one whose posterior means are unrelated
     to it.
+
+    r = Σ_i (m_i - m̄)(θ*_i - θ̄*)/√(Σ_i (m_i - m̄)² Σ_i (θ*_i - θ̄*)²), with m̄ and θ̄* the means of
+    the posterior means and of the ground truth.
     """
     refuse_infinite(ground_truth)
     means = measure_mean(draws, weights, absent=np.isnan(ground_truth))  # (b, p)
@@ -99,6 +114,8 @@ def z_score(
     """The posterior error, in units of the posterior SD (Schad et al., 2021).
     It is 0 for a posterior whose mean hits the ground truth and far from 0 for one that is
     confidently wrong. An absent parameter gets a NaN z-score.
+
+    z_i = (m_i - θ*_i)/σ_i
     """
     refuse_infinite(ground_truth)
     means, sds = measure_moments(draws, weights, absent=np.isnan(ground_truth))  # (b, p), (b, p)
@@ -116,6 +133,8 @@ def contraction(
     It is 1 for a posterior that collapses to a point, 0 for one as wide as the prior and negative
     for one wider than the prior. Each dataset has a prior variance of its own,
     since priors may differ across datasets. An absent parameter gets a NaN contraction.
+
+    contraction_i = 1 - σ_i²/v_i, with v_i the prior variance of dataset i.
     """
     refuse_infinite(ground_truth)
     # an infinite prior variance, as of a half-Cauchy prior, would give 1 for every posterior
