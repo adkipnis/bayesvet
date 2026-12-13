@@ -40,6 +40,18 @@ def test_the_crps_of_one_draw_is_the_absolute_error() -> None:
     assert scores == pytest.approx(np.array([[0.5, 0.0, 2.0]]))
 
 
+def test_the_crps_of_binary_draws_is_the_brier_score() -> None:
+    """The CRPS of a binary outcome is the squared error of its predictive probability, so draws
+    and means score draws of 0 and 1 alike.
+    """
+    rng = np.random.default_rng(0)
+    draws = rng.binomial(1, 0.3, size=(2, 100, 20)).astype(float)  # (b, s, n)
+    outcomes = rng.binomial(1, 0.3, size=(2, 20)).astype(float)  # (b, n)
+    weights = rng.uniform(size=(2, 100))  # (b, s)
+    scores = prediction.crps(draws, outcomes, weights, pointwise=True)
+    np.testing.assert_allclose(scores, prediction.brier(draws, outcomes, weights, pointwise=True))
+
+
 HAND_PITS = [
     pytest.param(None, 2 / 3, id='unweighted: 2 of 3 draws below'),
     pytest.param(WEIGHTS, 0.75, id='weighted: 1/4 + 2/4 below'),
@@ -266,7 +278,7 @@ def _pit_by_arviz_stats(
 
 
 @pytest.mark.parametrize(
-    'simulate, weights',
+    ('simulate', 'weights'),
     [
         pytest.param(_simulate_gaussian, None, id='continuous draws'),
         pytest.param(_simulate_gaussian, ZERO_WEIGHTS, id='weighted draws, 10 of weight 0'),
