@@ -323,8 +323,8 @@ agreement.joint
 | module | owns | imported by |
 |---|---|---|
 | `agreement.joint` | how draws are compared with a reference as a whole: C2ST's pooled ranks (a NaN tied below every draw), forest and folds | `agreement`'s `__init__` |
-| `agreement.marginals` | how draws are compared with a reference one parameter at a time: the SD unit (ddof=1) and the correlation's absent parameter, where all reference draws are NaN, read in full only where the first one is | `nulls`, `agreement`'s `__init__` |
-| `correctness.calibration` | how posteriors are scored by the ranks of their ground truth: the ranks with a tie counted half, the bands on the ranks' lattice with γ from 2,000 simulations, coverage read off the ranks with an edge counted inside and NaN where no dataset holds the parameter, and the coverage errors' fixed levels | `correctness`'s `__init__`, `prediction.draws` |
+| `agreement.marginals` | how draws are compared with a reference one parameter at a time: the SD unit (ddof=1), W1 as the area between the quantile functions on chunks of parameters, with the candidate refused by its sorted ends, and the correlation's absent parameter, where all reference draws are NaN, read in full only where the first one is | `nulls`, `agreement`'s `__init__` |
+| `correctness.calibration` | how posteriors are scored by the ranks of their ground truth: the ranks with a tie counted half, counted in one byte per draw on chunks of datasets, the bands on the ranks' lattice with γ from 2,000 simulations, coverage read off the ranks with an edge counted inside and NaN where no dataset holds the parameter, and the coverage errors' fixed levels | `correctness`'s `__init__`, `prediction.draws` |
 | `correctness.recovery` | how posteriors are scored by their means and SDs against the ground truth: the NRMSE over the ground truth's SD (ddof=1), and the contraction over the caller's prior variance per dataset, unclipped, with the refusal of a present parameter's prior variance that is not positive and finite | `correctness`'s `__init__` |
 | `prediction.likelihood` | how a pointwise log-likelihood is scored: an absent outcome as NaN in every draw, the refusal of NaN in only some draws or of +inf, the log-sum-exp after PyTorch's steps and PSIS after arviz-stats' steps on chunks of outcomes, r_eff = 1, a k̂ it cannot fit as inf, and the refusal in `loo` of fewer than 30 draws or of -inf in a draw of positive weight | `prediction`'s `__init__` |
 | `prediction.draws` | how replications are scored: the empirical CRPS through arviz-stats' `loo_score`, the PIT after `loo_pit`'s steps on chunks of outcomes with ties broken by the caller's generator, coverage read off the PIT by `correctness.calibration`, and the predictive p-value as one minus the fractional rank | `prediction`'s `__init__` |
@@ -351,8 +351,9 @@ agreement.joint
 ### Arrays and tensors
 
 - **Shape letters:** `c` counts a reference's chains and `s'` its draws, `g` the points of the bands'
-  grid, `l` the levels of the intervals, `r` the simulations and `t` the statistics of a predictive
-  check (the test quantities T(y) of Gelman et al., 2013), beside the shared letters.
+  grid, `l` the levels of the intervals, `u` the levels at which W1's quantile functions step, `r`
+  the simulations and `t` the statistics of a predictive check (the test quantities T(y) of
+  Gelman et al., 2013), beside the shared letters.
 - **Input shapes:** commented on each array parameter's line of a public function, one parameter
   per line.
 
