@@ -1,4 +1,4 @@
-"""Prediction scores a method's predictive distribution against observed outcomes."""
+"""Prediction scores a predictive against observed outcomes, by its density, draws and mean."""
 
 from bayesvet.prediction.draws import (
     absolute_coverage_error,
