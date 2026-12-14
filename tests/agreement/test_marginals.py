@@ -52,18 +52,28 @@ SIZES = [
     pytest.param(11, 11, False, id='equal sizes'),
     pytest.param(7, 11, False, id='coprime sizes'),
     pytest.param(11, 7, False, id='a candidate larger than the reference'),
-    pytest.param(6, 9, False, id='sizes of a common factor, as 1,000 and 4,000'),
+    pytest.param(6, 9, False, id='sizes of a common factor'),
+    pytest.param(5, 20, False, id='a reference a multiple of the candidate, as 1,000 and 4,000'),
     pytest.param(30, 45, True, id='ties within and across the samples'),
 ]
 
 
-@pytest.mark.parametrize(('s', 's_reference', 'tied'), SIZES)
-def test_w1_matches_scipys_distance_per_parameter(s: int, s_reference: int, tied: bool) -> None:
+def _measure_w1_with_scipy(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
+    """Scipy's W1 of each parameter in reference SDs."""
+    pairs = zip(candidate.T, reference.T, strict=True)
+    distances = np.array([wasserstein_distance(c, r) for c, r in pairs])  # (p,)
+    return distances / np.std(reference, axis=0, ddof=1)  # (p,)
+
+
+@pytest.mark.parametrize(('s_candidate', 's_reference', 'tied'), SIZES)
+def test_w1_matches_scipys_distance_per_parameter(
+    s_candidate: int, s_reference: int, tied: bool
+) -> None:
     """W1 reads the quantile functions, whose steps differ from scipy's CDFs where the sizes
     differ or draws tie, so it must agree with scipy at those sizes and ties.
     """
     rng = np.random.default_rng(0)
-    candidate = rng.normal(0.5, 2.0, size=(s, 3))  # (s, p)
+    candidate = rng.normal(0.5, 2.0, size=(s_candidate, 3))  # (s, p)
     reference = rng.normal(0.0, 1.0, size=(s_reference, 3))  # (s', p)
     if tied:
         candidate, reference = np.round(candidate), np.round(reference)
@@ -94,13 +104,6 @@ def test_w1_refuses_a_non_finite_draw_in_a_later_chunk(monkeypatch, value: float
     monkeypatch.setattr(utils, 'CHUNK_VALUES', 40)
     with pytest.raises(ValueError, match='not finite'):
         marginals.wasserstein(candidate, reference)
-
-
-def _measure_w1_with_scipy(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
-    """Scipy's W1 of each parameter in reference SDs."""
-    pairs = zip(candidate.T, reference.T, strict=True)
-    distances = np.array([wasserstein_distance(c, r) for c, r in pairs])  # (p,)
-    return distances / np.std(reference, axis=0, ddof=1)  # (p,)
 
 
 SCALES = [
@@ -232,8 +235,8 @@ def test_the_correlation_returns_its_stored_numbers(suffix: str) -> None:
     np.testing.assert_allclose(correlations, expected, rtol=1e-12)
 
 
-def _spoil_datasets(where: str, value: float) -> tuple[np.ndarray, np.ndarray]:
-    """A candidate's and a reference's draws of 5 datasets with one draw of `where` set to
+def _spoil_datasets(where: str, draw: int, value: float) -> tuple[np.ndarray, np.ndarray]:
+    """A candidate's and a reference's draws of 5 datasets with draw `draw` of `where` set to
     `value`, while the reference holds every parameter.
     """
     rng = np.random.default_rng(17)
@@ -241,21 +244,25 @@ def _spoil_datasets(where: str, value: float) -> tuple[np.ndarray, np.ndarray]:
         'candidate': rng.standard_normal((5, 20, 3)),
         'reference': rng.standard_normal((5, 30, 3)),
     }
-    samples[where][0, 0, 0] = value
+    samples[where][0, draw, 0] = value
     return samples['candidate'], samples['reference']
 
 
 @pytest.mark.parametrize(
-    ('where', 'value'),
+    ('where', 'draw', 'value'),
     [
-        pytest.param('candidate', np.nan, id='a missing draw of the candidate'),
-        pytest.param('reference', np.nan, id='one missing draw among the reference draws'),
-        pytest.param('reference', -np.inf, id='an infinite draw of the reference'),
+        pytest.param('candidate', 0, np.nan, id='a missing draw of the candidate'),
+        pytest.param('reference', 0, np.nan, id='a missing first reference draw, read in full'),
+        pytest.param('reference', 1, np.nan, id='a missing later reference draw, not shortlisted'),
+        pytest.param('reference', 0, -np.inf, id='an infinite draw of the reference'),
     ],
 )
 def test_the_correlation_refuses_a_non_finite_draw_of_a_present_parameter(
-    where: str, value: float
+    where: str, draw: int, value: float
 ) -> None:
-    """A failed sampler's NaN or infinity yields no score."""
+    """A failed sampler's NaN or infinity yields no score.
+    The absent parameters are shortlisted by their first reference draw, so a NaN in a later one
+    must still be refused.
+    """
     with pytest.raises(ValueError, match='is not finite'):
-        marginals.correlation(*_spoil_datasets(where, value))
+        marginals.correlation(*_spoil_datasets(where, draw, value))
