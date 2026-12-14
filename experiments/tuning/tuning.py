@@ -728,18 +728,7 @@ def select_picks(table: pd.DataFrame, assigned: pd.DataFrame) -> pd.DataFrame:
     return selected.rename(columns={'classifier': 'pick', 'kind': 'classifier'})
 
 
-def read_test(table: pd.DataFrame) -> pd.DataFrame:
-    """Reads the verdict on the MLP against the forest per subgroup (the suite and each bin of p)
-    and axis, by the rules of the forms experiment, on every size the run scored.
-    """
-    shares = _tabulate_shares(table)
-    # the bootstrap is seeded from the pair, so its intervals reproduce
-    cells = forms.compare_cells(shares, 'mlp', 'forest', forms.seed_generator(f'{PREFIX}/test'))
-    verdicts = cells.groupby(['subgroup', 'axis'])['verdict'].agg(list).map(forms.read_axis)
-    return verdicts.reset_index().assign(first='mlp', second='forest')
-
-
-def _tabulate_shares(table: pd.DataFrame) -> pd.DataFrame:
+def tabulate_shares(table: pd.DataFrame) -> pd.DataFrame:
     """Lays out the detections of each classifier as the forms experiment's shares, in the suite
     and in the bin of p of each problem.
     """
@@ -748,7 +737,25 @@ def _tabulate_shares(table: pd.DataFrame) -> pd.DataFrame:
     return shares[['problem', 'subgroup', 'axis', 'size', 'metric', 'share']]
 
 
-def _compare_speeds(table: pd.DataFrame) -> pd.DataFrame:
+def _label_subgroups(table: pd.DataFrame) -> pd.DataFrame:
+    """Repeats each row of a table once for the suite and once for the bin of p of its problem."""
+    suite = table.assign(subgroup='all')
+    bins = table.assign(subgroup=forms.bin_problems(table['p']))
+    return pd.concat([suite, bins], ignore_index=True)
+
+
+def read_test(table: pd.DataFrame) -> pd.DataFrame:
+    """Reads the verdict on the MLP against the forest per subgroup (the suite and each bin of p)
+    and axis, by the rules of the forms experiment, on every size the run scored.
+    """
+    shares = tabulate_shares(table)
+    # the bootstrap is seeded from the pair, so its intervals reproduce
+    cells = forms.compare_cells(shares, 'mlp', 'forest', forms.seed_generator(f'{PREFIX}/test'))
+    verdicts = cells.groupby(['subgroup', 'axis'])['verdict'].agg(list).map(forms.read_axis)
+    return verdicts.reset_index().assign(first='mlp', second='forest')
+
+
+def compare_speeds(table: pd.DataFrame) -> pd.DataFrame:
     """Computes the median CPU seconds per C2ST of each classifier per subgroup, and whether it
     lies within the forms experiment's ceiling of the cheapest.
     """
@@ -758,13 +765,6 @@ def _compare_speeds(table: pd.DataFrame) -> pd.DataFrame:
     speeds = medians.rename('seconds').to_frame()
     speeds['within'] = medians <= forms.CEILING * cheapest
     return speeds.rename_axis(['subgroup', 'metric']).reset_index()
-
-
-def _label_subgroups(table: pd.DataFrame) -> pd.DataFrame:
-    """Repeats each row of a table once for the suite and once for the bin of p of its problem."""
-    suite = table.assign(subgroup='all')
-    bins = table.assign(subgroup=forms.bin_problems(table['p']))
-    return pd.concat([suite, bins], ignore_index=True)
 
 
 def tabulate_out_of_fold(folds: pd.Series, picks: dict[str, dict[Kind, str]]) -> pd.DataFrame:
@@ -867,7 +867,7 @@ if __name__ == '__main__':
             table.to_parquet(OUT_OF_FOLD)
             main = table[table['round'].isin(['nulls', 'changes'])]
             verdicts = read_test(main)
-            speeds = _compare_speeds(main)
+            speeds = compare_speeds(main)
             print(verdicts.pivot(index='axis', columns='subgroup', values='verdict').to_string())
             print(speeds.to_string())
             default, both = choose_default(verdicts, speeds)
@@ -882,4 +882,4 @@ if __name__ == '__main__':
                 print(
                     verdicts.pivot(index='axis', columns='subgroup', values='verdict').to_string()
                 )
-            print(_compare_speeds(table[table['round'] == 'timing']).to_string())
+            print(compare_speeds(table[table['round'] == 'timing']).to_string())
