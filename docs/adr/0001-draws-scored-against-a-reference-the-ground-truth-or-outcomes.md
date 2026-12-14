@@ -9,6 +9,8 @@ BayesVet scores the draws of a Bayesian method (e.g. MCMC, variational or amorti
 Its three panels score the draws against a reference, the ground truth or observed outcomes.
 It knows no model, likelihood, prior or pass mark.
 
+On 2026-12-14, a [retune on two folds grouped by table](https://github.com/adkipnis/bayesvet/issues/22) replaced the first tuning of the classifier two-sample test (C2ST). It kept every decision, and the reasons for the classifiers now rest on it.
+
 ## Decisions
 
 1. BayesVet has three panels, each named by what it scores the draws against:
@@ -20,7 +22,7 @@ It knows no model, likelihood, prior or pass mark.
    - a posterior predictive check takes a statistic's draws and its observed value.
    - the caller computes the negative log-likelihood of the ground truth, since it needs the method's density and not its draws.
    - ArviZ computes the sampler diagnostics: R-hat, the effective sample size and the k̂ of importance weights.
-   - a decision panel, which would score a point estimate and its interval, waits until a user needs one.
+   - a decision panel (which would score a point estimate and its interval) waits until a user needs one.
 3. BayesVet is its own repository and imports none of the packages that use it.
 4. BayesVet depends on numpy, scipy, scikit-learn and arviz-stats, on Python 3.12 or newer.
 5. Arrays are NumPy floats with the draws on axis -2:
@@ -31,21 +33,22 @@ It knows no model, likelihood, prior or pass mark.
    - the Wasserstein-1 distance (W1) to the reference, in reference standard deviations (SDs).
    - the mean difference: the candidate's posterior mean minus the reference's, in reference SDs.
    - the sigma ratio: the candidate's posterior SD over the reference's.
-7. The classifier two-sample test (C2ST) scores the parameters jointly:
-   - each column is ranked over both samples, and a missing draw ties below every observed one.
+7. C2ST scores the parameters jointly:
+   - it ranks each column over both samples, and a missing draw ties below every observed one.
    - the statistic is the AUC, averaged over five stratified folds.
-   - `classifier='forest'`, the default, is scikit-learn's random forest with leaves of at least 5 draws.
+   - `classifier='forest'` (the default) is scikit-learn's random forest with leaves of at least 5 draws.
    - `classifier='mlp'` is scikit-learn's multilayer perceptron at a learning rate of 3e-3.
-   - the perceptron weighs each draw by the inverse of its sample's size, so the candidate and the reference count alike.
+   - the perceptron weighs each draw by the inverse of the size of its sample. This way, the candidate and the reference count alike.
 8. Two nulls give a score its floor:
    - the chain-split null serves MCMC draws, and the permutation null serves independent draws.
    - the chain-split null takes the half that holds chain 0 as the candidate.
-   - the chain-split null of the mean difference is its mean absolute size. The sigma ratio's is its mean absolute logarithm, reported as a ratio of at least 1.
+   - the chain-split null of the mean difference is its mean absolute size.
+   - the chain-split null of the sigma ratio is its mean absolute logarithm (reported as a ratio of at least 1).
    - the permutation null's p-value is (k + 1)/(B + 1) for k of B permuted statistics at or above the observed one (see [Phipson and Smyth 2010](https://doi.org/10.2202/1544-6115.1585)).
 9. Two experiments chose agreement's forms:
    - the [forms experiment](../../experiments/forms/forms.ipynb) dropped the PIT distance and kept both classifiers of C2ST.
-   - the [tuning](../../experiments/tuning/README.md) chose each classifier's settings and confirmed both on held-out problems.
-   - `agreement`'s module docstring names the metric and the C2ST they recommend for each difference.
+   - the [tuning](../../experiments/tuning/README.md) chose each classifier's settings on two folds grouped by table, and tested each fold's picks on the other fold.
+   - agreement's modules name the metric and the classifier they recommend for each difference.
    - their code lives in `experiments/`, never in the package.
 10. From 0.1.0 on, a change to the numbers a released function returns is a minor release, and a new function is a patch.
 
@@ -83,33 +86,33 @@ It knows no model, likelihood, prior or pass mark.
    - C2ST detects broken correlations, and W1 detects a changed shape.
    - Skewness and kurtosis are noisy on autocorrelated draws.
 5. **Metrics per parameter:**
-   - The PIT distance ranks each reference draw among the candidate's draws, which is its probability integral transform (PIT), and doubles the area between the ranks' distribution function and the diagonal.
-   - It is 0 only for equal distributions, and it stops at 1 once the samples are disjoint, where W1 keeps growing (see the [`pit-distance`](../../experiments/pit-distance/pit-distance.ipynb) notebook).
+   - The PIT distance ranks each reference draw among the candidate's draws, which gives its probability integral transform (PIT). It is twice the area between the distribution function of the PITs and the diagonal.
+   - It is 0 only for equal distributions. It stops at 1 once the samples are disjoint, but W1 keeps growing (see the [`pit-distance`](../../experiments/pit-distance/pit-distance.ipynb) notebook).
    - In the forms experiment, it is better than W1 on no change.
    - The sigma ratio is better than both on a changed spread.
 6. **Joint metric:**
-   - MMD computes its bandwidth from the pooled draws, so the method moves its own yardstick.
+   - MMD computes its bandwidth from the pooled draws. Thus, the method under test moves its own yardstick.
    - MMD's value has no unit a reader knows.
 7. **C2ST's statistic:**
    - A weak classifier lowers the AUC less than the accuracy (see [Bansal, Chen and Scott 2026](https://arxiv.org/abs/2507.17026)).
 8. **C2ST's classifier:**
    - In the forms experiment, the perceptron wins the joint changes in every bin of p, and the forest wins the shape of a marginal in the suite.
    - A fixed switch by p would lose some of these wins.
-   - The forest costs least in the suite and in every bin of p, so it is the default.
+   - The forest wins five changes in the suite, and the perceptron wins three. Thus, the forest is the default.
 9. **The perceptron:**
-   - In the tuning, scikit-learn's default network at a learning rate of 3e-3 was the fastest of the networks that tied with the best.
-   - sbibm's network tied too, but it ran slower.
+   - In the tuning, scikit-learn's default network at a learning rate of 3e-3 scored best on one fold. On the other fold, it was the fastest of the networks that tied with the best.
+   - sbibm's network scored best there, but it ran slower.
    - No network with BayesFlow's training schedule tied.
 10. **The forest:**
-    - In the tuning, leaves of at least 5 draws were the fastest of the forests that tied with the best.
+    - In the tuning, the forest with leaves of at least 5 draws scored best on both folds and ran fastest.
 11. **A missing draw in C2ST:**
     - The value -1 left a gap below the ranks, which moved the forest's probabilities on held-out draws.
     - The AUC then read -1 differently from a tie below every observed draw.
 12. **The perceptron's samples:**
     - The weights make the perceptron's training loss count both samples alike.
-    - At equal sizes, as in both experiments, every weight is 1.
+    - At equal sizes (as in both experiments), every weight is 1.
     - The forest stays unweighted.
-    - At 1,000 candidate and 600 reference draws, with the reference shifted by 0.5 SD, the forest's AUC was 0.588 without the weights and 0.587 with them, averaged over 10 seeds.
+    - With 1,000 candidate draws and 600 reference draws shifted by 0.5 SD, the forest's AUC was 0.588 without the weights and 0.587 with them (averaged over 10 seeds).
 13. **Null for MCMC draws:**
     - A permutation null treats the draws as exchangeable, but autocorrelated draws are not.
     - Its floor on MCMC draws is too low.
@@ -120,10 +123,10 @@ It knows no model, likelihood, prior or pass mark.
 
 ## Amendment 2026-12-10: weights on the natural scale
 
-- Decision: a function that reads weights takes them on the natural scale, one per draw as
+- **Decision:** a function that reads weights takes them on the natural scale, one per draw as
   (b, s), and divides them by their sum per posterior. A weight of 0 drops its draw, and a
   negative or non-finite weight raises.
-- Why not log weights, as ArviZ takes them: MetaBeta's importance sampling returns its weights
+- **Why not log weights (as ArviZ takes them):** MetaBeta's importance sampling returns its weights
   normalized on the natural scale, and a weight that underflowed is exactly 0. A caller would
   have to take their log, which warns on every 0.
 

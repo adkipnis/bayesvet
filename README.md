@@ -1,8 +1,14 @@
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/adkipnis/bayesvet/main/docs/logo/bayesvet-dark.png">
+    <img alt="BayesVet" src="https://raw.githubusercontent.com/adkipnis/bayesvet/main/docs/logo/bayesvet.png" width="345">
+  </picture>
+</h1>
+
 [![CI](https://github.com/adkipnis/bayesvet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/adkipnis/bayesvet/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/bayesvet)](https://pypi.org/project/bayesvet/)
+[![Python](https://img.shields.io/pypi/pyversions/bayesvet)](https://pypi.org/project/bayesvet/)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25021953.svg)](https://doi.org/10.5281/zenodo.25021953)
-
-# BayesVet
 
 BayesVet scores the draws of a Bayesian method (e.g. MCMC, variational
 or amortized inference) on three panels:
@@ -22,13 +28,13 @@ import numpy as np
 from bayesvet import agreement, nulls
 
 rng = np.random.default_rng(0)
-chains = rng.normal(size=(4, 500, 2))  # a reference sampler: 4 chains of 500 draws, 2 parameters
+chains = rng.normal(size=(4, 500, 2))  # a reference sampler: 4 chains of 500 draws, 2 params
 reference = np.concatenate(chains)
-candidate = rng.normal(0.2, 1.2, size=(1000, 2))  # a method's draws, shifted and too wide
+candidate = rng.normal(0.2, 1.2, size=(1000, 2))  # a method's draws (shifted and too wide)
 
 agreement.wasserstein(candidate, reference)  # [0.27 0.27], in reference SDs
-nulls.chain_split_null(agreement.wasserstein, chains)  # [0.06 0.06], the floor
-agreement.c2st(candidate, reference, rng)  # 0.56, where 0.5 is a perfect match
+nulls.chain_split_null(agreement.wasserstein, chains)  # [0.06 0.06], the floor for reference
+agreement.c2st(candidate, reference, rng)  # AUC = 0.56, consolidating the difference
 ```
 
 **Correctness** offers simulation-based calibration (SBC) with simultaneous bands, the coverage of
@@ -61,7 +67,6 @@ replications = rng.normal(loc=mu, size=(100, 1000, 50))
 
 prediction.loo(log_likelihood).nll.mean()  # 1.44
 prediction.crps(replications, outcomes).mean()  # 0.57
-prediction.coverage_error(prediction.pit(replications, outcomes, rng)).mean()  # -0.00
 ```
 
 ## Install
