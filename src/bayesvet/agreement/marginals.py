@@ -102,16 +102,6 @@ def wasserstein(
     return distances / reference_sds  # (p,)
 
 
-def _sort_columns(
-    draws: np.ndarray,  # (s, chunk)
-) -> np.ndarray:
-    """Returns each column's draws in ascending order as a row."""
-    # a copy in C order sorts its rows faster than np.sort sorts the transposed view
-    rows = draws.T.copy()  # (chunk, s)
-    rows.sort()
-    return rows  # (chunk, s)
-
-
 def _merge_levels(s: int, s_reference: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Returns, on each interval between the levels i/s and j/s' merged, the index of the draw
     that each quantile function reads, and the interval's width.
@@ -123,11 +113,21 @@ def _merge_levels(s: int, s_reference: int) -> tuple[np.ndarray, np.ndarray, np.
     candidate_levels = np.arange(1, s + 1) * candidate_step  # (s,)
     reference_levels = np.arange(1, s_reference + 1) * reference_step  # (s',)
     levels = np.union1d(candidate_levels, reference_levels)  # (u,)
-    # on the interval up to level a/common, a quantile function of step c reads draw ⌈a/c⌉ - 1
+    # on the interval up to a level, a quantile function reads draw ⌈level/step⌉ - 1
     candidate_indices = (levels - 1) // candidate_step  # (u,)
     reference_indices = (levels - 1) // reference_step  # (u,)
     widths = np.diff(levels, prepend=0) / common  # (u,)
-    return candidate_indices, reference_indices, widths
+    return candidate_indices, reference_indices, widths  # (u,) each
+
+
+def _sort_columns(
+    draws: np.ndarray,  # (s, chunk)
+) -> np.ndarray:
+    """Returns each column's draws in ascending order as a row."""
+    # a copy in C order sorts its rows faster than np.sort sorts the transposed view
+    rows = draws.T.copy()  # (chunk, s)
+    rows.sort()
+    return rows  # (chunk, s)
 
 
 # =====================================================================================
@@ -154,11 +154,6 @@ def correlation(
     reference_means = measure_mean(reference, absent=absent)  # (b, p), NaN where absent
     # an absent parameter's NaN reference mean drops its dataset
     return correlate(candidate_means, reference_means)  # (p,)
-
-
-# =====================================================================================
-# helpers
-# =====================================================================================
 
 
 def _find_absent(
