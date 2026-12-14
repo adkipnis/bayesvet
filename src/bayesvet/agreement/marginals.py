@@ -25,8 +25,6 @@ correlation       measures how faithfully the candidate's posterior means follow
 
 from __future__ import annotations
 
-import math
-
 import numpy as np
 
 from bayesvet.utils import correlate, measure_mean, measure_moments, split_chunks
@@ -84,7 +82,7 @@ def wasserstein(
     _, reference_sds = measure_moments(reference)  # (p,)
     s_candidate, p = candidate.shape
     s_reference, _ = reference.shape
-    candidate_indices, reference_indices, widths = _merge_levels(s_candidate, s_reference)
+    i_candidate, i_reference, widths = _align_quantile_functions(s_candidate, s_reference)
     distances = np.empty(p)
     for chunk in split_chunks(p, s_candidate + s_reference):
         candidate_ordered = _sort_columns(candidate[:, chunk])  # (chunk, s)
@@ -92,8 +90,8 @@ def wasserstein(
         # NaN sorts last and an infinity to either end
         if not np.all(np.isfinite(candidate_ordered[:, [0, -1]])):
             raise ValueError('a draw of the candidate is not finite')
-        candidate_quantiles = candidate_ordered[:, candidate_indices]  # (chunk, u)
-        reference_quantiles = reference_ordered[:, reference_indices]  # (chunk, u)
+        candidate_quantiles = candidate_ordered[:, i_candidate]  # (chunk, u)
+        reference_quantiles = reference_ordered[:, i_reference]  # (chunk, u)
         # rows in C order give each row's sum one order, whatever the chunk
         differences = np.subtract(candidate_quantiles, reference_quantiles, order='C')  # (chunk, u)
         gaps = np.abs(differences, out=differences)  # (chunk, u)
@@ -101,23 +99,32 @@ def wasserstein(
     return distances / reference_sds  # (p,)
 
 
-def _merge_levels(s_candidate: int, s_reference: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Merges the levels i/s and j/s' at which the quantile functions of the candidate and the
-    reference step. Between two neighboring levels, each quantile function equals one of its
-    sorted draws. Per interval, we return the index of that draw in the candidate and in the
-    reference, and the width of the interval.
+def _align_quantile_functions(
+    s_candidate: int, s_reference: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """We want to calculate the exact area between both quantile functions for W1.
+    This function aligns the quantile functions of the candidate and the reference to be defined
+    on a common set of intervals. Per common interval, we return the index of the corresponding
+    draw of each quantile function, as well as the width of that interval.
+
+    The quantile function of s sorted draws maps the probability levels in ((i - 1)/s, i/s] to
+    the i-th draw. We partition [0, 1] at the levels i/s and j/s' of the candidate's and the
+    reference's quantile functions, which leaves the minimal set of intervals on which both are
+    constant. Thus, the area between them reduces to a sum of rectangles.
     """
-    common = math.lcm(s_candidate, s_reference)
-    # the levels in units of 1/common, an integer each
-    candidate_step = common // s_candidate
-    reference_step = common // s_reference
-    candidate_levels = np.arange(1, s_candidate + 1) * candidate_step  # (s,)
-    reference_levels = np.arange(1, s_reference + 1) * reference_step  # (s',)
-    levels = np.union1d(candidate_levels, reference_levels)  # (u,)
-    # on the interval up to a level, a quantile function takes draw ⌈level/step⌉ - 1
-    candidate_indices = (levels - 1) // candidate_step  # (u,)
-    reference_indices = (levels - 1) // reference_step  # (u,)
-    widths = np.diff(levels, prepend=0) / common  # (u,)
+    # we first need to partition [0, 1] into s·s' equal units
+    # a candidate bin of width 1/s then has to span s' units on [0, 1]
+    candidate_levels = np.arange(1, s_candidate + 1) * s_reference  # (s,)
+    reference_levels = np.arange(1, s_reference + 1) * s_candidate  # (s',)
+    # the probability levels are thus whole units
+    # now take the u unique levels at which either of the quantile functions has a step
+    common_levels = np.union1d(candidate_levels, reference_levels)  # (u,)
+    # from the common levels we can recover the corresponding indices exactly
+    # a level that ends a bin stays in that bin, since (a - 1) // s' equals ⌈a/s'⌉ - 1
+    candidate_indices = (common_levels - 1) // s_reference  # (u,)
+    reference_indices = (common_levels - 1) // s_candidate  # (u,)
+    # the interval widths are simply the normalized deltas between the levels
+    widths = np.diff(common_levels, prepend=0) / (s_candidate * s_reference)  # (u,)
     return candidate_indices, reference_indices, widths  # (u,) each
 
 
