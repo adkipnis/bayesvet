@@ -20,8 +20,8 @@ the ground truth falls).
 The ECDF of the ranks against its bands shows how an approximated posterior fails.
 Coverage reduces this to the CIs a reader reports, and offers an interpretable number per CI.
 
-The formulas below read, for one parameter, the rank r_i of dataset i, and each sum over i runs
-over the N datasets that hold the parameter.
+The formulas below denote the rank r_i of dataset i.
+Each sum over i runs over the N datasets that hold the parameter.
 
 contents:
 ---------
@@ -67,20 +67,20 @@ def fractional_ranks(
     Optionally takes weights from importance sampling.
     An absent parameter gets a NaN rank and is ignored by later functions.
 
-    r_i = Σ_s w_s ([θ_is < θ*_i] + [θ_is = θ*_i]/2), with θ_is the draw s of dataset i, θ*_i its
-    ground truth and w_s the normalized weight of that draw (1/s without weights).
+    r_i = Σ_s w_s ([θ_is < θ*_i] + [θ_is = θ*_i]/2), with θ_is the draw s and θ*_i the ground truth
+    of dataset i. The draws are weighted by the normalized weights w_s (1/s without weights).
     """
     absent = find_absent(ground_truth)  # (b, p)
     ranks = np.empty(ground_truth.shape)  # (b, p)
     for chunk in split_chunks(len(draws), math.prod(draws.shape[1:])):
         block = draws[chunk]  # (chunk, s, p)
-        # the unweighted mean refuses a non-finite draw of a present parameter, also at a weight
-        # of 0
+        # ensure the draws of present parameters are finite, also at a weight of 0
         measure_mean(block, absent=absent[chunk])
-        truth = ground_truth[chunk, None, :]  # (chunk, 1, p)
-        # twice each draw's share in one byte: 2 below the ground truth, 1 tied, 0 above
-        doubled = np.add(block < truth, block <= truth, dtype=np.int8)  # (chunk, s, p)
+        # compare the draws with the ground truth in one byte each: 2 below, 1 tied, 0 above
+        block_truth = ground_truth[chunk, None, :]  # (chunk, 1, p)
+        doubled = np.add(block < block_truth, block <= block_truth, dtype=np.int8)  # (chunk, s, p)
         block_weights = None if weights is None else weights[chunk]  # (chunk, s)
+        # finally, halve the weighted mean, so that a tie counts half
         ranks[chunk] = measure_mean(doubled, block_weights) / 2
     return mask_absent(ranks, ground_truth)  # (b, p)
 
@@ -112,10 +112,12 @@ def simultaneous_bands(
     (Säilynoja et al., 2022). Weighted ranks leave the lattice and are not exactly uniform under
     importance sampling, which makes their bands approximate.
 
-    F̂(x) = 1/N Σ_i [r_i <= x] at the grid points x_j = j/(s + 1) (at most 999 of them), within
-    the bands Q(γ/2; N, x_j)/N and Q(1 - γ/2; N, x_j)/N, with Q(q; N, x) the q-quantile of
-    Binomial(N, x). The pointwise level γ is simulated from 2,000 samples of N uniform ranks, so
-    that the ECDF of uniform ranks leaves the bands at some grid point with probability 1 - level.
+    The ECDF is the share of ranks at or below each point of the grid.
+    F̂(x_j) = 1/N Σ_i [r_i <= x_j], with x_j = j/(s + 1) the grid points (at most 999 of them).
+    For uniform ranks, N F̂(x_j) follows Binomial(N, x_j), with Q(q; N, x_j) its q-quantile.
+    The bands are thus Q(γ/2; N, x_j)/N and Q(1 - γ/2; N, x_j)/N.
+    We simulate the pointwise level γ from 2,000 samples of N uniform ranks, so that the ECDF of
+    uniform ranks leaves the bands at some grid point with probability 1 - level.
     """
     grid = _build_grid(s)  # (g,)
     datasets = np.sum(~np.isnan(ranks), axis=0)  # (p,)
@@ -183,7 +185,7 @@ def coverage(
 ) -> np.ndarray:
     """The share of datasets whose ground truth lies inside the posterior's central CI at each
     level. It equals the level for a calibrated method. A ground truth on the edge of a CI counts
-    as inside, and an absent parameter is ignored.
+    as inside. An absent parameter is ignored.
 
     coverage(α) = 1/N Σ_i [(1 - α)/2 <= r_i <= (1 + α)/2], with α the level (e.g. 0.95).
     """
