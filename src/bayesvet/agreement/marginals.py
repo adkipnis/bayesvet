@@ -44,6 +44,7 @@ def mean_difference(
 
     mean difference = (μ_c - μ_r)/σ_r
     """
+    _refuse_different_parameters(candidate, reference)
     candidate_means = measure_mean(candidate)  # (p,)
     reference_means, reference_sds = measure_moments(reference)  # (p,), (p,)
     difference = candidate_means - reference_means  # (p,)
@@ -60,6 +61,7 @@ def sigma_ratio(
 
     sigma ratio = σ_c/σ_r
     """
+    _refuse_different_parameters(candidate, reference)
     _, candidate_sds = measure_moments(candidate)  # (p,)
     _, reference_sds = measure_moments(reference)  # (p,)
     return candidate_sds / reference_sds  # (p,)
@@ -79,6 +81,7 @@ def wasserstein(
     Equivalently, W1 = ∫_0^1 |Q_c(τ) - Q_r(τ)| dτ, with Q_{c,r} their quantile functions
     (Ramdas et al., 2017, https://arxiv.org/abs/1509.02237).
     """
+    _refuse_different_parameters(candidate, reference)
     _, reference_sds = measure_moments(reference)  # (p,)
     s_candidate, _ = candidate.shape
     s_reference, p = reference.shape
@@ -179,3 +182,14 @@ def _find_absent(
     draws = reference[datasets, :, parameters]  # (shortlisted, s')
     absent[datasets, parameters] = np.isnan(draws).all(axis=-1)
     return absent  # (b, p)
+
+
+# =====================================================================================
+# shared steps
+# =====================================================================================
+
+
+def _refuse_different_parameters(candidate: np.ndarray, reference: np.ndarray) -> None:
+    """Raises if the candidate and the reference hold different numbers of parameters."""
+    if candidate.shape[-1] != reference.shape[-1]:
+        raise ValueError('the candidate and the reference hold different numbers of parameters')
