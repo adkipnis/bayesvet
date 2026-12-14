@@ -133,6 +133,12 @@ def test_chunks_of_datasets_give_the_moments_of_one_chunk(monkeypatch, weights) 
     np.testing.assert_array_equal(chunked[1], whole[1])
 
 
+def test_an_empty_batch_gives_empty_moments() -> None:
+    """A batch of no datasets splits into no chunk, so it gives empty moments, not an error."""
+    means, sds = utils.measure_moments(np.zeros((0, 20, 3)))
+    assert means.shape == sds.shape == (0, 3)
+
+
 @pytest.mark.parametrize('measure', MOMENTS)
 def test_a_nan_draw_of_weight_0_raises(measure) -> None:
     """A weight of 0 drops its draw from the moments, but its NaN still marks a failed sampler."""

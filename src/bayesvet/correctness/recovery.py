@@ -22,13 +22,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from bayesvet.utils import (
-    correlate,
-    mask_absent,
-    measure_mean,
-    measure_moments,
-    refuse_infinite,
-)
+from bayesvet.utils import correlate, find_absent, mask_absent, measure_mean, measure_moments
 
 # =====================================================================================
 # scores across datasets
@@ -95,8 +89,7 @@ def correlation(
     r = Σ_i (m_i - m̄)(θ*_i - θ̄*)/√(Σ_i (m_i - m̄)² Σ_i (θ*_i - θ̄*)²), with m̄ and θ̄* the means of
     the posterior means and of the ground truth.
     """
-    refuse_infinite(ground_truth)
-    means = measure_mean(draws, weights, absent=np.isnan(ground_truth))  # (b, p)
+    means = measure_mean(draws, weights, find_absent(ground_truth))  # (b, p)
     # an absent parameter's NaN ground truth drops its dataset
     return correlate(means, ground_truth)  # (p,)
 
@@ -117,8 +110,7 @@ def z_score(
 
     z_i = (m_i - θ*_i)/σ_i
     """
-    refuse_infinite(ground_truth)
-    means, sds = measure_moments(draws, weights, absent=np.isnan(ground_truth))  # (b, p), (b, p)
+    means, sds = measure_moments(draws, weights, find_absent(ground_truth))  # (b, p), (b, p)
     errors = means - ground_truth  # (b, p)
     return errors / sds  # (b, p)
 
@@ -136,12 +128,12 @@ def contraction(
 
     contraction_i = 1 - σ_i²/v_i, with v_i the prior variance of dataset i.
     """
-    refuse_infinite(ground_truth)
+    absent = find_absent(ground_truth)  # (b, p)
     # an infinite prior variance, as of a half-Cauchy prior, would give 1 for every posterior
     valid = np.isfinite(prior_variances) & (prior_variances > 0)  # (b, p)
-    if not np.all(valid | np.isnan(ground_truth)):
+    if not np.all(valid | absent):
         raise ValueError('a prior variance of a present parameter is not positive and finite')
-    _, sds = measure_moments(draws, weights, absent=np.isnan(ground_truth))  # (b, p)
+    _, sds = measure_moments(draws, weights, absent)  # (b, p)
     variances = sds**2  # (b, p)
     contractions = 1 - variances / prior_variances  # (b, p)
     return mask_absent(contractions, ground_truth)  # (b, p)
@@ -156,6 +148,5 @@ def contraction(
 def _measure_errors(
     draws: np.ndarray, ground_truth: np.ndarray, weights: np.ndarray | None
 ) -> np.ndarray:
-    refuse_infinite(ground_truth)
-    means = measure_mean(draws, weights, absent=np.isnan(ground_truth))  # (b, p)
+    means = measure_mean(draws, weights, find_absent(ground_truth))  # (b, p)
     return means - ground_truth  # (b, p)

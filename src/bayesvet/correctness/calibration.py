@@ -32,12 +32,13 @@ absolute_coverage_error   removes the sign before averaging, so symmetrical erro
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
 from scipy.stats import binom
 
-from bayesvet.utils import mask_absent, measure_mean, refuse_infinite, split_chunks
+from bayesvet.utils import find_absent, mask_absent, measure_mean, split_chunks
 
 # the rounding margin, under which a rank on an interval's edge counts as inside
 EDGE_TOLERANCE = 1e-9
@@ -66,17 +67,17 @@ def fractional_ranks(
     r_i = Σ_s w_s ([θ_is < θ*_i] + [θ_is = θ*_i]/2), with θ_is the draw s of dataset i, θ*_i its
     ground truth and w_s the normalized weight of that draw (1/s without weights).
     """
-    refuse_infinite(ground_truth)
-    absent = np.isnan(ground_truth)  # (b, p)
+    absent = find_absent(ground_truth)  # (b, p)
     ranks = np.empty(ground_truth.shape)  # (b, p)
-    for chunk in split_chunks(len(draws), draws[0].size):
-        block = draws[chunk]  # (k, s, p)
-        truth = ground_truth[chunk, None, :]  # (k, 1, p)
-        block_weights = None if weights is None else weights[chunk]  # (k, s)
-        # the mean refuses a non-finite draw of a present parameter
-        measure_mean(block, block_weights, absent[chunk])
+    for chunk in split_chunks(len(draws), math.prod(draws.shape[1:])):
+        block = draws[chunk]  # (chunk, s, p)
+        # the mean refuses a non-finite draw of a present parameter, which it counts without
+        # weights, so also at a weight of 0
+        measure_mean(block, absent=absent[chunk])
+        truth = ground_truth[chunk, None, :]  # (chunk, 1, p)
+        block_weights = None if weights is None else weights[chunk]  # (chunk, s)
         # twice each draw's share in one byte: 2 below the ground truth, 1 tied, 0 above
-        doubled = np.add(block < truth, block <= truth, dtype=np.int8)  # (k, s, p)
+        doubled = np.add(block < truth, block <= truth, dtype=np.int8)  # (chunk, s, p)
         ranks[chunk] = measure_mean(doubled, block_weights) / 2
     return mask_absent(ranks, ground_truth)  # (b, p)
 

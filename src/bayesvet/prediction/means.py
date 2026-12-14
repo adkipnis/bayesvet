@@ -25,7 +25,7 @@ from collections.abc import Callable
 import numpy as np
 from sklearn.metrics import r2_score, roc_auc_score, root_mean_squared_error
 
-from bayesvet.utils import average_present, measure_mean, refuse_infinite
+from bayesvet.utils import average_present, find_absent, measure_mean
 
 # =====================================================================================
 # continuous outcomes
@@ -126,8 +126,7 @@ def auc(
 def _predict_means(
     draws: np.ndarray, outcomes: np.ndarray, weights: np.ndarray | None
 ) -> np.ndarray:
-    refuse_infinite(outcomes)
-    return measure_mean(draws, weights, absent=np.isnan(outcomes))  # (b, n)
+    return measure_mean(draws, weights, find_absent(outcomes))  # (b, n)
 
 
 def _refuse_nonbinary(outcomes: np.ndarray) -> None:
