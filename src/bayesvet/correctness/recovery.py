@@ -1,12 +1,9 @@
 """recovery.py defines functions to check how close a method's posteriors lie to the ground truth.
 
 Each recovery method is based on a point estimate from the posterior. We call the (posterior) error
-the difference between the posterior mean and the ground truth.
-
-The formulas below read, for one parameter of dataset i, the posterior mean m_i = Σ_s w_s θ_is
-and the posterior SD σ_i = √(Σ_s w_s (θ_is - m_i)²/(1 - Σ_s w_s²)), with θ_is the draw s and w_s
-its normalized weight (1/s without weights, which divides the SD's sum by s - 1). θ*_i is the
-ground truth, and each sum over i runs over the N datasets that hold the parameter.
+the difference between the posterior mean m_i and the ground truth θ*_i of dataset i.
+Each recovery method optionally takes weights from importance sampling.
+For the posterior SD, we use ddof=1.
 
 contents:
 ---------
@@ -39,7 +36,7 @@ def bias(
     underestimates it.
     Errors of opposite sign cancel.
 
-    bias = 1/N Σ_i (m_i - θ*_i)
+    bias = 1/N Σ_i (m_i - θ*_i), with N the datasets that hold the parameter.
     """
     errors = _measure_errors(draws, ground_truth, weights)  # (b, p)
     return np.nanmean(errors, axis=0)  # (p,)
@@ -54,7 +51,7 @@ def rmse(
     It is 0 for a method whose posterior means hit the ground truth.
     Unlike in the bias, errors of opposite sign do not cancel.
 
-    RMSE = √(1/N Σ_i (m_i - θ*_i)²)
+    RMSE = √(1/N Σ_i (m_i - θ*_i)²), with N the datasets that hold the parameter.
     """
     errors = _measure_errors(draws, ground_truth, weights)  # (b, p)
     return np.sqrt(np.nanmean(errors**2, axis=0))  # (p,)
@@ -69,8 +66,8 @@ def nrmse(
     It is 0 for a method whose posterior means hit the ground truth and about 1 for one that always
     guesses the ground truth's average.
 
-    NRMSE = RMSE/σ*, with σ* = √(1/(N - 1) Σ_i (θ*_i - θ̄*)²) the ground truth's SD and θ̄* its
-    mean.
+    NRMSE = RMSE/σ*, with σ* = √(1/(N - 1) Σ_i (θ*_i - θ̄*)²) the ground truth's SD, θ̄* its mean
+    and N the datasets that hold the parameter.
     """
     root_mean_square = rmse(draws, ground_truth, weights)  # (p,)
     truth_sds = np.nanstd(ground_truth, axis=0, ddof=1)  # (p,)
@@ -110,7 +107,7 @@ def z_score(
     confidently wrong.
     An absent parameter gets a NaN z-score.
 
-    z_i = (m_i - θ*_i)/σ_i
+    z_i = (m_i - θ*_i)/σ_i, with σ_i the posterior SD of dataset i.
     """
     means, sds = measure_moments(draws, weights, find_absent(ground_truth))  # (b, p), (b, p)
     errors = means - ground_truth  # (b, p)
@@ -129,7 +126,7 @@ def contraction(
     Each dataset has a prior variance of its own, since priors may differ across datasets.
     An absent parameter gets a NaN contraction.
 
-    contraction_i = 1 - σ_i²/v_i, with v_i the prior variance of dataset i.
+    contraction_i = 1 - σ_i²/v_i, with σ_i the posterior SD and v_i the prior variance of dataset i.
     """
     absent = find_absent(ground_truth)  # (b, p)
     # an infinite prior variance, as of a half-Cauchy prior, would give 1 for every posterior
