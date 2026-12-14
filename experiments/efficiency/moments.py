@@ -44,7 +44,7 @@ SETUP = {
     'kinds': KINDS,
     'ties_seed': pit.TIES_SEED,
 }
-# of every score's arguments, the prior variance that the contraction reads
+# the contraction's prior variance, that of the ground truths' N(0, 1)
 PRIOR_VARIANCE = 1.0
 
 Score = Literal[
