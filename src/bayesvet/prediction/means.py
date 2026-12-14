@@ -109,7 +109,7 @@ def auc(
     ranking no better than chance, 0 for a reversed one. Optimistic when used in-sample. NaN for
     a dataset with only 1s or only 0s, with scikit-learn's warning.
 
-    AUC = 1/(n_1 * n_0) Σ_{y_i=1} Σ_{y_j=0} ([m_i > m_j] + [m_i = m_j]/2)
+    AUC = 1/(n_1 · n_0) Σ_{y_i=1} Σ_{y_j=0} ([m_i > m_j] + [m_i = m_j]/2)
 
     Wraps scikit-learn's `roc_auc_score`.
     """
