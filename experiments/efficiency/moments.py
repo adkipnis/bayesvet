@@ -20,6 +20,7 @@ from typing import Literal
 
 import efficiency
 import numpy as np
+import pit
 from arviz_stats.base import array_stats
 from sklearn.metrics import root_mean_squared_error
 
@@ -36,10 +37,13 @@ from bayesvet.utils import (
     split_chunks,
 )
 
-KINDS = ['exact', 'weighted', 'tied', 'absent']
-# the PIT's arms draw the uniforms that break ties from one seed
-TIES_SEED = 0
-SETUP = {**efficiency.SETUP, **efficiency.POSTERIOR_SETUP, 'kinds': KINDS, 'ties_seed': TIES_SEED}
+KINDS = efficiency.POSTERIOR_KINDS
+SETUP = {
+    **efficiency.SETUP,
+    **efficiency.POSTERIOR_SETUP,
+    'kinds': KINDS,
+    'ties_seed': pit.TIES_SEED,
+}
 # of every score's arguments, the prior variance that the contraction reads
 PRIOR_VARIANCE = 1.0
 
@@ -186,7 +190,7 @@ def draws_crps(replications, outcomes, weights=None) -> np.ndarray:
 
 
 def draws_pit(replications, outcomes, weights=None) -> np.ndarray:
-    rng = np.random.default_rng(TIES_SEED)
+    rng = np.random.default_rng(pit.TIES_SEED)
     refuse_invalid(replications, outcomes)
     b, s, n = replications.shape
     normalized = normalize_weights(weights, (b, s))  # (b, s)
@@ -204,48 +208,33 @@ def draws_pit(replications, outcomes, weights=None) -> np.ndarray:
 
 
 # =====================================================================================
-# the own arm and each score's arguments
+# both arms and each score's arguments
 # =====================================================================================
 
-
-def score_pit(replications, outcomes, weights=None) -> np.ndarray:
-    rng = np.random.default_rng(TIES_SEED)
-    return prediction.pit(replications, outcomes, rng, weights)  # (b, n)
-
-
-WRAPPERS = {
-    'bias': recovery_bias,
-    'rmse': recovery_rmse,
-    'nrmse': recovery_nrmse,
-    'correlation': recovery_correlation,
-    'z_score': recovery_z_score,
-    'contraction': recovery_contraction,
-    'mean_difference': marginals_mean_difference,
-    'sigma_ratio': marginals_sigma_ratio,
-    'agreement_correlation': marginals_correlation,
-}
-OWN = {
-    'bias': recovery.bias,
-    'rmse': recovery.rmse,
-    'nrmse': recovery.nrmse,
-    'correlation': recovery.correlation,
-    'z_score': recovery.z_score,
-    'contraction': recovery.contraction,
-    'mean_difference': marginals.mean_difference,
-    'sigma_ratio': marginals.sigma_ratio,
-    'agreement_correlation': marginals.correlation,
+# each score with its wrapper and own arm
+SCORES = {
+    'bias': (recovery_bias, recovery.bias),
+    'rmse': (recovery_rmse, recovery.rmse),
+    'nrmse': (recovery_nrmse, recovery.nrmse),
+    'correlation': (recovery_correlation, recovery.correlation),
+    'z_score': (recovery_z_score, recovery.z_score),
+    'contraction': (recovery_contraction, recovery.contraction),
+    'mean_difference': (marginals_mean_difference, marginals.mean_difference),
+    'sigma_ratio': (marginals_sigma_ratio, marginals.sigma_ratio),
+    'agreement_correlation': (marginals_correlation, marginals.correlation),
 }
 # prediction's scores whose refusal changes, each with its wrapper and own arm
 PREDICTION = {
     'means': (means_rmse, prediction.rmse),
     'crps': (draws_crps, prediction.crps),
-    'pit': (draws_pit, score_pit),
+    'pit': (draws_pit, pit.score_on_chunks),
 }
 
 
 def arrange(score: Score, posteriors: efficiency.Posteriors) -> list | None:
-    """The arguments of a score on the posteriors, or None if the score takes no weights and the
-    posteriors carry them. Agreement's metrics per parameter score the first dataset alone.
+    """The arguments of a score on the posteriors, or None if the score takes no weights or no
+    absent parameter and the posteriors carry one. Agreement's metrics per parameter score the
+    first dataset alone.
     """
     match score:
         case 'bias' | 'rmse' | 'nrmse' | 'correlation' | 'z_score':
@@ -254,7 +243,8 @@ def arrange(score: Score, posteriors: efficiency.Posteriors) -> list | None:
             prior_variances = np.full(posteriors.ground_truth.shape, PRIOR_VARIANCE)  # (b, p)
             return [posteriors.draws, posteriors.ground_truth, prior_variances, posteriors.weights]
         case 'mean_difference' | 'sigma_ratio':
-            if posteriors.weights is not None:
+            absent = bool(np.isnan(posteriors.ground_truth).any())
+            if posteriors.weights is not None or absent:
                 return None
             return [posteriors.draws[0], posteriors.reference[0]]
         case 'agreement_correlation':
@@ -269,7 +259,7 @@ def arrange(score: Score, posteriors: efficiency.Posteriors) -> list | None:
 def measure_grid(records: efficiency.Records) -> None:
     """Measures both arms of every score on every cell of the grid of parameters."""
     for cell, posteriors in efficiency.iterate_posteriors():
-        for score in OWN:
+        for score, (wrapper, own) in SCORES.items():
             arguments = arrange(score, posteriors)
             if arguments is None:
                 continue
@@ -277,8 +267,8 @@ def measure_grid(records: efficiency.Records) -> None:
                 records,
                 {**cell, 'score': score},
                 arguments,
-                wrapper=WRAPPERS[score],
-                own=OWN[score],
+                wrapper=wrapper,
+                own=own,
                 compare=efficiency.measure_gap,
             )
 
@@ -298,22 +288,17 @@ def measure_prediction(records: efficiency.Records) -> None:
 
 
 def check_equality(records: efficiency.Records) -> None:
-    """Compares both arms of every score on 10 seeds of each kind of data at 7 parameters and
-    1,000 draws.
-    """
+    """Compares both arms of every score on 10 seeds of each kind of data."""
     for kind in KINDS:
-        for score in OWN:
+        for score, (wrapper, own) in SCORES.items():
             gaps = []
             all_within = True
             for seed in efficiency.SEEDS:
-                rng = np.random.default_rng(seed)
-                posteriors = efficiency.simulate_posteriors(7, 1_000, kind, rng)
-                arguments = _arrange_for_equality(score, posteriors)
+                posteriors = efficiency.simulate_posterior_seed(kind, seed)
+                arguments = arrange(score, posteriors)
                 if arguments is None:
                     break
-                gap, within = efficiency.measure_gap(
-                    WRAPPERS[score](*arguments), OWN[score](*arguments)
-                )
+                gap, within = efficiency.measure_gap(wrapper(*arguments), own(*arguments))
                 gaps += [gap]
                 all_within &= within
             if not gaps:
@@ -327,16 +312,6 @@ def check_equality(records: efficiency.Records) -> None:
                     'within_tolerance': all_within,
                 }
             )
-
-
-def _arrange_for_equality(score: Score, posteriors: efficiency.Posteriors) -> list | None:
-    """The arguments of `arrange`, or None where agreement's metrics per parameter, which hold no
-    absent parameter, meet the absent one.
-    """
-    absent = bool(np.isnan(posteriors.ground_truth).any())
-    if absent and score in ('mean_difference', 'sigma_ratio'):
-        return None
-    return arrange(score, posteriors)
 
 
 # =====================================================================================
