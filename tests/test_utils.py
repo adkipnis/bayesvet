@@ -133,10 +133,17 @@ def test_chunks_of_datasets_give_the_moments_of_one_chunk(monkeypatch, weights) 
     np.testing.assert_array_equal(chunked[1], whole[1])
 
 
-def test_an_empty_batch_gives_empty_moments() -> None:
-    """A batch of no datasets splits into no chunk, so it gives empty moments, not an error."""
-    means, sds = utils.measure_moments(np.zeros((0, 20, 3)))
-    assert means.shape == sds.shape == (0, 3)
+@pytest.mark.parametrize(
+    'shape',
+    [
+        pytest.param((0, 20, 3), id='no datasets split into no chunk'),
+        pytest.param((5, 20, 0), id='datasets of no values split into chunks'),
+    ],
+)
+def test_an_empty_batch_gives_empty_moments(shape) -> None:
+    """A batch of no datasets or no parameters gives empty moments, as in 0.3.0, not an error."""
+    means, sds = utils.measure_moments(np.zeros(shape))
+    assert means.shape == sds.shape == shape[:1] + shape[2:]
 
 
 @pytest.mark.parametrize('measure', MOMENTS)
