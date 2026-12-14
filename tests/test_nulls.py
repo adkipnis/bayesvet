@@ -100,7 +100,7 @@ P_VALUES = [
 
 
 @pytest.mark.parametrize(('statistic', 'null', 'expected'), P_VALUES)
-def test_the_p_value_is_k_plus_1_over_b_plus_1(
+def test_the_p_value_is_k_plus_1_over_n_plus_1(
     statistic: float | np.ndarray, null: np.ndarray, expected: float | list[float]
 ) -> None:
     """The observed labels count as one permutation, so a finite null never claims certainty."""
@@ -125,7 +125,7 @@ def test_a_comparison_refuses_a_nan_in_its_statistic_or_null(
     statistic: float | np.ndarray, null: np.ndarray, name: str
 ) -> None:
     """Every comparison with NaN is false, so a NaN statistic would get the smallest p-value
-    1/(B + 1), and a NaN in the null would drop out of the count.
+    1/(N + 1), and a NaN in the null would drop out of the count.
     """
     with pytest.raises(ValueError, match=f'the {name} holds a NaN'):
         nulls.Comparison(statistic=statistic, null=null)
@@ -146,7 +146,7 @@ def test_the_permutation_null_keeps_the_sample_sizes() -> None:
     assert comparison.null.tolist() == [2] * 9
 
 
-def test_only_the_shifted_parameter_gets_the_smallest_p_value_1_over_b_plus_1() -> None:
+def test_only_the_shifted_parameter_gets_the_smallest_p_value_1_over_n_plus_1() -> None:
     """W1 per parameter gets a null and a p-value per parameter.
     A shuffle that stayed inside each sample would leave W1 unmoved, at a p-value of 1.
     """
