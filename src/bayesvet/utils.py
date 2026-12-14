@@ -38,12 +38,14 @@ CHUNK_VALUES = 2**20
 
 def split_chunks(count: int, size: int) -> list[slice]:
     """Returns the slices that split `count` datasets, parameters or outcomes of `size` values
-    each into chunks of at most `CHUNK_VALUES` values. At least one of them per slice.
+    each into chunks of at most `CHUNK_VALUES` values.
     """
-    # one of no values counts as one value, so that a batch of no parameters or outcomes gives
-    # empty scores
     chunk = max(1, CHUNK_VALUES // max(1, size))
-    return [slice(start, start + chunk) for start in range(0, count, chunk)]
+    slices = []
+    for start in range(0, count, chunk):
+        end = start + chunk
+        slices += [slice(start, end)]
+    return slices
 
 
 # =====================================================================================
@@ -128,8 +130,8 @@ def correlate(
 def find_absent(
     ground_truth: np.ndarray,  # (b, p)
 ) -> np.ndarray:
-    """Returns where a parameter is absent, i.e. NaN in the `ground_truth`.
-    Raises if a ground truth is infinite. It also takes observed outcomes in place of parameters.
+    """Returns where a parameter is absent, i.e. NaN in `ground_truth`.
+    Raises if a parameter in `ground_truth` is infinite.
     """
     if np.any(np.isinf(ground_truth)):
         raise ValueError('a ground truth or outcome is infinite')
@@ -140,10 +142,9 @@ def refuse_invalid(
     draws: np.ndarray,  # (b, s, p)
     ground_truth: np.ndarray,  # (b, p)
 ) -> None:
-    """Raises if a parameter is present in the `ground_truth` but NaN or infinite in the `draws`.
-    Raises if a parameter in the `ground_truth` is infinite. The draws of an absent parameter
-    are skipped. It also checks predictive draws against observed outcomes, with outcomes in
-    place of parameters.
+    """Raises if a parameter is present in `ground_truth` but NaN or infinite in `draws`.
+    Raises if a parameter in `ground_truth` is infinite. The draws of an absent parameter
+    are skipped.
     """
     absent = find_absent(ground_truth)  # (b, p)
     # a NaN or infinite draw makes its sum NaN or infinite
@@ -187,13 +188,12 @@ def _measure_chunks(
     *,
     spread: bool,
 ) -> tuple[np.ndarray, np.ndarray | None]:
-    """Measures the mean and, if `spread`, the SD on chunks of whole datasets,
+    """Measures the mean and, if `spread=True`, the SD on chunks of whole datasets,
     so that the deviations from the mean never take more memory than a chunk.
     """
-    # the total weight Σw is 1 after normalization and s without weights, so that the mean of a
-    # count is an exact k/s
+    # the total weight Σw is 1 after normalization and s without weights,
+    # so that the mean of a count is an exact k/s
     if weights is None:
-        # weights of 1, as a view that takes no memory
         weights = np.broadcast_to(1.0, draws.shape[:-1])  # (..., s)
         total = float(draws.shape[-2])
     else:
