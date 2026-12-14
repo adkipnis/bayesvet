@@ -8,9 +8,8 @@ between parameters (e.g. a broken correlation). We use a random forest (RF-C2ST)
 multilayer perceptron (MLP-C2ST) as the classifier.
 
 The variant that detects each difference best (verdicts in experiments/forms):
-- RF-C2ST: bulk shape, tails and asymmetry, as well as spread (beyond 15 parameters) and a stuck
-  chain (up to 5 parameters)
-- MLP-C2ST: broken correlations and curved dependence, as well as location (up to 5 parameters)
+- RF-C2ST: spread, bulk shape, tails and asymmetry, and a stuck chain
+- MLP-C2ST: location, broken correlations and curved dependence
 """
 
 from __future__ import annotations
