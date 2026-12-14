@@ -36,7 +36,8 @@ def bias(
 ) -> np.ndarray:
     """The posterior error, averaged across datasets.
     It is positive for a method that overestimates the ground truth and negative for one that
-    underestimates it. Errors of opposite sign cancel.
+    underestimates it.
+    Errors of opposite sign cancel.
 
     bias = 1/N Σ_i (m_i - θ*_i)
     """
@@ -106,7 +107,8 @@ def z_score(
 ) -> np.ndarray:
     """The posterior error, in units of the posterior SD (Schad et al., 2021).
     It is 0 for a posterior whose mean hits the ground truth and far from 0 for one that is
-    confidently wrong. An absent parameter gets a NaN z-score.
+    confidently wrong.
+    An absent parameter gets a NaN z-score.
 
     z_i = (m_i - θ*_i)/σ_i
     """
@@ -123,8 +125,9 @@ def contraction(
 ) -> np.ndarray:
     """The relative reduction in variance from the prior to the posterior (Schad et al., 2021).
     It is 1 for a posterior that collapses to a point, 0 for one as wide as the prior and negative
-    for one wider than the prior. Each dataset has a prior variance of its own,
-    since priors may differ across datasets. An absent parameter gets a NaN contraction.
+    for one wider than the prior.
+    Each dataset has a prior variance of its own, since priors may differ across datasets.
+    An absent parameter gets a NaN contraction.
 
     contraction_i = 1 - σ_i²/v_i, with v_i the prior variance of dataset i.
     """
