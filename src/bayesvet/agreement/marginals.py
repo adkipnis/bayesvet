@@ -6,8 +6,8 @@ column per parameter. The two may differ in their number of draws. For comparabi
 parameters, we measure the mean difference and the Wasserstein-1 distance (W1) in reference
 standard deviations (SDs).
 
-The formulas below read, for one parameter, the mean μ_c and SD σ_c of the candidate's draws and
-the mean μ_r and SD σ_r of the reference's, whose SDs divide their sums by s - 1 and s' - 1.
+The formulas below denote the mean μ_{c,r} and SD σ_{c,r} of the {candidate, reference}'s draws.
+For the SD, we use ddof=1.
 
 The metric that detects each difference best (verdicts in experiments/forms):
 - mean difference: location (as does W1)
@@ -71,28 +71,27 @@ def wasserstein(
     candidate: np.ndarray,  # (s, p)
     reference: np.ndarray,  # (s', p)
 ) -> np.ndarray:
-    """W1 (i.e. the earth mover's distance) between the marginal posteriors of the candidate and
-    the reference, in reference SDs.
-    It is 0 for equal marginals and grows with any difference between them (e.g. in location,
-    spread or shape). Note that it equals the absolute mean difference for a pure shift.
+    """W1 (i.e. the earth mover's distance) between the marginal posteriors of the candidate
+    and the reference (in reference SDs). 0 for equal marginals, grows with any difference
+    between them (e.g. in location, spread or shape). Note that it equals the absolute mean
+    difference for a pure shift.
 
-    W1 = ∫|F_c(x) - F_r(x)| dx/σ_r, with F_c and F_r the empirical distribution functions of the
-    candidate's and the reference's draws.
+    W1 = 1/σ_r ∫|F_c(x) - F_r(x)| dx, with F_{c,r} the empirical CDFs of the draws.
+
+    The area between the CDFs equals the area between the quantile functions
+    (Ramdas et al., 2017, https://arxiv.org/abs/1509.02237), which we read off the sorted draws.
     """
     _, reference_sds = measure_moments(reference)  # (p,)
-    s, p = candidate.shape
-    s_reference = len(reference)
-    candidate_indices, reference_indices, widths = _merge_levels(s, s_reference)  # (u,) each
+    s_candidate, p = candidate.shape
+    s_reference, _ = reference.shape
+    candidate_indices, reference_indices, widths = _merge_levels(s_candidate, s_reference)
     distances = np.empty(p)
-    # W1 is the area between the quantile functions (Ramdas et al., 2017,
-    # https://arxiv.org/abs/1509.02237), which step at the levels i/s and j/s' and read the
-    # draws in order
-    for chunk in split_chunks(p, s + s_reference):
+    for chunk in split_chunks(p, s_candidate + s_reference):
         candidate_ordered = _sort_columns(candidate[:, chunk])  # (chunk, s)
+        reference_ordered = _sort_columns(reference[:, chunk])  # (chunk, s')
         # NaN sorts last and an infinity to either end
         if not np.all(np.isfinite(candidate_ordered[:, [0, -1]])):
             raise ValueError('a draw of the candidate is not finite')
-        reference_ordered = _sort_columns(reference[:, chunk])  # (chunk, s')
         candidate_quantiles = candidate_ordered[:, candidate_indices]  # (chunk, u)
         reference_quantiles = reference_ordered[:, reference_indices]  # (chunk, u)
         # rows in C order give each row's sum one order, whatever the chunk
@@ -102,18 +101,20 @@ def wasserstein(
     return distances / reference_sds  # (p,)
 
 
-def _merge_levels(s: int, s_reference: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Returns, on each interval between the levels i/s and j/s' merged, the index of the draw
-    that each quantile function reads, and the interval's width.
+def _merge_levels(s_candidate: int, s_reference: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Merges the levels i/s and j/s' at which the quantile functions of the candidate and the
+    reference step. Between two neighboring levels, each quantile function equals one of its
+    sorted draws. Per interval, we return the index of that draw in the candidate and in the
+    reference, and the width of the interval.
     """
-    common = math.lcm(s, s_reference)
+    common = math.lcm(s_candidate, s_reference)
     # the levels in units of 1/common, an integer each
-    candidate_step = common // s
+    candidate_step = common // s_candidate
     reference_step = common // s_reference
-    candidate_levels = np.arange(1, s + 1) * candidate_step  # (s,)
+    candidate_levels = np.arange(1, s_candidate + 1) * candidate_step  # (s,)
     reference_levels = np.arange(1, s_reference + 1) * reference_step  # (s',)
     levels = np.union1d(candidate_levels, reference_levels)  # (u,)
-    # on the interval up to a level, a quantile function reads draw ⌈level/step⌉ - 1
+    # on the interval up to a level, a quantile function takes draw ⌈level/step⌉ - 1
     candidate_indices = (levels - 1) // candidate_step  # (u,)
     reference_indices = (levels - 1) // reference_step  # (u,)
     widths = np.diff(levels, prepend=0) / common  # (u,)
@@ -124,7 +125,7 @@ def _sort_columns(
     draws: np.ndarray,  # (s, chunk)
 ) -> np.ndarray:
     """Returns each column's draws in ascending order as a row."""
-    # a copy in C order sorts its rows faster than np.sort sorts the transposed view
+    # our copy in C order puts each column's draws side by side, which sorts them faster
     rows = draws.T.copy()  # (chunk, s)
     rows.sort()
     return rows  # (chunk, s)
@@ -145,9 +146,9 @@ def correlation(
     do (whatever their shift or scale) and near 0 for one whose posterior means are unrelated to
     them.
 
-    r = Σ_i (μ_ci - μ̄_c)(μ_ri - μ̄_r)/√(Σ_i (μ_ci - μ̄_c)² Σ_i (μ_ri - μ̄_r)²), with μ_ci and μ_ri
-    the means of dataset i, the candidate's weighted by the normalized weights w_s (1/s without
-    weights), and μ̄_c and μ̄_r their means over the N datasets that hold the parameter.
+    r = Σ_i (μ_ci - μ̄_c)(μ_ri - μ̄_r) / √(Σ_i (μ_ci - μ̄_c)² Σ_i (μ_ri - μ̄_r)²), with μ_ci and μ_ri
+    the means of dataset i. The candidate's means are weighted by the normalized weights w_s
+    (1/s without weights). μ̄_c and μ̄_r are their means over the N datasets that hold the parameter.
     """
     absent = _find_absent(reference)  # (b, p)
     candidate_means = measure_mean(candidate, weights, absent)  # (b, p)
