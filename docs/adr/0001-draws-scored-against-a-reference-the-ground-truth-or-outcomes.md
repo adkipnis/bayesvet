@@ -44,7 +44,7 @@ On 2026-12-14, a [retune on two folds grouped by table](https://github.com/adkip
    - the chain-split null takes the half that holds chain 0 as the candidate.
    - the chain-split null of the mean difference is its mean absolute size.
    - the chain-split null of the sigma ratio is its mean absolute logarithm (reported as a ratio of at least 1).
-   - the permutation null's p-value is (k + 1)/(B + 1) for k of B permuted statistics at or above the observed one (see [Phipson and Smyth 2010](https://doi.org/10.2202/1544-6115.1585)).
+   - the permutation null's p-value is (k + 1)/(N + 1) for k of N permuted statistics at or above the observed one (see [Phipson and Smyth 2010](https://doi.org/10.2202/1544-6115.1585)).
 9. Two experiments chose agreement's forms:
    - the [forms experiment](../../experiments/forms/forms.ipynb) dropped the PIT distance and kept both classifiers of C2ST.
    - the [tuning](../../experiments/tuning/README.md) chose each classifier's settings on two folds grouped by table, and tested each fold's picks on the other fold.
