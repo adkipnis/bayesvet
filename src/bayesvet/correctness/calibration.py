@@ -20,6 +20,9 @@ the ground truth falls).
 The ECDF of the ranks against its bands shows how an approximated posterior fails.
 Coverage reduces this to the CIs a reader reports, and offers an interpretable number per CI.
 
+The formulas below read, for one parameter, the rank r_i of dataset i, and each sum over i runs
+over the N datasets that hold the parameter.
+
 contents:
 ---------
 fractional_ranks          gets the relative position of the ground truth within its posterior
@@ -43,7 +46,7 @@ from bayesvet.utils import find_absent, mask_absent, measure_mean, split_chunks
 # the rounding margin, under which a rank on an interval's edge counts as inside
 EDGE_TOLERANCE = 1e-9
 
-# average the coverage error for all CI from 50% to 99%
+# average the coverage error for every CI from 50% to 99%
 REPORTED_LEVELS = np.arange(50, 100) / 100  # (l,)
 
 # number of samples to determine the ECDF bands under uniformity (Säilynoja et al., 2022)
@@ -71,13 +74,13 @@ def fractional_ranks(
     ranks = np.empty(ground_truth.shape)  # (b, p)
     for chunk in split_chunks(len(draws), math.prod(draws.shape[1:])):
         block = draws[chunk]  # (chunk, s, p)
-        # the mean refuses a non-finite draw of a present parameter, which it counts without
-        # weights, so also at a weight of 0
+        # the unweighted mean refuses a non-finite draw of a present parameter, also at a weight
+        # of 0
         measure_mean(block, absent=absent[chunk])
         truth = ground_truth[chunk, None, :]  # (chunk, 1, p)
-        block_weights = None if weights is None else weights[chunk]  # (chunk, s)
         # twice each draw's share in one byte: 2 below the ground truth, 1 tied, 0 above
         doubled = np.add(block < truth, block <= truth, dtype=np.int8)  # (chunk, s, p)
+        block_weights = None if weights is None else weights[chunk]  # (chunk, s)
         ranks[chunk] = measure_mean(doubled, block_weights) / 2
     return mask_absent(ranks, ground_truth)  # (b, p)
 
@@ -110,10 +113,9 @@ def simultaneous_bands(
     importance sampling, which makes their bands approximate.
 
     F̂(x) = 1/N Σ_i [r_i <= x] at the grid points x_j = j/(s + 1) (at most 999 of them), within
-    the bands Q(γ/2; N, x_j)/N and Q(1 - γ/2; N, x_j)/N, with r_i the rank of dataset i, N the
-    datasets that hold the parameter and Q(q; N, x) the q-quantile of Binomial(N, x). The pointwise
-    level γ is simulated from 2,000 samples of N uniform ranks, so that the ECDF of uniform ranks
-    leaves the bands at some grid point with probability 1 - level.
+    the bands Q(γ/2; N, x_j)/N and Q(1 - γ/2; N, x_j)/N, with Q(q; N, x) the q-quantile of
+    Binomial(N, x). The pointwise level γ is simulated from 2,000 samples of N uniform ranks, so
+    that the ECDF of uniform ranks leaves the bands at some grid point with probability 1 - level.
     """
     grid = _build_grid(s)  # (g,)
     datasets = np.sum(~np.isnan(ranks), axis=0)  # (p,)
@@ -141,10 +143,11 @@ def _build_grid(s: int) -> np.ndarray:
 
 def _read_ecdf(ranks: np.ndarray, grid: np.ndarray) -> np.ndarray:
     """How many of each parameter's ranks lie at or below each point of the grid."""
-    (_, p), g = ranks.shape, len(grid)
+    p = ranks.shape[1]
+    g = len(grid)
     # np.sort puts NaN last, above every point
     ordered = np.sort(ranks, axis=0)  # (b, p)
-    counts = np.empty((g, p))  # (g, p)
+    counts = np.empty((g, p))
     for parameter in range(p):
         position = np.searchsorted(ordered[:, parameter], grid, side='right')
         counts[:, parameter] = position
@@ -182,8 +185,7 @@ def coverage(
     level. It equals the level for a calibrated method. A ground truth on the edge of a CI counts
     as inside, and an absent parameter is ignored.
 
-    coverage(α) = 1/N Σ_i [(1 - α)/2 <= r_i <= (1 + α)/2], with r_i the rank of dataset i, N the
-    datasets that hold the parameter and α the level (e.g. 0.95).
+    coverage(α) = 1/N Σ_i [(1 - α)/2 <= r_i <= (1 + α)/2], with α the level (e.g. 0.95).
     """
     # instead of computing the CI bounds, we check if the rank lies within level/2 of 1/2
     distances = np.abs(ranks - 1 / 2)  # (b, p)
