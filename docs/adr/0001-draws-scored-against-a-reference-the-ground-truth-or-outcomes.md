@@ -132,10 +132,11 @@ On 2026-12-14, a [retune on two folds grouped by table](https://github.com/adkip
 
 ## Amendment 2026-12-13: W1 without scipy
 
-- Decision: W1 sorts each sample once over a chunk of parameters and sums the area between
-  their quantile functions. It replaces scipy's `wasserstein_distance`, which decision 2
-  adopted, and a test matches it to scipy per parameter at equal and unequal sizes and with ties.
-- Why: scipy sorts both samples and their pool anew in one call per parameter, and the
-  permutation null calls W1 200 times. On one problem of 2 to 198 parameters at 1,000 and 4,000
-  draws, our W1 ran 2.13 to 6.66 times faster, with its memory within the chunk floor
+- **Decision:** W1 sorts each sample once over a chunk of parameters and sums the area between
+  their quantile functions. It replaces scipy's `wasserstein_distance`, which BayesVet adopted
+  under reuse (option 2), and a test matches it to scipy per parameter at equal and unequal
+  sizes and with ties.
+- **Why:** scipy sorts both samples and their pool anew in one call per parameter, and the
+  permutation null calls W1 200 times. On one posterior of 2 to 198 parameters at 1,000 and
+  4,000 draws, our W1 ran 2.13 to 6.66 times faster, with its memory within the chunk floor
   ([the efficiency study](../../experiments/efficiency/efficiency.ipynb)).
