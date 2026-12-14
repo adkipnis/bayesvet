@@ -1,8 +1,13 @@
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/adkipnis/bayesvet/main/docs/logo/bayesvet-dark.svg">
+    <img alt="BayesVet" src="https://raw.githubusercontent.com/adkipnis/bayesvet/main/docs/logo/bayesvet.svg" width="400">
+  </picture>
+</h1>
+
 [![CI](https://github.com/adkipnis/bayesvet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/adkipnis/bayesvet/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/bayesvet)](https://pypi.org/project/bayesvet/)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25021953.svg)](https://doi.org/10.5281/zenodo.25021953)
-
-# BayesVet
 
 BayesVet scores the draws of a Bayesian method (e.g. MCMC, variational
 or amortized inference) on three panels:
