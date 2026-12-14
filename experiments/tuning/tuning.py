@@ -19,6 +19,7 @@ pipeline:
 the parameters of each problem in the forms experiment
 -> the folds and the setup, recorded once           draw_folds, lock_setup
 a round of a problem: the nulls, a candidate's changes or an arm of the picks
+-> the draws, the folds and the seeds of each C2ST  draw_trials
 -> its AUCs and CPU seconds per C2ST                score_problem
 -> one table of the round                           collect
 -> the bound and the projected CPU hours            check_bound
@@ -60,7 +61,7 @@ import math
 import subprocess
 import sys
 import typing
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -413,55 +414,70 @@ def perturb_column(
     return changed  # (s, p)
 
 
-def score_problem(
+@dataclass(frozen=True)
+class Trial:
+    """One C2ST of a round: its changed candidate draws, its reference draws and its folds, all
+    seeded from its key without the classifier, so every classifier scores the same draws on the
+    same folds.
+    - labels: the problem, p, the round, the axis, the size, the split and, in the sparse arm, the
+      changed column
+    """
+
+    labels: dict[str, str | int | float]
+    key: str
+    candidate: np.ndarray  # (s, p)
+    reference: np.ndarray  # (s', p)
+    folds: StratifiedKFold
+
+    def build(self, classifier: Classifier) -> ClassifierMixin:
+        """Builds the classifier, seeded from the key and its name."""
+        p = self.candidate.shape[1]
+        seed = int(forms.seed_generator(f'{self.key}/{classifier.name}').integers(2**32))
+        return classifier.build(p, seed)
+
+
+def draw_trials(
     chains: np.ndarray,  # (4, s, p)
     parameters: list[str],
     problem: str,
     round: Round,
-    classifiers: Sequence[Classifier],
-) -> pd.DataFrame:
-    """Scores one round of the problem by each classifier, one row per C2ST with its AUC and CPU
-    seconds. A null's size is NaN.
-    """
+) -> Iterator[Trial]:
+    """Draws the C2STs of one round of the problem. A null's size is NaN."""
     match round:
         case 'nulls':
-            return _score_splits(chains, problem, round, classifiers, ['null'])
+            yield from _draw_splits(chains, problem, round, ['null'])
         case 'changes':
-            return _score_splits(chains, problem, round, classifiers, list(SIZES))
+            yield from _draw_splits(chains, problem, round, list(SIZES))
         case 'draws':
             # the first draws of each chain, so the chain splits and their nulls stay as they are
             first = chains[:, :DRAWS]  # (4, DRAWS, p)
-            return _score_splits(first, problem, round, classifiers, ['null', *SIZES])
+            yield from _draw_splits(first, problem, round, ['null', *SIZES])
         case 'timing':
             normal = _draw_normal(chains, problem)  # (4, NORMAL_DRAWS, p)
-            return _score_splits(normal, problem, round, classifiers, ['null'])
+            yield from _draw_splits(normal, problem, round, ['null'])
         case 'sparse':
             column = draw_column(parameters, problem)
-            table = _score_splits(chains, problem, round, classifiers, SPARSE_AXES, column)
-            table['column'] = parameters[column]
-            return table
+            labels = {'column': parameters[column]}
+            yield from _draw_splits(chains, problem, round, SPARSE_AXES, column, labels)
 
 
-def _score_splits(
+def _draw_splits(
     chains: np.ndarray,  # (4, s, p)
     problem: str,
     round: Round,
-    classifiers: Sequence[Classifier],
     axes: Sequence[forms.AxisOrNull],
     column: int | None = None,
-) -> pd.DataFrame:
-    """Scores each size of each axis on each of the three chain splits by every classifier, with
-    every column changed or the given one alone.
+    labels: dict[str, str] | None = None,
+) -> Iterator[Trial]:
+    """Draws each size of each axis on each of the three chain splits, with every column changed or
+    the given one alone.
     """
     p = chains.shape[2]
     splits = nulls.split_chains(chains)
-    rows = []
     for axis in axes:
         sizes = (math.nan,) if axis == 'null' else SIZES[axis]
         for size in sizes:
             for split, (candidate, reference) in enumerate(splits):
-                # the draws and the folds are seeded without the classifier, so every classifier
-                # scores the same draws on the same folds
                 key = f'{PREFIX}/{problem}/{round}/{axis}/{size}/{split}'
                 rng = forms.seed_generator(key)
                 if axis == 'null':
@@ -472,40 +488,44 @@ def _score_splits(
                     changed = perturb_column(candidate, reference, axis, size, column, rng)
                 seed = int(rng.integers(2**32))
                 folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
-                for classifier in classifiers:
-                    auc, seconds = _run_c2st(classifier, changed, reference, folds, key)
-                    rows.append(
-                        {
-                            'problem': problem,
-                            'p': p,
-                            'classifier': classifier.name,
-                            'round': round,
-                            'axis': axis,
-                            'size': size,
-                            'split': split,
-                            'auc': auc,
-                            'cpu_seconds': seconds,
-                        }
-                    )
+                cells = {
+                    'problem': problem,
+                    'p': p,
+                    'round': round,
+                    'axis': axis,
+                    'size': size,
+                    'split': split,
+                    **(labels or {}),
+                }
+                yield Trial(cells, key, changed, reference, folds)
+
+
+def score_problem(
+    chains: np.ndarray,  # (4, s, p)
+    parameters: list[str],
+    problem: str,
+    round: Round,
+    classifiers: Sequence[Classifier],
+) -> pd.DataFrame:
+    """Scores one round of the problem by each classifier, one row per C2ST with its AUC and CPU
+    seconds.
+    """
+    rows = []
+    for trial in draw_trials(chains, parameters, problem, round):
+        for classifier in classifiers:
+            auc, seconds = _run_c2st(classifier, trial)
+            rows.append(
+                {**trial.labels, 'classifier': classifier.name, 'auc': auc, 'cpu_seconds': seconds}
+            )
     return pd.DataFrame(rows)
 
 
-def _run_c2st(
-    classifier: Classifier,
-    candidate: np.ndarray,  # (s, p)
-    reference: np.ndarray,  # (s', p)
-    folds: StratifiedKFold,
-    key: str,
-) -> tuple[float, float]:
-    """Runs C2ST with the classifier, seeded from the key of its draws, and returns its AUC and
-    its CPU seconds.
-    """
-    p = candidate.shape[1]
-    seed = int(forms.seed_generator(f'{key}/{classifier.name}').integers(2**32))
-    model = classifier.build(p, seed)
+def _run_c2st(classifier: Classifier, trial: Trial) -> tuple[float, float]:
+    """Runs C2ST with the classifier and returns its AUC and its CPU seconds."""
+    model = trial.build(classifier)
     # both halves hold two chains, so the MLP needs no weights to weigh them alike
     with threadpool_limits(limits=THREADS):
-        auc, _, seconds = forms.score_c2st(model, candidate, reference, folds)
+        auc, _, seconds = forms.score_c2st(model, trial.candidate, trial.reference, trial.folds)
     return auc, seconds
 
 
@@ -555,12 +575,12 @@ def score_task(
             directory = work / round
     table = score_problem(chains, parameters, problem, round, classifiers)
     table['setup'] = key
-    table['commit'] = _read_commit()
+    table['commit'] = read_commit()
     directory.mkdir(parents=True, exist_ok=True)
     table.to_parquet(directory / f'{task}.parquet')
 
 
-def _read_commit() -> str:
+def read_commit() -> str:
     command = ['git', 'rev-parse', 'HEAD']
     done = subprocess.run(command, capture_output=True, check=True, text=True)
     return done.stdout.strip()
