@@ -51,8 +51,8 @@ class Comparison:
         The statistic is counted as one more permutation
         (Phipson & Smyth, 2010; https://doi.org/10.2202/1544-6115.1585).
 
-        p = (1 + Σ_j [T_j >= T])/(B + 1), with T the statistic and T_j the metric's score on the
-        j-th of B permutations.
+        p = (1 + Σ_j [T_j >= T])/(N + 1), with T the statistic and T_j the metric's score on the
+        j-th of N permutations.
         """
         above = np.sum(self.null >= self.statistic, axis=0)  # an int or (p,)
         return (above + 1) / (len(self.null) + 1)
@@ -73,9 +73,9 @@ def chain_split_null(
     Each half holds half the reference's draws,
     so the floor lies above the noise of any candidate with the same number of draws.
 
-    null = 1/3 Σ_k M(C_k, R_k), with M the metric, C_k the chains 0 and k pooled and R_k the other
-    two. The mean difference takes 1/3 Σ_k |M(C_k, R_k)| and the sigma ratio
-    exp(1/3 Σ_k |log M(C_k, R_k)|).
+    null = 1/3 Σ_k M(C_k, R_k), with M the metric, C_k the candidate half (chains 0 and k pooled)
+    and R_k the reference half (the other two chains), for k = 1, 2, 3. The mean difference takes
+    1/3 Σ_k |M(C_k, R_k)| and the sigma ratio exp(1/3 Σ_k |log M(C_k, R_k)|).
     """
     scores = np.array([metric(*split) for split in split_chains(chains)])  # (3, p) or (3,)
     if metric is agreement.mean_difference:
