@@ -167,6 +167,26 @@ def test_the_metrics_per_parameter_refuse_a_reference_of_one_draw(
         metric(REFERENCE, REFERENCE[:1])
 
 
+ONE_PARAMETER = [
+    pytest.param(REFERENCE[:, :1], REFERENCE, id='a candidate of one parameter'),
+    pytest.param(REFERENCE, REFERENCE[:, :1], id='a reference of one parameter'),
+]
+
+
+@pytest.mark.parametrize('metric', PER_PARAMETER)
+@pytest.mark.parametrize(('candidate', 'reference'), ONE_PARAMETER)
+def test_the_metrics_per_parameter_refuse_samples_of_different_parameters(
+    metric: Callable[[np.ndarray, np.ndarray], np.ndarray],
+    candidate: np.ndarray,
+    reference: np.ndarray,
+) -> None:
+    """Numpy would score the one parameter against each of the other sample's,
+    which a mismatched slice would return unnoticed.
+    """
+    with pytest.raises(ValueError, match='different numbers of parameters'):
+        metric(candidate, reference)
+
+
 @pytest.mark.parametrize('metric', PER_PARAMETER)
 def test_the_metrics_per_parameter_return_their_stored_numbers(
     metric: Callable[[np.ndarray, np.ndarray], np.ndarray],
