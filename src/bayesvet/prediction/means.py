@@ -126,7 +126,8 @@ def auc(
 def _predict_means(
     draws: np.ndarray, outcomes: np.ndarray, weights: np.ndarray | None
 ) -> np.ndarray:
-    return measure_mean(draws, weights, find_absent(outcomes))  # (b, n)
+    absent = find_absent(outcomes)  # (b, n)
+    return measure_mean(draws, weights, absent)  # (b, n)
 
 
 def _refuse_nonbinary(outcomes: np.ndarray) -> None:
