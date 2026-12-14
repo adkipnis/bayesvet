@@ -18,7 +18,7 @@ import numpy as np
 from bayesvet.correctness import calibration
 from bayesvet.utils import mask_absent, measure_mean, refuse_invalid
 
-KINDS = ['exact', 'weighted', 'tied', 'absent']
+KINDS = efficiency.POSTERIOR_KINDS
 SETUP = {**efficiency.SETUP, **efficiency.POSTERIOR_SETUP, 'kinds': KINDS}
 
 # =====================================================================================
@@ -57,13 +57,12 @@ def measure_grid(records: efficiency.Records) -> None:
 
 
 def check_equality(records: efficiency.Records) -> None:
-    """Compares both arms on 10 seeds of each kind of data at 7 parameters and 1,000 draws."""
+    """Compares both arms on 10 seeds of each kind of data."""
     for kind in KINDS:
         gaps = []
         all_within = True
         for seed in efficiency.SEEDS:
-            rng = np.random.default_rng(seed)
-            posteriors = efficiency.simulate_posteriors(7, 1_000, kind, rng)
+            posteriors = efficiency.simulate_posterior_seed(kind, seed)
             arguments = [posteriors.draws, posteriors.ground_truth, posteriors.weights]
             gap, within = efficiency.measure_gap(
                 fractional_ranks_with_shares(*arguments), calibration.fractional_ranks(*arguments)

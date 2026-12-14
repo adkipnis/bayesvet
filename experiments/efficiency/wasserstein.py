@@ -65,16 +65,13 @@ def measure_grid(records: efficiency.Records) -> None:
 
 
 def check_equality(records: efficiency.Records) -> None:
-    """Compares both arms on 10 seeds of each kind of data and each pair of sizes at 7
-    parameters and 1,000 draws.
-    """
+    """Compares both arms on 10 seeds of each kind of data and each pair of sizes."""
     for kind in KINDS:
         for sizes in SIZES:
             gaps = []
             all_within = True
             for seed in efficiency.SEEDS:
-                rng = np.random.default_rng(seed)
-                posteriors = efficiency.simulate_posteriors(7, 1_000, kind, rng)
+                posteriors = efficiency.simulate_posterior_seed(kind, seed)
                 arguments = _arrange_samples(posteriors, sizes)
                 gap, within = efficiency.measure_gap(
                     wasserstein_with_scipy(*arguments), marginals.wasserstein(*arguments)
