@@ -40,10 +40,9 @@ def c2st(
     as it depends less on the classifier's strength than accuracy (Bansal et al., 2026).
     A missing draw is ranked below every observed one.
 
-    C2ST = 1/5 Σ_k 1/(n_c n_r) Σ_{x∈R_k} Σ_{y∈C_k} ([q(x) > q(y)] + [q(x) = q(y)]/2), with C_k and
-    R_k the candidate's and the reference's draws held out in fold k, n_c and n_r their counts and
-    q(x) the probability that draw x is the reference's, by the classifier trained on the other
-    folds.
+    C2ST = 1/5 Σ_k 1/(n_c * n_r) Σ_{x∈R_k} Σ_{y∈C_k} ([q(x) > q(y)] + [q(x) = q(y)]/2), with C_k
+    and R_k the candidate's and the reference's draws held out in fold k and q(x) the probability
+    that draw x is the reference's, by the classifier trained on the other folds.
 
     Based on sbi's c2st (https://github.com/sbi-dev/sbi/blob/v0.27.0/sbi/utils/metrics.py),
     but on ranks instead of z-scores.
