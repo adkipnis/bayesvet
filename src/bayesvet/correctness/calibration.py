@@ -7,7 +7,7 @@ Under an exact posterior, the ground truth should behave like any other of its d
 i.e. the ground truth's rank among the draws should be uniform over many datasets.
 The probability integral transform is the reason for this: any continuous random variable passed
 through its own cumulative distribution function (CDF) is uniformly distributed.
-The fractional rank is exactly the empirical CDF (ECDF) of the posterior
+The fractional rank r_i of dataset i is exactly the empirical CDF (ECDF) of its posterior
 evaluated at the ground truth.
 
 Coverage counts how often the ground truth falls inside the posterior's central x% credible
@@ -32,17 +32,18 @@ absolute_coverage_error   removes the sign before averaging, so symmetrical erro
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
 from scipy.stats import binom
 
-from bayesvet.utils import mask_absent, measure_mean, refuse_invalid
+from bayesvet.utils import find_absent, mask_absent, measure_mean, split_chunks
 
 # the rounding margin, under which a rank on an interval's edge counts as inside
 EDGE_TOLERANCE = 1e-9
 
-# average the coverage error for all CI from 50% to 99%
+# average the coverage error for every CI from 50% to 99%
 REPORTED_LEVELS = np.arange(50, 100) / 100  # (l,)
 
 # number of samples to determine the ECDF bands under uniformity (Säilynoja et al., 2022)
@@ -62,12 +63,22 @@ def fractional_ranks(
     It is 0 for a ground truth below every draw and 1 for one above every draw.
     Optionally takes weights from importance sampling.
     An absent parameter gets a NaN rank and is ignored by later functions.
+
+    r_i = Σ_s w_s ([θ_is < θ*_i] + [θ_is = θ*_i]/2), with θ_is the draw s and θ*_i the ground truth
+    of dataset i. The draws are weighted by the normalized weights w_s (1/s without weights).
     """
-    refuse_invalid(draws, ground_truth)
-    gt = ground_truth[:, None, :]  # (b, 1, p)
-    shares = (draws == gt) / 2  # ties count as half
-    shares += draws < gt  # (b, s, p)
-    ranks = measure_mean(shares, weights)  # (b, p)
+    absent = find_absent(ground_truth)  # (b, p)
+    ranks = np.empty(ground_truth.shape)  # (b, p)
+    for chunk in split_chunks(len(draws), math.prod(draws.shape[1:])):
+        block = draws[chunk]  # (chunk, s, p)
+        # ensure the draws of present parameters are finite, also at a weight of 0
+        measure_mean(block, absent=absent[chunk])
+        # compare the draws with the ground truth in one byte each: 2 below, 1 tied, 0 above
+        block_truth = ground_truth[chunk, None, :]  # (chunk, 1, p)
+        doubled = np.add(block < block_truth, block <= block_truth, dtype=np.int8)  # (chunk, s, p)
+        block_weights = None if weights is None else weights[chunk]  # (chunk, s)
+        # finally, halve the weighted mean, so that a tie counts half
+        ranks[chunk] = measure_mean(doubled, block_weights) / 2
     return mask_absent(ranks, ground_truth)  # (b, p)
 
 
@@ -97,6 +108,13 @@ def simultaneous_bands(
     """Simultaneous bands at the given level around the ECDF of each parameter's ranks from s draws
     (Säilynoja et al., 2022). Weighted ranks leave the lattice and are not exactly uniform under
     importance sampling, which makes their bands approximate.
+
+    The ECDF is the share of ranks at or below each point of the grid.
+    F̂(x_j) = 1/N Σ_i [r_i <= x_j], with x_j = j/(s + 1) the grid points and N the datasets that
+    hold the parameter. For uniform ranks, N F̂(x_j) ~ Binomial(N, x_j), with Q(q; N, x_j) denoting
+    its q-quantile. The bands are thus Q(γ/2; N, x_j)/N and Q(1 - γ/2; N, x_j)/N.
+    We simulate the pointwise level γ from 2,000 samples of N uniform ranks, so that the ECDF of
+    uniform ranks leaves the bands at some grid point with probability 1 - level.
     """
     grid = _build_grid(s)  # (g,)
     datasets = np.sum(~np.isnan(ranks), axis=0)  # (p,)
@@ -124,10 +142,11 @@ def _build_grid(s: int) -> np.ndarray:
 
 def _read_ecdf(ranks: np.ndarray, grid: np.ndarray) -> np.ndarray:
     """How many of each parameter's ranks lie at or below each point of the grid."""
-    (_, p), g = ranks.shape, len(grid)
+    p = ranks.shape[1]
+    g = len(grid)
     # np.sort puts NaN last, above every point
     ordered = np.sort(ranks, axis=0)  # (b, p)
-    counts = np.empty((g, p))  # (g, p)
+    counts = np.empty((g, p))
     for parameter in range(p):
         position = np.searchsorted(ordered[:, parameter], grid, side='right')
         counts[:, parameter] = position
@@ -163,7 +182,10 @@ def coverage(
 ) -> np.ndarray:
     """The share of datasets whose ground truth lies inside the posterior's central CI at each
     level. It equals the level for a calibrated method. A ground truth on the edge of a CI counts
-    as inside, and an absent parameter is ignored.
+    as inside. An absent parameter is ignored.
+
+    coverage(α) = 1/N Σ_i [(1 - α)/2 <= r_i <= (1 + α)/2], with α the level (e.g. 0.95) and N the
+    datasets that hold the parameter.
     """
     # instead of computing the CI bounds, we check if the rank lies within level/2 of 1/2
     distances = np.abs(ranks - 1 / 2)  # (b, p)
@@ -182,6 +204,9 @@ def coverage_error(
     """The mean difference between observed and nominal coverage over every CI from 50% to 99%.
     It is 0 for a calibrated method, negative for CIs that are too narrow and positive for CIs
     that are too wide. Errors of opposite sign cancel.
+
+    coverage-error = 1/L Σ_α (c_α - α), with c_α the coverage at each of the L levels
+    α = 0.50, 0.51, ..., 0.99.
     """
     return _measure_coverage_errors(ranks).mean(axis=0)  # (p,)
 
@@ -192,6 +217,8 @@ def absolute_coverage_error(
     """The mean absolute difference between observed and nominal coverage over the same CIs, so
     errors of opposite sign do not cancel. Even a calibrated method scores above 0, and more so
     on fewer datasets, so compare methods at equal b.
+
+    absolute-coverage-error = 1/L Σ_α |c_α - α|, over the same L levels as `coverage_error`.
     """
     return np.abs(_measure_coverage_errors(ranks)).mean(axis=0)  # (p,)
 

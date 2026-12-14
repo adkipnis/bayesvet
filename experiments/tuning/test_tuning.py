@@ -367,7 +367,7 @@ def _tabulate_null_seconds(classifier: str, offset: float) -> pd.DataFrame:
 def test_a_candidate_lies_within_the_bound_up_to_180_seconds_at_the_90th_percentile() -> None:
     """The 90th percentile of 0, 10, ..., 200 is 180. The changes project from each problem's mean
     null: 246 C2STs of a problem at 1/3 of its three nulls' seconds, so 2,100 seconds of nulls
-    project 2,100 * 82 / 3,600 = 47.83 hours, and 2,121 seconds 48.31 hours.
+    project 2,100 · 82 / 3,600 = 47.83 hours, and 2,121 seconds 48.31 hours.
     """
     table = pd.concat([_tabulate_null_seconds('a', 0.0), _tabulate_null_seconds('b', 1.0)])
     bound = tuning.check_bound(table).set_index('classifier')

@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from bayesvet import utils
 from bayesvet.correctness import calibration
 
 FIXTURES = Path(__file__).parent.parent / 'fixtures'
@@ -44,8 +45,8 @@ def test_the_ranks_of_four_draws_with_a_tie_match_their_values_worked_by_hand(
 
 
 def test_unweighted_ranks_equal_k_over_s_exactly() -> None:
-    """Without weights a rank is numpy's mean of the shares, which divides an exact sum by s,
-    where weights of 1/s would add their roundoff.
+    """Without weights a rank divides an exact count by s, where weights of 1/s would add their
+    roundoff.
     """
     s = 1000
     draws = np.broadcast_to(np.arange(s, dtype=float)[:, None], (2 * s + 1, s, 1))  # (b, s, p)
@@ -72,6 +73,38 @@ def test_equal_weights_give_the_unweighted_ranks(
     weights = np.full((5, 20), 7.3)  # (b, s)
     ranks = calibration.fractional_ranks(draws, ground_truth, weights)
     assert ranks == pytest.approx(calibration.fractional_ranks(draws, ground_truth))
+
+
+@pytest.mark.parametrize(
+    'weighted', [pytest.param(False, id='unweighted'), pytest.param(True, id='weighted')]
+)
+def test_chunks_of_datasets_give_the_ranks_of_one_chunk(
+    monkeypatch, posteriors: tuple[np.ndarray, np.ndarray], weighted: bool
+) -> None:
+    """Chunks of 2 of the 5 datasets give each posterior the ranks it gets as one chunk."""
+    draws, ground_truth = posteriors
+    weights = np.random.default_rng(0).random((5, 20)) if weighted else None  # (b, s)
+    whole = calibration.fractional_ranks(draws, ground_truth, weights)
+    monkeypatch.setattr(utils, 'CHUNK_VALUES', 120)
+    chunked = calibration.fractional_ranks(draws, ground_truth, weights)
+    np.testing.assert_array_equal(chunked, whole)
+
+
+@pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
+def test_the_ranks_refuse_a_non_finite_draw_of_weight_0_in_a_later_chunk(
+    monkeypatch, posteriors: tuple[np.ndarray, np.ndarray], value: float
+) -> None:
+    """Chunks of 2 of the 5 datasets put dataset 4 in the third chunk. A weight of 0 drops the
+    draw from the rank, but its non-finite value still marks a failed sampler.
+    """
+    draws, ground_truth = posteriors
+    draws = draws.copy()
+    draws[4, 7, 1] = value
+    weights = np.ones((5, 20))  # (b, s)
+    weights[4, 7] = 0.0
+    monkeypatch.setattr(utils, 'CHUNK_VALUES', 120)
+    with pytest.raises(ValueError, match='not finite'):
+        calibration.fractional_ranks(draws, ground_truth, weights)
 
 
 def _measure_interval_coverage(

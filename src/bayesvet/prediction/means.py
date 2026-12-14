@@ -25,7 +25,7 @@ from collections.abc import Callable
 import numpy as np
 from sklearn.metrics import r2_score, roc_auc_score, root_mean_squared_error
 
-from bayesvet.utils import average_present, measure_mean, refuse_invalid
+from bayesvet.utils import average_present, find_absent, measure_mean
 
 # =====================================================================================
 # continuous outcomes
@@ -109,7 +109,7 @@ def auc(
     ranking no better than chance, 0 for a reversed one. Optimistic when used in-sample. NaN for
     a dataset with only 1s or only 0s, with scikit-learn's warning.
 
-    AUC = 1/(n_1 * n_0) Σ_{y_i=1} Σ_{y_j=0} ([m_i > m_j] + [m_i = m_j]/2)
+    AUC = 1/(n_1 · n_0) Σ_{y_i=1} Σ_{y_j=0} ([m_i > m_j] + [m_i = m_j]/2)
 
     Wraps scikit-learn's `roc_auc_score`.
     """
@@ -126,8 +126,8 @@ def auc(
 def _predict_means(
     draws: np.ndarray, outcomes: np.ndarray, weights: np.ndarray | None
 ) -> np.ndarray:
-    refuse_invalid(draws, outcomes)
-    return measure_mean(draws, weights)  # (b, n)
+    absent = find_absent(outcomes)  # (b, n)
+    return measure_mean(draws, weights, absent)  # (b, n)
 
 
 def _refuse_nonbinary(outcomes: np.ndarray) -> None:
