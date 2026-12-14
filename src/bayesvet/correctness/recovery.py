@@ -84,10 +84,11 @@ def correlation(
     does (whatever their shift or scale) and near 0 for one whose posterior means are unrelated
     to it.
 
-    r = Σ_i (m_i - m̄)(θ*_i - θ̄*)/√(Σ_i (m_i - m̄)² Σ_i (θ*_i - θ̄*)²), with m̄ and θ̄* the means of
+    r = Σ_i (m_i - m̄)(θ*_i - θ̄*) / √(Σ_i (m_i - m̄)² Σ_i (θ*_i - θ̄*)²), with m̄ and θ̄* the means of
     the posterior means and of the ground truth.
     """
-    means = measure_mean(draws, weights, find_absent(ground_truth))  # (b, p)
+    absent = find_absent(ground_truth)  # (b, p)
+    means = measure_mean(draws, weights, absent)  # (b, p)
     # an absent parameter's NaN ground truth drops its dataset
     return correlate(means, ground_truth)  # (p,)
 
@@ -109,7 +110,8 @@ def z_score(
 
     z_i = (m_i - θ*_i)/σ_i, with σ_i the posterior SD of dataset i.
     """
-    means, sds = measure_moments(draws, weights, find_absent(ground_truth))  # (b, p), (b, p)
+    absent = find_absent(ground_truth)  # (b, p)
+    means, sds = measure_moments(draws, weights, absent)  # (b, p), (b, p)
     errors = means - ground_truth  # (b, p)
     return errors / sds  # (b, p)
 
@@ -148,5 +150,6 @@ def contraction(
 def _measure_errors(
     draws: np.ndarray, ground_truth: np.ndarray, weights: np.ndarray | None
 ) -> np.ndarray:
-    means = measure_mean(draws, weights, find_absent(ground_truth))  # (b, p)
+    absent = find_absent(ground_truth)  # (b, p)
+    means = measure_mean(draws, weights, absent)  # (b, p)
     return means - ground_truth  # (b, p)
