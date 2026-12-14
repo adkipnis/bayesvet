@@ -80,35 +80,36 @@ def wasserstein(
     candidate's and the reference's draws.
     """
     _, reference_sds = measure_moments(reference)  # (p,)
-    (s, p), s_reference = candidate.shape, len(reference)
+    s, p = candidate.shape
+    s_reference = len(reference)
     candidate_indices, reference_indices, widths = _merge_levels(s, s_reference)  # (u,) each
     distances = np.empty(p)
     # W1 is the area between the quantile functions (Ramdas et al., 2017,
     # https://arxiv.org/abs/1509.02237), which step at the levels i/s and j/s' and read the
     # draws in order
     for chunk in split_chunks(p, s + s_reference):
-        candidate_ordered = _sort_columns(candidate[:, chunk])  # (k, s)
+        candidate_ordered = _sort_columns(candidate[:, chunk])  # (chunk, s)
         # NaN sorts last and an infinity to either end
         if not np.all(np.isfinite(candidate_ordered[:, [0, -1]])):
             raise ValueError('a draw of the candidate is not finite')
-        reference_ordered = _sort_columns(reference[:, chunk])  # (k, s')
-        candidate_quantiles = candidate_ordered[:, candidate_indices]  # (k, u)
-        reference_quantiles = reference_ordered[:, reference_indices]  # (k, u)
+        reference_ordered = _sort_columns(reference[:, chunk])  # (chunk, s')
+        candidate_quantiles = candidate_ordered[:, candidate_indices]  # (chunk, u)
+        reference_quantiles = reference_ordered[:, reference_indices]  # (chunk, u)
         # rows in C order give each row's sum one order, whatever the chunk
-        differences = np.subtract(candidate_quantiles, reference_quantiles, order='C')  # (k, u)
-        gaps = np.abs(differences)  # (k, u)
+        differences = np.subtract(candidate_quantiles, reference_quantiles, order='C')  # (chunk, u)
+        gaps = np.abs(differences, out=differences)  # (chunk, u)
         distances[chunk] = np.einsum('ku,u->k', gaps, widths)
     return distances / reference_sds  # (p,)
 
 
 def _sort_columns(
-    draws: np.ndarray,  # (s, k)
+    draws: np.ndarray,  # (s, chunk)
 ) -> np.ndarray:
     """Returns each column's draws in ascending order as a row."""
     # a copy in C order sorts its rows faster than np.sort sorts the transposed view
-    rows = draws.T.copy()  # (k, s)
+    rows = draws.T.copy()  # (chunk, s)
     rows.sort()
-    return rows  # (k, s)
+    return rows  # (chunk, s)
 
 
 def _merge_levels(s: int, s_reference: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -167,8 +168,8 @@ def _find_absent(
     are NaN. Only the parameters whose first reference draw is NaN are read in full.
     """
     absent = np.isnan(reference[:, 0])  # (b, p)
-    datasets, parameters = np.nonzero(absent)
+    datasets, parameters = np.nonzero(absent)  # (shortlisted,), (shortlisted,)
     # advanced indices around a slice put the shortlisted parameters first
-    draws = reference[datasets, :, parameters]  # (k, s')
+    draws = reference[datasets, :, parameters]  # (shortlisted, s')
     absent[datasets, parameters] = np.isnan(draws).all(axis=-1)
     return absent  # (b, p)
