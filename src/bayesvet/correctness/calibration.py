@@ -7,7 +7,7 @@ Under an exact posterior, the ground truth should behave like any other of its d
 i.e. the ground truth's rank among the draws should be uniform over many datasets.
 The probability integral transform is the reason for this: any continuous random variable passed
 through its own cumulative distribution function (CDF) is uniformly distributed.
-The fractional rank is exactly the empirical CDF (ECDF) of the posterior
+The fractional rank r_i of dataset i is exactly the empirical CDF (ECDF) of its posterior
 evaluated at the ground truth.
 
 Coverage counts how often the ground truth falls inside the posterior's central x% credible
@@ -19,9 +19,6 @@ the ground truth falls).
 
 The ECDF of the ranks against its bands shows how an approximated posterior fails.
 Coverage reduces this to the CIs a reader reports, and offers an interpretable number per CI.
-
-The formulas below denote the rank r_i of dataset i.
-Each sum over i runs over the N datasets that hold the parameter.
 
 contents:
 ---------
@@ -113,9 +110,9 @@ def simultaneous_bands(
     importance sampling, which makes their bands approximate.
 
     The ECDF is the share of ranks at or below each point of the grid.
-    F̂(x_j) = 1/N Σ_i [r_i <= x_j], with x_j = j/(s + 1) the grid points (at most 999 of them).
-    For uniform ranks, N F̂(x_j) follows Binomial(N, x_j), with Q(q; N, x_j) its q-quantile.
-    The bands are thus Q(γ/2; N, x_j)/N and Q(1 - γ/2; N, x_j)/N.
+    F̂(x_j) = 1/N Σ_i [r_i <= x_j], with x_j = j/(s + 1) the grid points and N the datasets that
+    hold the parameter. For uniform ranks, N F̂(x_j) ~ Binomial(N, x_j), with Q(q; N, x_j) denoting
+    its q-quantile. The bands are thus Q(γ/2; N, x_j)/N and Q(1 - γ/2; N, x_j)/N.
     We simulate the pointwise level γ from 2,000 samples of N uniform ranks, so that the ECDF of
     uniform ranks leaves the bands at some grid point with probability 1 - level.
     """
@@ -187,7 +184,8 @@ def coverage(
     level. It equals the level for a calibrated method. A ground truth on the edge of a CI counts
     as inside. An absent parameter is ignored.
 
-    coverage(α) = 1/N Σ_i [(1 - α)/2 <= r_i <= (1 + α)/2], with α the level (e.g. 0.95).
+    coverage(α) = 1/N Σ_i [(1 - α)/2 <= r_i <= (1 + α)/2], with α the level (e.g. 0.95) and N the
+    datasets that hold the parameter.
     """
     # instead of computing the CI bounds, we check if the rank lies within level/2 of 1/2
     distances = np.abs(ranks - 1 / 2)  # (b, p)
@@ -220,7 +218,7 @@ def absolute_coverage_error(
     errors of opposite sign do not cancel. Even a calibrated method scores above 0, and more so
     on fewer datasets, so compare methods at equal b.
 
-    absolute-coverage-error = 1/L Σ_α |c_α - α|, over the same L levels.
+    absolute-coverage-error = 1/L Σ_α |c_α - α|, over the same L levels as `coverage_error`.
     """
     return np.abs(_measure_coverage_errors(ranks)).mean(axis=0)  # (p,)
 
