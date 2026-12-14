@@ -1,7 +1,7 @@
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/adkipnis/bayesvet/main/docs/logo/bayesvet-dark.svg">
-    <img alt="BayesVet" src="https://raw.githubusercontent.com/adkipnis/bayesvet/main/docs/logo/bayesvet.svg" width="400">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/adkipnis/bayesvet/main/docs/logo/bayesvet-dark.png">
+    <img alt="BayesVet" src="https://raw.githubusercontent.com/adkipnis/bayesvet/main/docs/logo/bayesvet.png" width="345">
   </picture>
 </h1>
 
