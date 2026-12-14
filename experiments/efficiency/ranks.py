@@ -24,7 +24,8 @@ SETUP = {**efficiency.SETUP, **efficiency.POSTERIOR_SETUP, 'kinds': KINDS}
 # =====================================================================================
 # the wrapper arm
 # =====================================================================================
-# copied from efficiency at e7ac655, the ranks on top of the moments
+# copied from main at 01d228e, with the refusal and the mean of `bayesvet.utils` in place of
+# 0.3.0's, so that the arms differ only in how they count the draws
 
 
 def fractional_ranks_with_shares(
