@@ -30,7 +30,8 @@ SETUP = {**efficiency.SETUP, **efficiency.POSTERIOR_SETUP, 'kinds': KINDS, 'size
 # =====================================================================================
 # the wrapper arm
 # =====================================================================================
-# copied from efficiency at e7ac655, W1 through scipy on top of the moments
+# copied from main at 01d228e, with the refusal and the SD of `bayesvet.utils` in place of
+# 0.3.0's, so that the arms differ only in how they compute W1
 
 
 def wasserstein_with_scipy(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
@@ -48,7 +49,7 @@ def wasserstein_with_scipy(candidate: np.ndarray, reference: np.ndarray) -> np.n
 
 
 def measure_grid(records: efficiency.Records) -> None:
-    """Measures both arms on the first problem of every unweighted cell of the grid of
+    """Measures both arms on the first dataset of every unweighted cell of the grid of
     parameters, since W1 takes no weights.
     """
     for cell, posteriors in efficiency.iterate_posteriors():
@@ -57,7 +58,7 @@ def measure_grid(records: efficiency.Records) -> None:
         efficiency.measure_arms(
             records,
             {**cell, 'score': 'wasserstein'},
-            [posteriors.draws[0], posteriors.reference[0]],
+            _arrange_samples(posteriors, 'unequal'),
             wrapper=wasserstein_with_scipy,
             own=marginals.wasserstein,
             compare=efficiency.measure_gap,
@@ -93,7 +94,7 @@ def check_equality(records: efficiency.Records) -> None:
 def _arrange_samples(
     posteriors: efficiency.Posteriors, sizes: Literal['unequal', 'equal']
 ) -> list[np.ndarray]:
-    """The first problem's candidate and its reference, cut to the candidate's size if `sizes`
+    """The first dataset's candidate and its reference, cut to the candidate's size if `sizes`
     is equal.
     """
     candidate = posteriors.draws[0]  # (s, p)
