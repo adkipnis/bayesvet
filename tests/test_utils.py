@@ -10,18 +10,23 @@ import pytest
 from bayesvet import utils
 
 
-def test_the_moments_match_numpys_mean_and_sd_with_ddof_1() -> None:
+@pytest.mark.parametrize(
+    'weights',
+    [pytest.param(None, id='unweighted'), pytest.param(np.full((4, 20), 0.3), id='equal weights')],
+)
+def test_the_moments_match_numpys_mean_and_sd_with_ddof_1(weights) -> None:
     draws = np.random.default_rng(0).standard_normal((4, 20, 3))  # (b, s, p)
-    means, sds = utils.measure_moments(draws)
+    means, sds = utils.measure_moments(draws, weights)
     np.testing.assert_allclose(means, draws.mean(axis=1), rtol=1e-12)
     np.testing.assert_allclose(sds, draws.std(axis=1, ddof=1), rtol=1e-12)
 
 
-def test_equal_weights_give_the_sd_with_ddof_1() -> None:
-    draws = np.random.default_rng(0).standard_normal((4, 20, 3))  # (b, s, p)
-    weights = np.full((4, 20), 0.3)  # (b, s)
-    _, sds = utils.measure_moments(draws, weights)
-    np.testing.assert_allclose(sds, draws.std(axis=1, ddof=1))
+def test_the_unweighted_mean_of_a_count_is_an_exact_share() -> None:
+    """Three 1s among ten draws average to 0.3, as numpy's mean gives it,
+    where ten weights of 0.1 would sum them to 0.30000000000000004.
+    """
+    draws = np.array([[[1.0]] * 3 + [[0.0]] * 7])  # (b, s, p)
+    assert utils.measure_mean(draws)[0, 0] == 0.3
 
 
 def test_the_weighted_mean_and_sd_of_four_draws_match_their_values_worked_by_hand() -> None:
