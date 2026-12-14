@@ -75,7 +75,7 @@ SETUP = {
 
 # the grid of the scores of correctness and agreement, which share the draws and the protocol
 PARAMETERS = [2, 7, 198]  # the smallest, median and largest problem of MixedBench's suite 1.1
-POSTERIORS = 512  # the batch of the evaluation in which PSIS-LOO was timed (ADR 0003)
+POSTERIORS = 512  # the batch of a MetaBeta evaluation
 REFERENCE_DRAWS = 4_000  # the suite's four chains of 1,000
 
 POSTERIOR_SETUP = {
@@ -199,8 +199,8 @@ def simulate_posteriors(
 ) -> Posteriors:
     """Draws the ground truth θ_j ~ N(0, 1) of p parameters, one observation y_j ~ N(θ_j, 1/2²)
     of each, and the method's and the reference's draws from the posterior N(0.8 y_j, 0.2).
-    'weighted' adds weights w ~ LogNormal(0, 1), which keep about 37% of the draws effective at
-    any p, since the moments' cost does not depend on what the weights mean.
+    'weighted' adds weights w ~ LogNormal(0, 1), as the scores' cost does not depend on what the
+    weights mean.
     'tied' rounds the draws, the reference and the ground truth to integers.
     'absent' drops the last parameter from every second dataset, its draws, reference and ground
     truth NaN.
