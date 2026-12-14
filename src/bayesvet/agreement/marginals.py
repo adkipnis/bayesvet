@@ -70,31 +70,34 @@ def wasserstein(
     reference: np.ndarray,  # (s', p)
 ) -> np.ndarray:
     """W1 (i.e. the earth mover's distance) between the marginal posteriors of the candidate
-    and the reference (in reference SDs). 0 for equal marginals, grows with any difference
-    between them (e.g. in location, spread or shape). Note that it equals the absolute mean
-    difference for a pure shift.
+    and the reference. We return W1/σ_r (i.e. in reference SDs). 0 for equal marginals,
+    grows with any difference between them (e.g. in location, spread or shape).
+    Note that it equals the absolute mean difference for a pure shift.
 
-    W1 = 1/σ_r ∫|F_c(x) - F_r(x)| dx, with F_{c,r} the empirical CDFs of the draws.
-
-    The area between the CDFs equals the area between the quantile functions
-    (Ramdas et al., 2017, https://arxiv.org/abs/1509.02237), which we read off the sorted draws.
+    W1 is the area between the ECDFs of the candidate and the reference.
+    W1 = ∫|F_c(x) - F_r(x)| dx, with F_{c,r} the empirical CDFs of the draws.
+    Equivalently, W1 = ∫_0^1 |Q_c(τ) - Q_r(τ)| dτ, with Q_{c,r} their quantile functions
+    (Ramdas et al., 2017, https://arxiv.org/abs/1509.02237).
     """
     _, reference_sds = measure_moments(reference)  # (p,)
-    s_candidate, p = candidate.shape
-    s_reference, _ = reference.shape
-    i_candidate, i_reference, widths = _align_quantile_functions(s_candidate, s_reference)
+    s_candidate, _ = candidate.shape
+    s_reference, p = reference.shape
     distances = np.empty(p)
+    # to get the area between both quantile functions, they must be on common intervals
+    i_candidate, i_reference, widths = _align_quantile_functions(s_candidate, s_reference)
     for chunk in split_chunks(p, s_candidate + s_reference):
+        # sort draws for the quantile functions and ensure they're finite
         candidate_ordered = _sort_columns(candidate[:, chunk])  # (chunk, s)
         reference_ordered = _sort_columns(reference[:, chunk])  # (chunk, s')
-        # NaN sorts last and an infinity to either end
         if not np.all(np.isfinite(candidate_ordered[:, [0, -1]])):
             raise ValueError('a draw of the candidate is not finite')
+        # gather the values for both quantile functions by indexing
         candidate_quantiles = candidate_ordered[:, i_candidate]  # (chunk, u)
         reference_quantiles = reference_ordered[:, i_reference]  # (chunk, u)
-        # rows in C order give each row's sum one order, whatever the chunk
+        # get Q_c - Q_r on each interval (row by row, so chunking doesn't change W1)
         differences = np.subtract(candidate_quantiles, reference_quantiles, order='C')  # (chunk, u)
         gaps = np.abs(differences, out=differences)  # (chunk, u)
+        # finally, get the area of rectangles between both quantile functions
         distances[chunk] = np.einsum('ku,u->k', gaps, widths)
     return distances / reference_sds  # (p,)
 
@@ -120,12 +123,12 @@ def _align_quantile_functions(
     # now take the u unique levels at which either of the quantile functions has a step
     common_levels = np.union1d(candidate_levels, reference_levels)  # (u,)
     # from the common levels we can recover the corresponding indices exactly
-    # a level that ends a bin stays in that bin, since (a - 1) // s' equals ⌈a/s'⌉ - 1
-    candidate_indices = (common_levels - 1) // s_reference  # (u,)
-    reference_indices = (common_levels - 1) // s_candidate  # (u,)
+    # - 1 makes a level that ends a bin stay in that bin
+    i_candidate = (common_levels - 1) // s_reference  # (u,)
+    i_reference = (common_levels - 1) // s_candidate  # (u,)
     # the interval widths are simply the normalized deltas between the levels
     widths = np.diff(common_levels, prepend=0) / (s_candidate * s_reference)  # (u,)
-    return candidate_indices, reference_indices, widths  # (u,) each
+    return i_candidate, i_reference, widths  # (u,) each
 
 
 def _sort_columns(
