@@ -28,13 +28,13 @@ import numpy as np
 from bayesvet import agreement, nulls
 
 rng = np.random.default_rng(0)
-chains = rng.normal(size=(4, 500, 2))  # a reference sampler: 4 chains of 500 draws, 2 parameters
+chains = rng.normal(size=(4, 500, 2))  # a reference sampler: 4 chains of 500 draws, 2 params
 reference = np.concatenate(chains)
-candidate = rng.normal(0.2, 1.2, size=(1000, 2))  # a method's draws, shifted and too wide
+candidate = rng.normal(0.2, 1.2, size=(1000, 2))  # a method's draws (shifted and too wide)
 
 agreement.wasserstein(candidate, reference)  # [0.27 0.27], in reference SDs
-nulls.chain_split_null(agreement.wasserstein, chains)  # [0.06 0.06], the floor
-agreement.c2st(candidate, reference, rng)  # 0.56, where 0.5 is a perfect match
+nulls.chain_split_null(agreement.wasserstein, chains)  # [0.06 0.06], the floor for reference
+agreement.c2st(candidate, reference, rng)  # AUC = 0.56, consolidating the difference
 ```
 
 **Correctness** offers simulation-based calibration (SBC) with simultaneous bands, the coverage of
@@ -67,7 +67,6 @@ replications = rng.normal(loc=mu, size=(100, 1000, 50))
 
 prediction.loo(log_likelihood).nll.mean()  # 1.44
 prediction.crps(replications, outcomes).mean()  # 0.57
-prediction.coverage_error(prediction.pit(replications, outcomes, rng)).mean()  # -0.00
 ```
 
 ## Install
