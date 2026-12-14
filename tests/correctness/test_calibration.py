@@ -91,16 +91,20 @@ def test_chunks_of_datasets_give_the_ranks_of_one_chunk(
 
 
 @pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
-def test_the_ranks_refuse_a_non_finite_draw_in_a_later_chunk(
+def test_the_ranks_refuse_a_non_finite_draw_of_weight_0_in_a_later_chunk(
     monkeypatch, posteriors: tuple[np.ndarray, np.ndarray], value: float
 ) -> None:
-    """Chunks of 2 of the 5 datasets put dataset 4 in the third chunk."""
+    """Chunks of 2 of the 5 datasets put dataset 4 in the third chunk. A weight of 0 drops the
+    draw from the rank, but its non-finite value still marks a failed sampler.
+    """
     draws, ground_truth = posteriors
     draws = draws.copy()
     draws[4, 7, 1] = value
+    weights = np.ones((5, 20))  # (b, s)
+    weights[4, 7] = 0.0
     monkeypatch.setattr(utils, 'CHUNK_VALUES', 120)
     with pytest.raises(ValueError, match='not finite'):
-        calibration.fractional_ranks(draws, ground_truth)
+        calibration.fractional_ranks(draws, ground_truth, weights)
 
 
 def _measure_interval_coverage(
