@@ -3,24 +3,26 @@ the protocol.
 
 Each study measures a function of `bayesvet` against the wrapper it replaces, on one grid of
 datasets, outcomes and draws for prediction, or on one grid of parameters and draws for correctness
-and agreement, unweighted and weighted, and checks that both return the same numbers. Its script names both arms and appends one JSON line per measurement to a file
-beside it, from which the notebook builds its tables.
+and agreement, unweighted and weighted, and checks that both return the same numbers. Its script
+names both arms and appends one JSON line per measurement to a file beside it, from which the
+notebook builds its tables.
 
 contents:
 ---------
-simulate              draws a normal mean's posterior, its outcomes and a proposal's weights
-build_log_likelihood  gets the pointwise log-likelihood of the posterior's draws
-build_replications    draws each outcome's replications
-iterate_cells         yields each cell of the grid with the arms' arguments
-simulate_seed         gives one seed's arguments for the equality check
-Posteriors            holds the draws of b posteriors, their reference and their ground truth
-simulate_posteriors   draws the posteriors of p normal means, their reference and weights
-iterate_posteriors    yields each cell of the grid of parameters with its posteriors
-measure_call          measures the least time, the peak memory and the result of a call
-measure_gap           measures the largest difference from the wrapper and checks the tolerance
-measure_loo_gaps      measures the largest differences in PSIS-LOO's ELPD and k̂
-Records               locks a study's setup and appends its measurements
-measure_arms          measures and records both arms on one cell
+simulate                 draws a normal mean's posterior, its outcomes and a proposal's weights
+build_log_likelihood     gets the pointwise log-likelihood of the posterior's draws
+build_replications       draws each outcome's replications
+iterate_cells            yields each cell of the grid with the arms' arguments
+simulate_seed            gives one seed's arguments for the equality check
+Posteriors               holds the draws of b posteriors, their reference and their ground truth
+simulate_posteriors      draws the posteriors of p normal means, their reference and weights
+iterate_posteriors       yields each cell of the grid of parameters with its posteriors
+simulate_posterior_seed  gives one seed's posteriors for the equality check
+measure_call             measures the least time, the peak memory and the result of a call
+measure_gap              measures the largest difference from the wrapper and checks the tolerance
+measure_loo_gaps         measures the largest differences in PSIS-LOO's ELPD and k̂
+Records                  locks a study's setup and appends its measurements
+measure_arms             measures and records both arms on one cell
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 import numpy as np
 from scipy.stats import norm
@@ -174,6 +176,7 @@ def simulate_seed(kind: Kind | Literal['counts'], seed: int, *, build: Callable)
 # =====================================================================================
 
 PosteriorKind = Literal['exact', 'weighted', 'tied', 'absent']
+POSTERIOR_KINDS = list(get_args(PosteriorKind))
 
 
 @dataclass
@@ -210,16 +213,17 @@ def simulate_posteriors(
     method_draws = rng.normal(mean[:, None], sd, size=(POSTERIORS, draws, parameters))
     reference = rng.normal(mean[:, None], sd, size=(POSTERIORS, REFERENCE_DRAWS, parameters))
     weights = None
-    if kind == 'weighted':
-        weights = rng.lognormal(0.0, 1.0, size=(POSTERIORS, draws))  # (b, s)
-    if kind == 'tied':
-        method_draws = np.round(method_draws)
-        reference = np.round(reference)
-        ground_truth = np.round(ground_truth)
-    if kind == 'absent':
-        method_draws[::2, :, -1] = np.nan
-        reference[::2, :, -1] = np.nan
-        ground_truth[::2, -1] = np.nan
+    match kind:
+        case 'weighted':
+            weights = rng.lognormal(0.0, 1.0, size=(POSTERIORS, draws))  # (b, s)
+        case 'tied':
+            method_draws = np.round(method_draws)
+            reference = np.round(reference)
+            ground_truth = np.round(ground_truth)
+        case 'absent':
+            method_draws[::2, :, -1] = np.nan
+            reference[::2, :, -1] = np.nan
+            ground_truth[::2, -1] = np.nan
     return Posteriors(method_draws, reference, ground_truth, weights)
 
 
@@ -240,6 +244,12 @@ def iterate_posteriors() -> Iterator[tuple[dict, Posteriors]]:
                     'input_gb': posteriors.draws.nbytes / 1e9,
                 }
                 yield cell, posteriors
+
+
+def simulate_posterior_seed(kind: PosteriorKind, seed: int) -> Posteriors:
+    """One seed's posteriors at 7 parameters and 1,000 draws, for the equality check."""
+    rng = np.random.default_rng(seed)
+    return simulate_posteriors(7, 1_000, kind, rng)
 
 
 # =====================================================================================
