@@ -1,0 +1,14 @@
+{
+  "0": {
+    "forest": "forest-leaf_5",
+    "mlp": "scikit_learn-fixed-1-rate0.003"
+  },
+  "1": {
+    "forest": "forest-leaf_5",
+    "mlp": "scikit_learn-fixed-1-rate0.003"
+  },
+  "all": {
+    "forest": "forest-leaf_5",
+    "mlp": "scikit_learn-fixed-1-rate0.003"
+  }
+}

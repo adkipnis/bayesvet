@@ -1,56 +1,73 @@
 # The tuning of C2ST's classifiers
 
-[`tuning.py`](tuning.py) tunes the two classifiers of the classifier two-sample test (C2ST) on 799 of the 1,000 problems of MixedBench's suite 1.1, and it tests them against each other on the other 201.
-The split is stratified by bin of the number of parameters p.
-The script's docstring gives its steps and commands, and its tables stay beside it, ignored by git.
+[`tuning.py`](tuning.py) compares the two classifiers of the classifier two-sample test (C2ST): the multilayer perceptron (MLP) and the random forest (RF).
+It tunes them on 999 problems of MixedBench's suite 1.1 and tests them against each other, using 2-fold cross-validation.
+Every choice below was [fixed before the first run](https://github.com/adkipnis/bayesvet/issues/22), and [`setup.json`](setup.json) records it.
 
-## The perceptron
+## Design
 
-The grid crossed two widths (100 units, or 10 per parameter), two depths (one or two layers) and the training schedules of sbibm, scikit-learn, sbi and BayesFlow into 16 networks.
-Four variants of the first pick, scikit-learn's default network, changed its learning rate to 5e-4 or 3e-3 or its batch to 64 or 512.
-Each network scored permuted rows, shrunk correlations and the copula against its own nulls, by the rule of the [forms experiment](../forms/forms.ipynb).
-Its score was its share of detections, averaged over the problems of each bin of p and then over the bins.
-Its speed was its median CPU seconds per C2ST in each bin of p, averaged over the bins.
-A network tied with the best while the 95% bootstrap interval of its deficit stayed within 5 points, and the tuning picked the fastest of the ties.
-Every network stayed within the bound of 180 CPU seconds per C2ST at the 90th percentile of each bin of p.
+- **Folds:** two halves of the problems, grouped by table (a problem's id without its last part) and stratified by bin of p.
+- **Out of fold:** each fold picks an MLP and an RF on its own half, then the picks are tested on the other half.
+- **MLPs:** we test the 16 grid configurations of the [first tuning](https://github.com/adkipnis/bayesvet/issues/19), and scikit-learn's default network at a learning rate of 5e-4 or 3e-3 or a batch of 64 or 512.
+- **RFs:** we test scikit-learn's default, 500 trees, every parameter per split, leaves of 5, and 500 trees with leaves of 5.
+- **Procedure:** to check sensitivity, we split the four chains of each problem into two halves and perturb one half in twelve known ways, each at six to eight sizes that double. Eight alter each marginal on its own (shift, inflate, deflate, flatten, sharpen, heavier and lighter tails, skew), three reorder the draws within each parameter and leave every marginal as it was (permute, shrink, copula), and one freezes a share of the draws at a single draw (stuck). A classifier detects a perturbation if its AUC, averaged over the three ways to split the chains, beats its largest AUC on the three unaltered splits (see the [forms experiment](../forms/forms.ipynb)).
+- **Bound:** we exclude classifiers that take above 180 CPU seconds per C2ST at the 90th percentile of a bin of p.
+- **Score:** a candidate's detections are averaged over the sizes of each perturbation, then over the perturbations, the problems of each bin of p and the bins.
+- **Ties:** a candidate ties with the best of its kind if the 95% paired bootstrap interval of its deficit over tables includes 0.
+- **Pick:** we pick the fastest tie of each kind, based on its median CPU seconds per C2ST in each bin of p, averaged over the bins.
 
-- **Pick:** scikit-learn's default network at a learning rate of 3e-3, with a score of 50.37 and a deficit of 0.17 to the best (interval -1.09 to 1.40), at a speed of 8.24 CPU seconds.
-- **Best:** the same network with batches of 64, with a score of 50.54 at 16.26 CPU seconds.
-- **sbibm's network:** a score of 48.92 at 45.64 CPU seconds.
-- **BayesFlow's schedule:** a score of 39.35 at most.
+The arms read every problem by the other fold's picks:
 
-## The forest
+- **Draw count:** the first 500 draws of each chain, against their own nulls.
+- **Timing:** three C2STs on 4,000 vs. 4,000 draws from a normal with the problem's mean and covariance.
+- **Sparse:** one SD per problem, drawn at random and perturbed alone by the eight marginal perturbations, permute and shrink, against the main run's nulls.
 
-A pilot tuned the forest on 70 of the tuning's problems in each bin of p.
-It scored scikit-learn's default forest and three changes of it alone, each a published default: 500 trees (ranger's), every parameter per split (bagging) and leaves of at least 5 draws (ranger's and randomForest's for regression).
-The pilot then combined the two changes that beat the default, and it read every forest by the perceptron's score, speed and ties.
+## Results
 
-- **Pick:** leaves of at least 5 draws, with a score of 41.96 and a deficit of 0.16 to the best (interval -1.08 to 1.43), at a speed of 3.88 CPU seconds.
-- **Best:** 500 trees with leaves of 5, with a score of 42.12 at 19.21 CPU seconds.
-- **Default:** a score of 39.79 and a deficit of 2.33 (interval 0.77 to 3.89), at 4.41 CPU seconds.
+### The picks
 
-The rule fixed before the pilot kept the default if it tied with the best, which it did.
-After reading the result, the pick followed the perceptron's rule instead, so that both classifiers are tuned alike.
+Both folds pick the same MLP and the same RF, and the same rule picks them again on all 999 problems.
 
-## Held-out test
+- **MLP:** scikit-learn's default network at a learning rate of 3e-3, with a score of 54.80 at 8.41 CPU seconds per C2ST on all problems.
+- **RF:** scikit-learn's default RF with leaves of at least 5 draws, with a score of 56.58 at 3.82 CPU seconds per C2ST on all problems.
 
-The test read the perceptron's pick against the forest's pick on all twelve changes of the forms experiment, by its rules.
-A rule fixed before the test kept sbibm's network as the perceptron if the pick was better than the forest on no change, which did not happen.
-Against scikit-learn's default forest, which the test read first, the perceptron was also better on shrunk correlations in the suite.
+The RF scores best on both halves, and the MLP scores best on half 1 (55.29 at 8.41 seconds).
+On half 0, sbibm's network (10 units per parameter, two layers) scores best (54.72 at 49.19 seconds), and the MLP (54.30 at 8.41 seconds) is the fastest of the 9 ties.
+On all problems, scikit-learn's default RF falls short (54.68 at 4.34 seconds, a deficit of 1.90 with interval 1.13 to 2.65), and so does its default network (52.88 at 8.85 seconds, a deficit of 1.92 with interval 0.71 to 3.12).
 
-**`mlp` vs. `forest` on the 201 held-out problems**
+### The test
 
-| change | suite | p 2-5 | p 6-15 | p 16-198 |
+The [forms notebook](../forms/forms.ipynb) shows the test's verdicts and CPU seconds.
+The RF wins more perturbations in the suite and stays the default of `agreement.c2st`.
+The MLP wins some and stays as an argument.
+
+### The arms
+
+The table below lists each perturbation and subgroup in which an arm reads otherwise than the test.
+Each cell names the better classifier, or reads equivalent or inconclusive.
+
+| perturbation | subgroup | test | draw count | sparse |
 |---|---|---|---|---|
-| shift | inconclusive | inconclusive | inconclusive | forest |
-| inflate | inconclusive | inconclusive | inconclusive | forest |
-| deflate | inconclusive | inconclusive | inconclusive | forest |
-| flatten | forest | forest | forest | forest |
-| sharpen | forest | inconclusive | forest | forest |
-| heavier | forest | inconclusive | forest | forest |
-| lighter | forest | forest | forest | forest |
-| skew | forest | forest | forest | forest |
-| permute | inconclusive | inconclusive | mlp | inconclusive |
-| shrink | inconclusive | inconclusive | mlp | inconclusive |
-| copula | mlp | inconclusive | inconclusive | mlp |
-| stuck | inconclusive | forest | inconclusive | inconclusive |
+| shift | suite | inconclusive | inconclusive | equivalent |
+| shift | p 16-198 | inconclusive | inconclusive | RF |
+| deflate | p 6-15 | inconclusive | RF | inconclusive |
+| sharpen | p 2-5 | inconclusive | RF | inconclusive |
+| skew | p 2-5 | inconclusive | RF | inconclusive |
+| permute | p 2-5 | MLP | MLP | inconclusive |
+| permute | p 16-198 | MLP | inconclusive | inconclusive |
+| shrink | p 2-5 | MLP | MLP | inconclusive |
+| shrink | p 16-198 | MLP | MLP | inconclusive |
+| stuck | p 2-5 | RF | inconclusive | not run |
+
+In the suite, the arms read otherwise only on shift, which the sparse arm reads as equivalent.
+Thus, the RF stays the default under either arm.
+The MLP loses its lead on permute and shrink in the smallest and the largest bin of p when a single SD is perturbed.
+
+The table below gives the median CPU seconds per C2ST in the timing arm.
+
+| classifier | suite | p 2-5 | p 6-15 | p 16-198 |
+|---|---|---|---|---|
+| RF | 7.42 | 6.97 | 7.96 | 12.41 |
+| MLP | 15.77 | 5.34 | 17.19 | 20.16 |
+
+The MLP takes more CPU time than the RF in the suite, but less at p 2-5, unlike in the test.

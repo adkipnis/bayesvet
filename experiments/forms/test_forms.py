@@ -499,6 +499,24 @@ def test_a_cells_lead_is_the_mean_paired_difference_with_its_bootstrap_interval(
     assert read.loc[0.2].tolist() == [5.0, 0.0, 10.0, 'inconclusive']
 
 
+def test_a_lead_that_sits_in_one_table_reaches_0_since_a_resample_may_miss_that_table() -> None:
+    """The problems of a table share their data, so the bootstrap resamples tables. The PIT
+    distance leads W1 by 100 points on the ten problems of one of 31 tables, a lead of 25 points. A
+    resample misses that table with a chance of (30/31)^31 = 36%, so the interval reaches 0. A
+    resample of problems would miss all ten with a chance of about 1e-5, and read it better.
+    """
+    problems = [f'lme4/lump/{index}' for index in range(10)]
+    problems += [f'lme4/{index}/0' for index in range(30)]
+    rows = []
+    for problem in problems:
+        lead = 100.0 if problem.startswith('lme4/lump/') else 0.0
+        rows += [(problem, 'pit', lead), (problem, 'w1', 0.0)]
+    shares = pd.DataFrame(rows, columns=['problem', 'metric', 'share'])
+    shares = shares.assign(subgroup='all', axis='shift', size=0.1)
+    cell = forms.compare_cells(shares, 'pit', 'w1', np.random.default_rng(0)).iloc[0]
+    assert (cell['lead'], cell['low'], cell['verdict']) == (25.0, 0.0, 'inconclusive')
+
+
 # the rates of the PIT distance and W1 over the six sizes of each axis
 HAND_CURVES = [
     ('shift', [5, 20, 50, 80, 95, 100], [5, 20, 50, 80, 95, 100]),
