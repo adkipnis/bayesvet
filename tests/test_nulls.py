@@ -166,12 +166,19 @@ def test_only_the_shifted_parameter_gets_the_smallest_p_value_1_over_n_plus_1() 
     assert min(p_values[0], p_values[2]) > 0.01
 
 
+def _measure_c2st_alone(
+    candidate: np.ndarray, reference: np.ndarray, rng: np.random.Generator
+) -> float:
+    """C2ST of one dataset, since the permutation null passes one dataset's draws."""
+    return float(agreement.c2st(candidate[None], reference[None], rng)[0])
+
+
 def _compared_at(
     candidate: np.ndarray, reference: np.ndarray, seed: int
 ) -> tuple[float, list[float]]:
     """C2ST and its permutation null, every draw from a generator of `seed`."""
     rng = np.random.default_rng(seed)
-    c2st = partial(agreement.c2st, rng=rng)
+    c2st = partial(_measure_c2st_alone, rng=rng)
     comparison = nulls.permutation_null(c2st, candidate, reference, rng, permutations=2)
     return comparison.statistic, comparison.null.tolist()
 
