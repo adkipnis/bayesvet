@@ -161,8 +161,9 @@ def score_predictives(
 
 if __name__ == '__main__':
     samples = np.load(Path(__file__).with_name('c2st.npz'))
-    candidate, reference = samples['candidate'], samples['reference']
-    chains = reference.reshape(4, 125, 3)  # (4, s'/4, p)
+    # one dataset, whose numbers are stored without the batch axis
+    candidate, reference = samples['candidate'][None], samples['reference'][None]
+    chains = reference.reshape(1, 4, 125, 3)  # (b, 4, s'/4, p)
     numbers = {}
     for metric in (agreement.mean_difference, agreement.sigma_ratio, agreement.wasserstein):
         name = metric.__name__
@@ -170,10 +171,10 @@ if __name__ == '__main__':
             metric, candidate, reference, np.random.default_rng(SEED)
         )
         numbers |= {
-            name: metric(candidate, reference),
-            f'{name}_chain_split_null': nulls.chain_split_null(metric, chains),
-            f'{name}_permutation_null': comparison.null,
-            f'{name}_p_value': comparison.p_value,
+            name: metric(candidate, reference)[0],
+            f'{name}_chain_split_null': nulls.chain_split_null(metric, chains)[0],
+            f'{name}_permutation_null': comparison.null[:, 0],
+            f'{name}_p_value': comparison.p_value[0],
         }
     posteriors = draw_posteriors(np.random.default_rng(POSTERIOR_SEED))
     predictives = draw_predictives(np.random.default_rng(PREDICTIVE_SEED))
