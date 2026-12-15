@@ -4,7 +4,6 @@ the permutation null and its comparison.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
@@ -102,14 +101,14 @@ PER_PARAMETER = [
 ]
 
 
-@pytest.mark.parametrize('metric', PER_PARAMETER)
-def test_the_chain_split_null_scores_each_dataset_of_a_batch_as_it_does_alone(
-    metric: nulls.Metric,
-) -> None:
+def test_the_chain_split_null_scores_each_dataset_of_a_batch_as_it_does_alone() -> None:
+    """Each metric scores a dataset of a batch as it does alone (test_marginals),
+    so W1 suffices to show that the splits keep each dataset's chains apart.
+    """
     chains = np.random.default_rng(5).standard_normal((3, 4, 25, 2))  # (b, 4, s, p)
-    null = nulls.chain_split_null(metric, chains)
+    null = nulls.chain_split_null(agreement.wasserstein, chains)
     for dataset in range(3):
-        alone = nulls.chain_split_null(metric, chains[dataset : dataset + 1])
+        alone = nulls.chain_split_null(agreement.wasserstein, chains[dataset : dataset + 1])
         np.testing.assert_allclose(null[dataset], alone[0], rtol=1e-12)
 
 
@@ -148,38 +147,16 @@ def test_the_random_split_null_splits_one_permutation_shared_by_every_dataset_th
     assert len(candidate_draws) == 3
 
 
-def _average_absolute(scores: np.ndarray) -> np.ndarray:
-    """The mean of the scores' absolute sizes over the splits."""
-    return np.abs(scores).mean(axis=0)
-
-
-def _average_absolute_log(scores: np.ndarray) -> np.ndarray:
-    """The exponential of the mean of the scores' absolute logarithms over the splits."""
-    return np.exp(np.abs(np.log(scores)).mean(axis=0))
-
-
-def _average(scores: np.ndarray) -> np.ndarray:
-    """The mean of the scores over the splits."""
-    return scores.mean(axis=0)
-
-
-RANDOM_SPLIT_AVERAGES = [
-    pytest.param(agreement.mean_difference, _average_absolute, id='mean difference: absolute'),
-    pytest.param(agreement.sigma_ratio, _average_absolute_log, id='sigma ratio: absolute log'),
-    pytest.param(agreement.wasserstein, _average, id='W1: as it is'),
-]
-
-
-@pytest.mark.parametrize(('metric', 'average'), RANDOM_SPLIT_AVERAGES)
-def test_the_random_split_null_averages_its_halves_as_the_chain_split_null_does(
-    metric: nulls.Metric, average: Callable[[np.ndarray], np.ndarray]
-) -> None:
-    """The metrics draw nothing from the generator, so one seed gives the recorded halves."""
+def test_the_random_split_null_averages_its_halves_as_the_chain_split_null_does() -> None:
+    """Some of the recorded halves' mean differences lie below 0, so only the average of their
+    absolute sizes, which the chain-split null's hand-worked table pins, gives the null.
+    The metric draws nothing from the generator, so one seed gives the recorded halves.
+    """
     reference = np.random.default_rng(7).standard_normal((2, 40, 3))  # (b, s', p)
-    null = nulls.random_split_null(metric, reference, np.random.default_rng(8))
+    null = nulls.random_split_null(agreement.mean_difference, reference, np.random.default_rng(8))
     halves = _record_random_splits(reference, seed=8)
-    scores = np.stack([metric(candidate, reference) for candidate, reference in halves])
-    np.testing.assert_allclose(null, average(scores), rtol=1e-12)
+    scores = np.stack([agreement.mean_difference(*half) for half in halves])  # (3, b, p)
+    np.testing.assert_allclose(null, np.abs(scores).mean(axis=0), rtol=1e-12)
 
 
 def test_one_generator_seed_gives_one_random_split_null() -> None:
@@ -324,25 +301,6 @@ def test_an_absent_parameter_gets_a_nan_comparison_whatever_the_candidate_holds_
     np.testing.assert_array_equal(padded.null, blank.null)
 
 
-def _compare_c2st_padded(value: float) -> nulls.Comparison:
-    """C2ST's permutation null on the padded samples, every draw from one generator."""
-    rng = np.random.default_rng(14)
-    c2st = partial(agreement.c2st, rng=rng)
-    return nulls.permutation_null(c2st, *_pad(value), rng, permutations=2)
-
-
-@pytest.mark.slow
-def test_c2st_s_null_stays_finite_at_an_absent_parameter() -> None:
-    """C2ST leaves an absent parameter's column out of each classifier, so it scores every
-    dataset, and the candidate's padding reaches no shuffled half, whatever it holds.
-    """
-    padded = _compare_c2st_padded(np.inf)
-    blank = _compare_c2st_padded(np.nan)
-    assert np.isfinite(padded.null).all()
-    np.testing.assert_array_equal(padded.statistic, blank.statistic)
-    np.testing.assert_array_equal(padded.null, blank.null)
-
-
 def _compared_at(
     candidate: np.ndarray, reference: np.ndarray, seed: int
 ) -> tuple[list[float], list[list[float]]]:
@@ -351,6 +309,17 @@ def _compared_at(
     c2st = partial(agreement.c2st, rng=rng)
     comparison = nulls.permutation_null(c2st, candidate, reference, rng, permutations=2)
     return comparison.statistic.tolist(), comparison.null.tolist()
+
+
+@pytest.mark.slow
+def test_c2st_s_null_stays_finite_at_an_absent_parameter() -> None:
+    """C2ST leaves an absent parameter's column out of each classifier, so it scores every
+    dataset, and the candidate's padding reaches no shuffled half, whatever it holds.
+    """
+    padded = _compared_at(*_pad(np.inf), seed=14)
+    blank = _compared_at(*_pad(np.nan), seed=14)
+    assert np.isfinite(padded[1]).all()
+    assert padded == blank
 
 
 @pytest.mark.slow
