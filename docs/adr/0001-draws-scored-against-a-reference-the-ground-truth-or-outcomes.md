@@ -169,10 +169,13 @@ importance-sampled candidate by its weights, without resampling it.
   weight. Equal weights give the unweighted W1 up to roundoff.
 - **C2ST:** the classifier fits on the candidate's weights, and the AUC of each held-out fold counts
   each candidate draw by its weight. The weights keep their present scale: the forest's average 1,
-  and the perceptron's give both samples equal totals. Equal weights reproduce the unweighted C2ST.
+  and the perceptron's give both samples equal totals. Equal weights reproduce the unweighted C2ST
+  bitwise, since they reach the classifiers as no weights.
 - **Absent parameters:** a parameter whose reference draws are all NaN in a dataset scores NaN in
-  that dataset. C2ST sets the candidate's draws of such a parameter to NaN, so its column ties in
-  both samples and a caller's padding carries no signal.
+  that dataset. C2ST leaves its column out of that dataset's classifier, so a padded dataset scores
+  as the dataset without it.
+- **Missing draws:** C2ST refuses a non-finite draw of a present parameter, as the metrics per
+  parameter do, so no draw is tied below the others any more (decision 7).
 - **Random-split null:** a third null serves a reference of independent draws (e.g. VI's). It
   splits each dataset's reference draws into random halves three times, scores the halves against
   each other and averages the scores as the chain-split null does.
@@ -188,6 +191,10 @@ importance-sampled candidate by its weights, without resampling it.
     even an exact candidate.
   - No posterior C2ST of sbi, BayesFlow or sbibm takes weights, but conditional two-sample tests
     [weight a classifier's fit and its accuracy alike](https://arxiv.org/abs/2410.16636).
+  - Once it gets weights, scikit-learn's forest draws its bootstrap with `choice(p=w)` instead of
+    `randint`, so weights of all ones would draw another bootstrap.
+  - A constant column, as a tied absent parameter would be, still changes the forest's features per
+    split and the perceptron's initial weights.
   - Permutations treat the pooled draws as exchangeable, but a weighted candidate's draws come from
     its proposal.
   - The chain-split and random-split nulls read only the reference, so a caller can freeze them per
