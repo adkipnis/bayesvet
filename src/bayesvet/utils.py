@@ -13,6 +13,7 @@ measure_mean           averages each posterior's draws
 measure_moments        measures the mean and SD of each posterior's draws
 correlate              returns Pearson's r over the datasets where neither value is NaN
 find_absent            finds the absent parameters or outcomes and raises on an infinite one
+find_absent_in_draws   finds the absent parameters, where every draw is NaN
 refuse_invalid         raises on a non-finite draw of a present value or an infinite ground truth
 mask_absent            sets a score to NaN wherever its parameter or outcome is absent
 sum_present            sums each dataset's scores over its present outcomes
@@ -138,6 +139,20 @@ def find_absent(
     return np.isnan(ground_truth)  # (b, p)
 
 
+def find_absent_in_draws(
+    draws: np.ndarray,  # (b, s, p)
+) -> np.ndarray:
+    """Returns where a parameter is absent from a dataset, i.e. where all its draws are NaN.
+    Only the parameters whose first draw is NaN are read in full.
+    """
+    absent = np.isnan(draws[:, 0])  # (b, p)
+    datasets, parameters = np.nonzero(absent)  # (shortlisted,), (shortlisted,)
+    # advanced indices around a slice put the shortlisted parameters first
+    shortlisted = draws[datasets, :, parameters]  # (shortlisted, s)
+    absent[datasets, parameters] = np.isnan(shortlisted).all(axis=-1)
+    return absent  # (b, p)
+
+
 def refuse_invalid(
     draws: np.ndarray,  # (b, s, p)
     ground_truth: np.ndarray,  # (b, p)
@@ -216,7 +231,10 @@ def _measure_chunks(
         _refuse_non_finite(means[chunk], absent[chunk])
         if not spread:
             continue
-        deviations = block - means[chunk][..., None, :]  # (chunk, ..., s, p)
+        # a present parameter's non-finite draw raised above, so only an absent one's infinite
+        # draw can meet its infinite mean here
+        with np.errstate(invalid='ignore'):
+            deviations = block - means[chunk][..., None, :]  # (chunk, ..., s, p)
         squares = np.square(deviations, out=deviations)  # (chunk, ..., s, p)
         sums_of_squares = np.einsum('...s,...sp->...p', block_weights, squares)  # (chunk, ..., p)
         # Σw - Σw²/Σw is s - 1 without weights, else 1 - Σw²
