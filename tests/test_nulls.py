@@ -48,6 +48,11 @@ def _grand_mean_gap(candidate: np.ndarray, reference: np.ndarray) -> float:
     return float(candidate.mean() - reference.mean())
 
 
+def _measure_mean_difference_alone(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
+    """The mean difference of one dataset, wrapped so that the null cannot recognize it."""
+    return agreement.mean_difference(candidate[None], reference[None])[0]  # (p,)
+
+
 # four chains of one draw at 0, 1, 2 and 4, split {0, 1} against {2, 4}, {0, 2} against {1, 4}
 # and {0, 4} against {1, 2}, worked by hand: mean differences -5/(2√2), -1/√2 and 1/√2,
 # sigma ratios 1/2, 2/3 and 4, W1s 5/(2√2), 1/√2 and 3/√2, grand mean gaps -5/2, -3/2 and 1/2
@@ -66,7 +71,7 @@ CHAIN_SPLIT_NULLS = [
     ),
     pytest.param(agreement.wasserstein, 13 / (6 * np.sqrt(2)), id='W1: as it is'),
     pytest.param(
-        partial(agreement.mean_difference),
+        _measure_mean_difference_alone,
         -5 / (6 * np.sqrt(2)),
         id='a wrapped mean difference: as it is, since only identity is recognized',
     ),

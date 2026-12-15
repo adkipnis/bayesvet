@@ -27,6 +27,18 @@ Metric = Callable[[np.ndarray, np.ndarray], float | np.ndarray]
 # the chains of each split's candidate half and reference half
 _SPLITS = (((0, 1), (2, 3)), ((0, 2), (1, 3)), ((0, 3), (1, 2)))
 
+# the metrics that take a batch of datasets, which the nulls pass one dataset as a batch of one
+# until they take the batch themselves (#60)
+_BATCHED = (agreement.mean_difference, agreement.sigma_ratio, agreement.wasserstein)
+
+
+def _score(metric: Metric, candidate: np.ndarray, reference: np.ndarray) -> float | np.ndarray:
+    """The metric's score of one dataset's candidate against its reference."""
+    if metric in _BATCHED:
+        return metric(candidate[None], reference[None])[0]  # (p,)
+    return metric(candidate, reference)  # a float or (p,)
+
+
 # =====================================================================================
 # the comparison
 # =====================================================================================
@@ -77,7 +89,7 @@ def chain_split_null(
     and R_k the reference half (the other two chains), for k = 1, 2, 3. The mean difference takes
     1/3 Σ_k |M(C_k, R_k)| and the sigma ratio exp(1/3 Σ_k |log M(C_k, R_k)|).
     """
-    scores = np.array([metric(*split) for split in split_chains(chains)])  # (3, p) or (3,)
+    scores = np.array([_score(metric, *split) for split in split_chains(chains)])  # (3, p) or (3,)
     if metric is agreement.mean_difference:
         return np.abs(scores).mean(axis=0)  # (p,)
     if metric is agreement.sigma_ratio:
@@ -114,11 +126,11 @@ def permutation_null(
     """The metric's score on the draws from the candidate and the reference.
     The null holds the metric's scores on random permutations of the pooled draws.
     """
-    observed = metric(candidate, reference)
+    observed = _score(metric, candidate, reference)
     pooled = np.concatenate([candidate, reference])  # (s + s', p)
     s = len(candidate)
     null = np.empty((permutations, *np.shape(observed)))  # (permutations,) or (permutations, p)
     for permutation in range(permutations):
         shuffled = rng.permutation(pooled)  # (s + s', p)
-        null[permutation] = metric(shuffled[:s], shuffled[s:])
+        null[permutation] = _score(metric, shuffled[:s], shuffled[s:])
     return Comparison(statistic=observed, null=null)
