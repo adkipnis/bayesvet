@@ -12,12 +12,21 @@ There are three variants of the nulls:
   (used for independent draws, e.g. from variational inference)
 - permutation null: a metric on random permutations of pooled draws
   (used for independent draws of an unweighted candidate)
+
+contents:
+---------
+Comparison          a statistic, its permutation null and their p-value
+chain_split_null    the floor from the chains of a reference sampler
+split_chains        the three ways to split four chains two against two
+random_split_null   the floor from random halves of a reference's draws
+permutation_null    the statistic against random permutations of the pooled draws
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 import numpy as np
 
@@ -25,7 +34,7 @@ from bayesvet import agreement
 from bayesvet.utils import find_absent_in_draws
 
 # =====================================================================================
-# metrics and chain splits
+# metrics and splits
 # =====================================================================================
 
 # a function of a candidate's draws (b, s, p) and a reference's (b, s', p),
@@ -89,27 +98,36 @@ def chain_split_null(
     A weighted candidate's noise is that of its effective sample size (ESS),
     Kish's 1/Σw² of its normalized weights w, not that of its s draws.
     """
-    return _average_splits(metric, split_chains(chains))  # (b, p) or (b,)
+    return _average_splits(metric, partial(_split_chains, chains))  # (b, p) or (b,)
 
 
 def split_chains(
     chains: np.ndarray,  # (b, 4, s, p)
 ) -> tuple[tuple[np.ndarray, np.ndarray], ...]:
     """The three ways to split four chains two against two, as (candidate, reference) pairs."""
+    return tuple(_split_chains(chains, split) for split in range(len(_SPLITS)))
+
+
+def _split_chains(
+    chains: np.ndarray,  # (b, 4, s, p)
+    split: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """One of the three ways to split four chains two against two, as a (candidate, reference)
+    pair.
+    """
     b, c, s, p = chains.shape
     if c != 4:
         raise ValueError(f'the chain splits take four chains, not {c}')
-    splits = []
-    for candidate_chains, reference_chains in _SPLITS:
-        candidate = chains[:, list(candidate_chains)].reshape(b, 2 * s, p)
-        reference = chains[:, list(reference_chains)].reshape(b, 2 * s, p)
-        splits.append((candidate, reference))
-    return tuple(splits)
+    candidate_chains, reference_chains = _SPLITS[split]
+    # np.take copies the two chains side by side, so the reshape needs no second copy
+    candidate_half = np.take(chains, candidate_chains, axis=1).reshape(b, 2 * s, p)
+    reference_half = np.take(chains, reference_chains, axis=1).reshape(b, 2 * s, p)
+    return candidate_half, reference_half
 
 
 def _average_splits(
     metric: Metric,
-    splits: tuple[tuple[np.ndarray, np.ndarray], ...],
+    build_split: Callable[[int], tuple[np.ndarray, np.ndarray]],
 ) -> np.ndarray:
     """The metric's score averaged over the splits of the reference into two halves.
     To prevent signed scores from averaging out, we average the absolute mean difference
@@ -119,7 +137,8 @@ def _average_splits(
     of the k-th of K splits. The mean difference takes 1/K Σ_k |M(C_k, R_k)| and the sigma ratio
     exp(1/K Σ_k |log M(C_k, R_k)|).
     """
-    scores = np.stack([metric(candidate, reference) for candidate, reference in splits])
+    # each split is built for its metric call and dropped after it, so a null holds one split
+    scores = np.stack([metric(*build_split(split)) for split in range(len(_SPLITS))])
     if metric is agreement.mean_difference:
         return np.abs(scores).mean(axis=0)  # (b, p)
     if metric is agreement.sigma_ratio:
@@ -145,23 +164,24 @@ def random_split_null(
     A weighted candidate's noise is that of its ESS, Kish's 1/Σw² of its normalized weights w,
     not that of its s draws.
     """
-    return _average_splits(metric, _split_randomly(reference, rng))  # (b, p) or (b,)
+    # as many splits as the chain-split null averages, all drawn before the metric scores one,
+    # so that a metric which shares the generator draws after them
+    orders = [rng.permutation(reference.shape[1]) for _ in range(len(_SPLITS))]  # (s',) each
+    return _average_splits(metric, partial(_split_randomly, reference, orders))  # (b, p) or (b,)
 
 
 def _split_randomly(
     reference: np.ndarray,  # (b, s', p)
-    rng: np.random.Generator,
-) -> tuple[tuple[np.ndarray, np.ndarray], ...]:
-    """Three random splits of the reference's draws, as (candidate, reference) pairs."""
-    s = reference.shape[1]
-    splits = []
-    # as many splits as the chain-split null averages
-    for _ in range(len(_SPLITS)):
-        order = rng.permutation(s)  # (s',)
-        candidate = reference[:, order[: s // 2]]  # (b, ⌊s'/2⌋, p)
-        rest = reference[:, order[s // 2 :]]  # (b, s' - ⌊s'/2⌋, p)
-        splits.append((candidate, rest))
-    return tuple(splits)
+    orders: list[np.ndarray],
+    split: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """One random split of the reference's draws, as a (candidate, reference) pair."""
+    order = orders[split]  # (s',)
+    half = len(order) // 2
+    # np.take keeps each dataset's draws side by side, as the metrics read them
+    candidate_half = np.take(reference, order[:half], axis=1)  # (b, ⌊s'/2⌋, p)
+    reference_half = np.take(reference, order[half:], axis=1)  # (b, s' - ⌊s'/2⌋, p)
+    return candidate_half, reference_half
 
 
 # =====================================================================================
