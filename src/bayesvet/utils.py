@@ -144,13 +144,15 @@ def find_absent_in_draws(
     draws: np.ndarray,  # (b, s, p)
 ) -> np.ndarray:
     """Returns where a parameter is absent from a dataset, i.e. where all its draws are NaN.
-    Only the parameters whose first draw is NaN are read in full.
+    Only the parameters whose first draw is NaN are read in full, on chunks of them.
     """
     absent = np.isnan(draws[:, 0])  # (b, p)
     datasets, parameters = np.nonzero(absent)  # (shortlisted,), (shortlisted,)
-    # advanced indices around a slice put the shortlisted parameters first
-    shortlisted = draws[datasets, :, parameters]  # (shortlisted, s)
-    absent[datasets, parameters] = np.isnan(shortlisted).all(axis=-1)
+    for chunk in split_chunks(len(datasets), draws.shape[1]):
+        chunk_datasets, chunk_parameters = datasets[chunk], parameters[chunk]
+        # advanced indices around a slice put the shortlisted parameters first
+        shortlisted = draws[chunk_datasets, :, chunk_parameters]  # (chunk, s)
+        absent[chunk_datasets, chunk_parameters] = np.isnan(shortlisted).all(axis=-1)
     return absent  # (b, p)
 
 
