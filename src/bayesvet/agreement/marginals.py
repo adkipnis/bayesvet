@@ -235,6 +235,7 @@ def correlation(
     the means of dataset i. The candidate's means are weighted by the normalized weights w_s
     (1/s without weights). μ̄_c and μ̄_r are their means over the N datasets that hold the parameter.
     """
+    refuse_different_shapes(candidate, reference)
     absent = find_absent_in_draws(reference)  # (b, p)
     candidate_means = measure_mean(candidate, weights, absent)  # (b, p)
     reference_means = measure_mean(reference, absent=absent)  # (b, p), NaN where absent
