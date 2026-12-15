@@ -166,7 +166,8 @@ importance-sampled candidate by its weights, without resampling it.
 - **W1:** W1 sums the area between the empirical distribution functions of both samples over their
   pooled sorted draws. Each candidate draw raises the candidate's function by its weight, and each
   reference draw raises the reference's by 1/s'. This one path replaces the quantile functions of
-  the amendment of 2026-12-13, and the unweighted numbers move by roundoff.
+  the amendment of 2026-12-13, and the unweighted numbers move by roundoff. It stays our own code,
+  since it runs faster than scipy's weighted `wasserstein_distance`.
 - **C2ST:** the classifier fits on the candidate's weights, and the AUC of each held-out fold counts
   each candidate draw by its weight. The weights keep their present scale: the forest's average 1,
   and the perceptron's give both samples equal totals. Equal weights reproduce the unweighted C2ST.
@@ -193,3 +194,7 @@ importance-sampled candidate by its weights, without resampling it.
   - The chain-split and random-split nulls read only the reference, so a caller can freeze them per
     problem. Both measure the noise of half the reference's draws, while a weighted candidate's
     noise is that of its effective sample size.
+  - On 512 datasets of 2 to 198 parameters, W1's one path ran 2.8 to 3.5 times faster than scipy's
+    weighted `wasserstein_distance`, weighted or not, but it took 0.5 to 2.7 times the time of the
+    quantile functions on unweighted draws
+    ([the efficiency study](../../experiments/efficiency/efficiency.ipynb)).
