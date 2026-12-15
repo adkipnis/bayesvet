@@ -257,5 +257,49 @@
       "tied",
       "absent"
     ]
+  },
+  "pooled": {
+    "datasets": 16,
+    "outcomes": [
+      100,
+      500,
+      2000
+    ],
+    "draws": [
+      1000,
+      4000
+    ],
+    "repeats": 5,
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "rtol": 1e-10,
+    "atol": 1e-12,
+    "chunk_values": 1048576,
+    "parameters": [
+      2,
+      7,
+      198
+    ],
+    "posteriors": 512,
+    "reference_draws": 4000,
+    "kinds": [
+      "exact",
+      "weighted",
+      "tied"
+    ],
+    "sizes": [
+      "unequal",
+      "equal"
+    ]
   }
 }
