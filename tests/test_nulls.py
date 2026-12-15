@@ -251,21 +251,61 @@ def test_the_permutation_null_keeps_the_sample_sizes() -> None:
     assert comparison.null.tolist() == [[2, 2]] * 9
 
 
-def test_only_the_shifted_parameter_of_the_shifted_dataset_gets_the_smallest_p_value() -> None:
-    """W1 per parameter gets a null and a p-value per dataset and parameter, the smallest
-    1/(N + 1). A shuffle that stayed inside each sample would leave W1 unmoved, at a p-value of 1.
+# the candidate's departure at one parameter of one dataset, as its shift and its scale
+DEPARTURES = [
+    pytest.param(agreement.wasserstein, 1.0, 1.0, id='W1: shifted up'),
+    pytest.param(agreement.mean_difference, 1.0, 1.0, id='mean difference: shifted up'),
+    pytest.param(agreement.mean_difference, -1.0, 1.0, id='mean difference: shifted down'),
+    pytest.param(agreement.sigma_ratio, 0.0, 3.0, id='sigma ratio: three times as wide'),
+    pytest.param(agreement.sigma_ratio, 0.0, 1 / 3, id='sigma ratio: a third as wide'),
+]
+
+
+@pytest.mark.parametrize(('metric', 'shift', 'scale'), DEPARTURES)
+def test_only_the_departed_parameter_of_the_departed_dataset_gets_the_smallest_p_value(
+    metric: nulls.Metric, shift: float, scale: float
+) -> None:
+    """Each metric per parameter gets a null and a p-value per dataset and parameter, the smallest
+    1/(N + 1), and a signed metric gets it for a departure in either direction.
+    A shuffle that stayed inside each sample would leave the score unmoved, at a p-value of 1.
     """
     rng = np.random.default_rng(1)
-    shifted = np.zeros((2, 3), dtype=bool)  # (b, p)
-    shifted[1, 1] = True
-    candidate = rng.standard_normal((2, 60, 3))  # (b, s, p)
-    reference = rng.standard_normal((2, 40, 3)) + shifted[:, None, :]  # (b, s', p)
-    comparison = nulls.permutation_null(
-        agreement.wasserstein, candidate, reference, rng, permutations=99
-    )
+    departed = np.zeros((2, 3), dtype=bool)  # (b, p)
+    departed[1, 1] = True
+    shifts = np.where(departed, shift, 0.0)[:, None, :]  # (b, 1, p)
+    scales = np.where(departed, scale, 1.0)[:, None, :]  # (b, 1, p)
+    candidate = rng.standard_normal((2, 60, 3)) * scales + shifts  # (b, s, p)
+    reference = rng.standard_normal((2, 40, 3))  # (b, s', p)
+    comparison = nulls.permutation_null(metric, candidate, reference, rng, permutations=99)
     p_values = comparison.p_value  # (b, p)
-    assert p_values[shifted].tolist() == [1 / 100]
-    assert p_values[~shifted].min() > 0.01
+    assert p_values[departed].tolist() == [1 / 100]
+    assert p_values[~departed].min() > 0.01
+
+
+# one dataset of a candidate at 0 and 1 against a reference at 2 and 4, worked by hand:
+# mean difference -5/(2√2), sigma ratio 1/2
+FOLDED_STATISTICS = [
+    pytest.param(
+        agreement.mean_difference, 5 / (2 * np.sqrt(2)), id='mean difference: by its absolute size'
+    ),
+    pytest.param(
+        agreement.sigma_ratio, 2.0, id='sigma ratio: by its absolute logarithm, as a ratio'
+    ),
+]
+
+
+@pytest.mark.parametrize(('metric', 'expected'), FOLDED_STATISTICS)
+def test_the_permutation_null_folds_a_signed_statistic_as_the_split_nulls_do(
+    metric: nulls.Metric, expected: float
+) -> None:
+    """A signed metric's comparison holds the folded score, so that it reads on the scale of the
+    split nulls, which fold it alike.
+    """
+    candidate = np.array([[[0.0], [1.0]]])  # (b, s, p)
+    reference = np.array([[[2.0], [4.0]]])  # (b, s', p)
+    rng = np.random.default_rng(0)
+    comparison = nulls.permutation_null(metric, candidate, reference, rng, permutations=1)
+    assert comparison.statistic == pytest.approx(expected)
 
 
 def _pad(value: float) -> tuple[np.ndarray, np.ndarray]:
@@ -349,7 +389,8 @@ def test_the_chain_split_null_returns_its_stored_numbers(metric: nulls.Metric) -
 
 @pytest.mark.parametrize('metric', PER_PARAMETER)
 def test_the_permutation_null_returns_its_stored_numbers(metric: nulls.Metric) -> None:
-    """Release 0.1.0 scored C2ST's stored samples once (fixtures/stored.py),
+    """Release 0.1.0 scored C2ST's stored samples once (fixtures/stored.py), and release 0.5.0
+    folded the signed metrics' nulls and p-values,
     so a change of its shuffles or its p-values fails before a minor release.
     NumPy's generator shuffles alike on every CPU, so the p-values match exactly.
     """
