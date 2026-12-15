@@ -80,30 +80,23 @@ def _draw_sizes(s_candidate: int, s_reference: int, tied: bool) -> tuple[np.ndar
     return candidate, reference
 
 
+WEIGHTED = [pytest.param(False, id='unweighted'), pytest.param(True, id='weighted')]
+
+
+@pytest.mark.parametrize('weighted', WEIGHTED)
 @pytest.mark.parametrize(('s_candidate', 's_reference', 'tied'), SIZES)
 def test_w1_matches_scipys_distance_per_dataset_and_parameter(
-    s_candidate: int, s_reference: int, tied: bool
+    s_candidate: int, s_reference: int, tied: bool, weighted: bool
 ) -> None:
-    """W1 reads the quantile functions, whose steps differ from scipy's CDFs where the sizes
-    differ or draws tie, so it must agree with scipy at those sizes and ties.
+    """W1 reads the quantile functions without weights, whose steps differ from scipy's CDFs where
+    the sizes differ or draws tie, and scipy's distribution functions with weights.
+    So both paths must agree with scipy at those sizes and ties, where equal weights change nothing.
     """
     candidate, reference = _draw_sizes(s_candidate, s_reference, tied)
-    distances = marginals.wasserstein(candidate, reference)
+    weights = np.full((2, s_candidate), 3.0) if weighted else None  # (b, s)
+    distances = marginals.wasserstein(candidate, reference, weights)
     expected = _measure_w1_with_scipy(candidate, reference)
     np.testing.assert_allclose(distances, expected, rtol=1e-12)
-
-
-@pytest.mark.parametrize(('s_candidate', 's_reference', 'tied'), SIZES)
-def test_equal_weights_give_the_unweighted_w1(
-    s_candidate: int, s_reference: int, tied: bool
-) -> None:
-    """W1 reads the quantile functions without weights and scipy's distribution functions with
-    them, so both paths must agree where the weights change nothing.
-    """
-    candidate, reference = _draw_sizes(s_candidate, s_reference, tied)
-    weights = np.full((2, s_candidate), 3.0)  # (b, s)
-    distances = marginals.wasserstein(candidate, reference, weights)
-    np.testing.assert_allclose(distances, marginals.wasserstein(candidate, reference), rtol=1e-12)
 
 
 def _draw_pairs() -> tuple[np.ndarray, np.ndarray]:
@@ -162,6 +155,7 @@ PER_PARAMETER = [
     pytest.param(marginals.sigma_ratio, id='sigma ratio'),
     pytest.param(marginals.wasserstein, id='W1'),
 ]
+MARGINALS = [*PER_PARAMETER, pytest.param(marginals.correlation, id='correlation')]
 
 
 def _spoiled(value: float) -> np.ndarray:
@@ -175,9 +169,6 @@ NON_FINITE = [
     pytest.param(_spoiled(np.nan)[None], REFERENCE[None], id='a missing draw of the candidate'),
     pytest.param(REFERENCE[None], _spoiled(-np.inf)[None], id='an infinite draw of the reference'),
 ]
-
-
-WEIGHTED = [pytest.param(False, id='unweighted'), pytest.param(True, id='weighted')]
 
 
 @pytest.mark.parametrize('weighted', WEIGHTED)
@@ -220,9 +211,9 @@ MISMATCHED = [
 ]
 
 
-@pytest.mark.parametrize('metric', PER_PARAMETER)
+@pytest.mark.parametrize('metric', MARGINALS)
 @pytest.mark.parametrize(('candidate', 'reference', 'counted'), MISMATCHED)
-def test_the_metrics_per_parameter_refuse_samples_of_different_datasets_or_parameters(
+def test_the_marginal_metrics_refuse_samples_of_different_datasets_or_parameters(
     metric: Metric,
     candidate: np.ndarray,
     reference: np.ndarray,
@@ -272,8 +263,8 @@ def _draw_batch() -> tuple[np.ndarray, np.ndarray]:
     return rng.normal(size=(3, 20, 2)), rng.normal(size=(3, 30, 2))  # (b, s, p), (b, s', p)
 
 
-@pytest.mark.parametrize('metric', PER_PARAMETER)
-def test_weights_of_0_drop_their_draws_from_the_metrics_per_parameter(metric: Metric) -> None:
+@pytest.mark.parametrize('metric', MARGINALS)
+def test_weights_of_0_drop_their_draws_from_the_marginal_metrics(metric: Metric) -> None:
     """The kept draws' weights differ, so the scores are the unweighted ones only if the weights
     of 0 drop their draws and the others count equally after normalization.
     """
@@ -339,19 +330,6 @@ def test_a_candidate_whose_means_equal_the_references_gives_a_correlation_of_1()
     candidate = _surround(means, [-2.0, 2.0])
     reference = _surround(means, [-1.0, 0.0, 1.0])
     assert marginals.correlation(candidate, reference) == pytest.approx([1.0, 1.0])
-
-
-def test_weights_of_0_drop_their_draws_from_the_correlation() -> None:
-    """Equal weights would give the unweighted means too, so only dropped draws show that the
-    correlation passes the candidate's weights on.
-    """
-    rng = np.random.default_rng(18)
-    candidate = rng.standard_normal((5, 20, 3))  # (b, s, p)
-    reference = rng.standard_normal((5, 30, 3))  # (b, s', p)
-    weights = np.ones((5, 20))  # (b, s)
-    weights[:, 10:] = 0.0
-    kept = marginals.correlation(candidate[:, :10], reference)
-    np.testing.assert_allclose(marginals.correlation(candidate, reference, weights), kept)
 
 
 def test_a_dataset_whose_reference_draws_are_all_nan_drops_out_of_the_correlation() -> None:
