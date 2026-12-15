@@ -182,6 +182,8 @@ importance-sampled candidate by its weights, without resampling it.
 - **Permutation null:** the permutation null takes no weights. A weighted candidate takes the
   chain-split null against an MCMC reference and the random-split null against an independent one.
   The permutation null loops over its permutations, and each permutation scores every dataset.
+- **Sidedness:** the permutation null folds the signed metrics as the split nulls do, so a
+  departure in either direction lowers the p-value. Its statistic and null hold the folded scores.
 - **Absence in the nulls:** the permutation null reads which parameters are absent once off the
   reference and carries that into every permutation. A comparison's p-value is NaN where its
   statistic and its null are NaN together, and a NaN at a present parameter still raises.
@@ -197,6 +199,8 @@ importance-sampled candidate by its weights, without resampling it.
     split and the perceptron's initial weights.
   - Permutations treat the pooled draws as exchangeable, but a weighted candidate's draws come from
     its proposal.
+  - Counting only the upper tail scored a candidate shifted down by one reference SD at a p-value
+    of 1.0.
   - The chain-split and random-split nulls read only the reference, so a caller can freeze them per
     problem. Both measure the noise of half the reference's draws, while a weighted candidate's
     noise is that of its effective sample size.
