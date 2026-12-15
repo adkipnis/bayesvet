@@ -6,18 +6,19 @@ A NaN marks a parameter or outcome absent from a dataset.
 
 contents:
 ---------
-split_chunks           splits datasets, parameters or outcomes into chunks of a fixed size
-normalize_weights      divides each posterior's weights by their sum
-log_normalize_weights  takes the log of each posterior's normalized weights
-measure_mean           averages each posterior's draws
-measure_moments        measures the mean and SD of each posterior's draws
-correlate              returns Pearson's r over the datasets where neither value is NaN
-find_absent            finds the absent parameters or outcomes and raises on an infinite one
-find_absent_in_draws   finds the absent parameters, where every draw is NaN
-refuse_invalid         raises on a non-finite draw of a present value or an infinite ground truth
-mask_absent            sets a score to NaN wherever its parameter or outcome is absent
-sum_present            sums each dataset's scores over its present outcomes
-average_present        averages each dataset's scores over its present outcomes
+split_chunks             splits datasets, parameters or outcomes into chunks of a fixed size
+normalize_weights        divides each posterior's weights by their sum
+log_normalize_weights    takes the log of each posterior's normalized weights
+measure_mean             averages each posterior's draws
+measure_moments          measures the mean and SD of each posterior's draws
+correlate                returns Pearson's r over the datasets where neither value is NaN
+find_absent              finds the absent parameters or outcomes and raises on an infinite one
+find_absent_in_draws     finds the absent parameters, where every draw is NaN
+refuse_invalid           raises on a non-finite draw of a present value or an infinite ground truth
+refuse_different_shapes  raises on a candidate and a reference of different datasets or parameters
+mask_absent              sets a score to NaN wherever its parameter or outcome is absent
+sum_present              sums each dataset's scores over its present outcomes
+average_present          averages each dataset's scores over its present outcomes
 """
 
 from __future__ import annotations
@@ -164,6 +165,16 @@ def refuse_invalid(
     absent = find_absent(ground_truth)  # (b, p)
     # a NaN or infinite draw makes its sum NaN or infinite
     _refuse_non_finite(draws.sum(axis=1), absent)
+
+
+def refuse_different_shapes(candidate: np.ndarray, reference: np.ndarray) -> None:
+    """Raises if the candidate and the reference hold different numbers of datasets or
+    parameters, which numpy would broadcast against each other.
+    """
+    if candidate.shape[0] != reference.shape[0]:
+        raise ValueError('the candidate and the reference hold different numbers of datasets')
+    if candidate.shape[-1] != reference.shape[-1]:
+        raise ValueError('the candidate and the reference hold different numbers of parameters')
 
 
 def mask_absent(

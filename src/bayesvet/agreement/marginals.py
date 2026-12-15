@@ -36,6 +36,7 @@ from bayesvet.utils import (
     find_absent_in_draws,
     measure_mean,
     measure_moments,
+    refuse_different_shapes,
     split_chunks,
 )
 
@@ -55,7 +56,7 @@ def mean_difference(
 
     mean difference = (μ_c - μ_r)/σ_r
     """
-    _refuse_different_shapes(candidate, reference)
+    refuse_different_shapes(candidate, reference)
     absent = find_absent_in_draws(reference)  # (b, p)
     candidate_means = measure_mean(candidate, weights, absent)  # (b, p)
     # an absent parameter's NaN reference moments make its score NaN
@@ -75,7 +76,7 @@ def sigma_ratio(
 
     sigma ratio = σ_c/σ_r
     """
-    _refuse_different_shapes(candidate, reference)
+    refuse_different_shapes(candidate, reference)
     absent = find_absent_in_draws(reference)  # (b, p)
     _, candidate_sds = measure_moments(candidate, weights, absent)  # (b, p)
     # an absent parameter's NaN reference SD makes its score NaN
@@ -99,7 +100,7 @@ def wasserstein(
     Equivalently, W1 = ∫_0^1 |Q_c(τ) - Q_r(τ)| dτ, with Q_{c,r} their quantile functions
     (Ramdas et al., 2017, https://arxiv.org/abs/1509.02237).
     """
-    _refuse_different_shapes(candidate, reference)
+    refuse_different_shapes(candidate, reference)
     absent = find_absent_in_draws(reference)  # (b, p)
     _, reference_sds = measure_moments(reference, absent=absent)  # (b, p)
     distances = np.full(absent.shape, np.nan)  # (b, p)
@@ -239,18 +240,3 @@ def correlation(
     reference_means = measure_mean(reference, absent=absent)  # (b, p), NaN where absent
     # an absent parameter's NaN reference mean drops its dataset
     return correlate(candidate_means, reference_means)  # (p,)
-
-
-# =====================================================================================
-# shared steps
-# =====================================================================================
-
-
-def _refuse_different_shapes(candidate: np.ndarray, reference: np.ndarray) -> None:
-    """Raises if the candidate and the reference hold different numbers of datasets or
-    parameters, which numpy would broadcast against each other.
-    """
-    if candidate.shape[0] != reference.shape[0]:
-        raise ValueError('the candidate and the reference hold different numbers of datasets')
-    if candidate.shape[-1] != reference.shape[-1]:
-        raise ValueError('the candidate and the reference hold different numbers of parameters')
