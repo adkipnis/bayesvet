@@ -130,15 +130,26 @@ def _average_splits(
     build_split: Callable[[int], tuple[np.ndarray, np.ndarray]],
 ) -> np.ndarray:
     """The metric's score averaged over the splits of the reference into two halves.
-    To prevent signed scores from averaging out, we average the absolute mean difference
-    and the absolute log sigma ratio.
 
     null = 1/K Σ_k M(C_k, R_k), with M the metric and C_k and R_k the candidate and reference halves
-    of the k-th of K splits. The mean difference takes 1/K Σ_k |M(C_k, R_k)| and the sigma ratio
-    exp(1/K Σ_k |log M(C_k, R_k)|).
+    of the k-th of K splits.
     """
     # each split is built for its metric call and dropped after it, so a null holds one split
     scores = np.stack([metric(*build_split(split)) for split in range(len(_SPLITS))])
+    return _average_folded(metric, scores)  # (b, p) or (b,)
+
+
+def _average_folded(
+    metric: Metric,
+    scores: np.ndarray,  # the K scores stacked on axis 0
+) -> np.ndarray:
+    """The mean of the metric's K scores, with a signed metric folded so that a departure in
+    either direction raises it. Only the metrics themselves are recognized, so a wrapped signed
+    metric averages its signed scores.
+
+    The mean difference takes 1/K Σ_k |M_k| and the sigma ratio exp(1/K Σ_k |log M_k|), with M_k
+    the k-th of the metric's K scores.
+    """
     if metric is agreement.mean_difference:
         return np.abs(scores).mean(axis=0)  # (b, p)
     if metric is agreement.sigma_ratio:
@@ -199,6 +210,8 @@ def permutation_null(
     """The metric's score on the draws from the candidate and the reference.
     The null holds the metric's scores on random permutations of the pooled draws,
     each permutation shared by every dataset.
+    A signed metric's statistic and null are folded as in the split nulls,
+    so that its p-value counts a departure in either direction.
     It takes no weights, since a weighted candidate's draws come from its proposal and are not
     exchangeable with the reference's. A weighted candidate takes the chain-split null against
     an MCMC reference and the random-split null against a reference of independent draws.
@@ -215,4 +228,7 @@ def permutation_null(
         order = rng.permutation(pooled.shape[1])  # (s + s',)
         shuffled = pooled[:, order]  # (b, s + s', p)
         null[permutation] = metric(shuffled[:, :s], shuffled[:, s:])
-    return Comparison(statistic=observed, null=null)
+    # the average of one score folds that score alone
+    folded_observed = _average_folded(metric, observed[None])  # (b, p) or (b,)
+    folded_null = _average_folded(metric, null[None])  # (permutations, b, p) or (permutations, b)
+    return Comparison(statistic=folded_observed, null=folded_null)
