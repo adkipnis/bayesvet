@@ -404,10 +404,7 @@ def score_c2st(
     """Runs C2ST as agreement.c2st does, with any classifier, and returns its AUC, its balanced
     accuracy and the CPU seconds of its fits. Both statistics come from the same fits.
     """
-    pooled = np.concatenate([candidate, reference])  # (s + s', p)
-    labels = np.repeat([0, 1], [len(candidate), len(reference)])  # (s + s',)
-    # the rank r of each draw among the N pooled draws, as (r - 1/2)/N
-    features = (rankdata(pooled, axis=0) - 0.5) / len(pooled)  # (s + s', p)
+    features, labels = rank_draws(candidate, reference)
     # CPU time adds up all threads, so the parallel matrix products of a network count in full
     start = time.process_time()
     scores = cross_validate(
@@ -422,6 +419,18 @@ def score_c2st(
     auc = float(scores['test_roc_auc'].mean())
     accuracy = float(scores['test_balanced_accuracy'].mean())
     return auc, accuracy, seconds
+
+
+def rank_draws(
+    candidate: np.ndarray,  # (s, p)
+    reference: np.ndarray,  # (s', p)
+) -> tuple[np.ndarray, np.ndarray]:
+    """Pools the draws into the features and the labels that C2ST's classifier trains on."""
+    pooled = np.concatenate([candidate, reference])  # (s + s', p)
+    labels = np.repeat([0, 1], [len(candidate), len(reference)])  # (s + s',)
+    # the rank r of each draw among the N pooled draws, as (r - 1/2)/N
+    features = (rankdata(pooled, axis=0) - 0.5) / len(pooled)  # (s + s', p)
+    return features, labels
 
 
 # =====================================================================================

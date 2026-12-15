@@ -18,6 +18,8 @@ lab/
 # the experiments' per-task tables and logs on the cluster
 experiments/forms/work/
 experiments/tuning/work/
+experiments/ensemble/work/
+experiments/ensemble/logs/
 
 # the tuning's tables of each round, while the rows of the out-of-fold picks are tracked
 experiments/tuning/*.parquet

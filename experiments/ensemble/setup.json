@@ -1,0 +1,44 @@
+{
+  "pairs": [
+    [
+      "ensemble",
+      "forest"
+    ],
+    [
+      "ensemble",
+      "mlp"
+    ]
+  ],
+  "picks": {
+    "0": {
+      "forest": "forest-leaf_5",
+      "mlp": "scikit_learn-fixed-1-rate0.003"
+    },
+    "1": {
+      "forest": "forest-leaf_5",
+      "mlp": "scikit_learn-fixed-1-rate0.003"
+    },
+    "all": {
+      "forest": "forest-leaf_5",
+      "mlp": "scikit_learn-fixed-1-rate0.003"
+    }
+  },
+  "rounds": {
+    "draws": [
+      "draws"
+    ],
+    "main": [
+      "nulls",
+      "changes"
+    ],
+    "sparse": [
+      "sparse"
+    ],
+    "timing": [
+      "timing"
+    ]
+  },
+  "threads": 1,
+  "tuning": "63da681b53cf45e79b246659ec762bfdb3f4fe55d26e04c950fd0a1075469cdd",
+  "voting": "soft, with equal weights"
+}
