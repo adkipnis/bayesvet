@@ -93,8 +93,12 @@ PICKS = {'0': PICK, '1': PICK, 'all': PICK}
 
 # the setups a task refuses once the first is recorded: the hash of the tuning's setup and its picks
 CHANGES = [
-    pytest.param('changed', PICKS, id="the tuning's setup changed (e.g. its folds or sizes)"),
-    pytest.param('tuning', {**PICKS, '0': {'forest': 'forest', 'mlp': 'sbi-fixed-1'}}, id='picks'),
+    pytest.param('changed', PICKS, id="the tuning's setup (e.g. its folds or sizes)"),
+    pytest.param(
+        'tuning',
+        {**PICKS, '0': {'forest': 'forest', 'mlp': 'sbi-fixed-1'}},
+        id="the tuning's picks",
+    ),
 ]
 
 
