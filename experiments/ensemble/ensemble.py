@@ -14,7 +14,7 @@ pipeline:
 the tuning's folds, setup and picks
 -> the run's setup, recorded once                       lock_run
 a round of a problem: the main round or an arm
--> three AUCs and CPU seconds per C2ST                  score_problem, score_pair
+-> three AUCs and CPU seconds per C2ST                  score_problem, score_trial
 -> one table of every round                             tuning.collect
 -> the rows and detections that moved since the tuning  check_pairing
 -> the verdicts on the ensemble against each member     read_verdicts
@@ -113,7 +113,7 @@ def lock_run() -> tuple[pd.Series, str]:
 # =====================================================================================
 
 
-def score_pair(
+def score_trial(
     members: dict[tuning.Kind, tuning.Classifier],
     trial: tuning.Trial,
 ) -> list[dict[str, str | int | float]]:
@@ -159,7 +159,7 @@ def score_problem(
     rows = []
     for name in ROUNDS[round]:
         for trial in tuning.draw_trials(chains, parameters, problem, name):
-            rows += score_pair(members, trial)
+            rows += score_trial(members, trial)
     return pd.DataFrame(rows)
 
 

@@ -49,7 +49,7 @@ def test_the_ensemble_scores_the_soft_vote_of_its_members() -> None:
     scikit-learn's soft VotingClassifier fits on the same folds with the same seeds.
     """
     trial = _draw_trial()
-    rows = ensemble.score_pair(MEMBERS, trial)
+    rows = ensemble.score_trial(MEMBERS, trial)
     members = [(kind, trial.build(member)) for kind, member in MEMBERS.items()]
     vote = VotingClassifier(members, voting='soft')
     auc, _, _ = forms.score_c2st(vote, trial.candidate, trial.reference, trial.folds)
