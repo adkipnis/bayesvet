@@ -169,7 +169,10 @@ def refuse_invalid(
     _refuse_non_finite(draws.sum(axis=1), absent)
 
 
-def refuse_different_shapes(candidate: np.ndarray, reference: np.ndarray) -> None:
+def refuse_different_shapes(
+    candidate: np.ndarray,  # (b, s, p)
+    reference: np.ndarray,  # (b, s', p)
+) -> None:
     """Raises if the candidate and the reference hold different numbers of datasets or
     parameters, which numpy would broadcast against each other.
     """
