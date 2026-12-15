@@ -3,6 +3,8 @@ functions of both samples over their pooled sorted draws, against W1 through sci
 `wasserstein_distance`, and checks that both return the same numbers. Scipy sorts both samples
 and their pool anew in one call per dataset and parameter. On the unweighted cells, it also
 measures 0.4.0's W1 on the quantile functions, which takes no weights, looped over the datasets.
+`bayesvet` kept the quantile functions without weights and calls scipy with weights, so the
+pooled draws live on here as an arm of their own.
 
     uv run python experiments/efficiency/pooled.py
 
@@ -21,13 +23,70 @@ import efficiency
 import numpy as np
 from scipy.stats import wasserstein_distance
 
-from bayesvet.agreement import marginals
-from bayesvet.utils import measure_mean, measure_moments, split_chunks
+from bayesvet.utils import (
+    find_absent_in_draws,
+    measure_mean,
+    measure_moments,
+    normalize_weights,
+    split_chunks,
+)
 
 KINDS = ['exact', 'weighted', 'tied']
 # the candidate's 1,000 draws against the reference's 4,000 or its first 1,000
 SIZES = ['unequal', 'equal']
 SETUP = {**efficiency.SETUP, **efficiency.POSTERIOR_SETUP, 'kinds': KINDS, 'sizes': SIZES}
+
+# =====================================================================================
+# the pooled arm
+# =====================================================================================
+# copied from bayesvet at d937608, without its refusal of different shapes
+
+
+def wasserstein_on_pooled_draws(
+    candidate: np.ndarray,  # (b, s, p)
+    reference: np.ndarray,  # (b, s', p)
+    weights: np.ndarray | None = None,  # (b, s)
+) -> np.ndarray:
+    absent = find_absent_in_draws(reference)  # (b, p)
+    _, reference_sds = measure_moments(reference, absent=absent)  # (b, p)
+    b, s_candidate, _ = candidate.shape
+    s_reference = reference.shape[1]
+    # each candidate draw steps F_c - F_r up by its weight, each reference draw down by 1/s'
+    candidate_steps = normalize_weights(weights, (b, s_candidate))  # (b, s)
+    distances = np.full(absent.shape, np.nan)  # (b, p)
+    # an absent parameter's pair of a dataset and a parameter is never read
+    datasets, parameters = np.nonzero(~absent)  # (pairs,), (pairs,)
+    for chunk in split_chunks(len(datasets), s_candidate + s_reference):
+        pair_datasets, pair_parameters = datasets[chunk], parameters[chunk]
+        # advanced indices around a slice put the pairs first
+        pooled = np.concatenate(
+            [
+                candidate[pair_datasets, :, pair_parameters],
+                reference[pair_datasets, :, pair_parameters],
+            ],
+            axis=1,
+        )  # (chunk, s + s')
+        steps = np.concatenate(
+            [
+                candidate_steps[pair_datasets],
+                np.full((len(pair_datasets), s_reference), -1 / s_reference),
+            ],
+            axis=1,
+        )  # (chunk, s + s')
+        # sort the pooled draws and carry their steps along
+        order = np.argsort(pooled, axis=1)  # (chunk, s + s')
+        sorted_draws = np.take_along_axis(pooled, order, axis=1)  # (chunk, s + s')
+        # a NaN sorts last, so the ends hold any non-finite draw (the reference's raised above)
+        if not np.all(np.isfinite(sorted_draws[:, [0, -1]])):
+            raise ValueError('a draw of the candidate is not finite')
+        sorted_steps = np.take_along_axis(steps, order, axis=1)  # (chunk, s + s')
+        # F_c - F_r just after each pooled draw, constant up to the next one
+        differences = np.cumsum(sorted_steps[:, :-1], axis=1)  # (chunk, s + s' - 1)
+        # tied draws leave a gap of 0, so their order in the pool does not matter
+        gaps = np.diff(sorted_draws, axis=1)  # (chunk, s + s' - 1)
+        distances[pair_datasets, pair_parameters] = np.einsum('kn,kn->k', np.abs(differences), gaps)
+    return distances / reference_sds  # (b, p)
+
 
 # =====================================================================================
 # the wrapper arm
@@ -144,7 +203,7 @@ def measure_grid(records: efficiency.Records) -> None:
             cell,
             arguments,
             wrapper=wasserstein_with_scipy,
-            own=marginals.wasserstein,
+            own=wasserstein_on_pooled_draws,
             compare=efficiency.measure_gap,
         )
         if cell['weighted']:
@@ -167,7 +226,7 @@ def check_equality(records: efficiency.Records) -> None:
                 posteriors = efficiency.simulate_posterior_seed(kind, seed)
                 arguments = _arrange_samples(posteriors, sizes)
                 gap, within = efficiency.measure_gap(
-                    wasserstein_with_scipy(*arguments), marginals.wasserstein(*arguments)
+                    wasserstein_with_scipy(*arguments), wasserstein_on_pooled_draws(*arguments)
                 )
                 gaps += [gap]
                 all_within &= within
