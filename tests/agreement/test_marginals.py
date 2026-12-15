@@ -58,70 +58,77 @@ SIZES = [
 ]
 
 
-def _measure_w1_with_scipy(
-    candidate: np.ndarray, reference: np.ndarray, weights: np.ndarray | None
-) -> np.ndarray:
+def _measure_w1_with_scipy(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
     """Scipy's W1 of each dataset and parameter in reference SDs."""
     b, _, p = candidate.shape
     distances = np.empty((b, p))
     for dataset in range(b):
-        candidate_weights = None if weights is None else weights[dataset]
         for parameter in range(p):
             distances[dataset, parameter] = wasserstein_distance(
-                candidate[dataset, :, parameter],
-                reference[dataset, :, parameter],
-                u_weights=candidate_weights,
+                candidate[dataset, :, parameter], reference[dataset, :, parameter]
             )
     return distances / np.std(reference, axis=1, ddof=1)  # (b, p)
 
 
-@pytest.mark.parametrize(
-    'weighted', [pytest.param(False, id='unweighted'), pytest.param(True, id='weighted')]
-)
-@pytest.mark.parametrize(('s_candidate', 's_reference', 'tied'), SIZES)
-def test_w1_matches_scipys_distance_per_dataset_and_parameter(
-    s_candidate: int, s_reference: int, tied: bool, weighted: bool
-) -> None:
-    """W1 steps the distribution functions over the pooled draws, whose order differs from
-    scipy's where the sizes differ or draws tie, so it must agree with scipy at those sizes
-    and ties.
-    """
+def _draw_sizes(s_candidate: int, s_reference: int, tied: bool) -> tuple[np.ndarray, np.ndarray]:
+    """A candidate and a reference of 2 datasets of 3 parameters, rounded to integers if `tied`."""
     rng = np.random.default_rng(0)
     candidate = rng.normal(0.5, 2.0, size=(2, s_candidate, 3))  # (b, s, p)
     reference = rng.normal(0.0, 1.0, size=(2, s_reference, 3))  # (b, s', p)
-    weights = rng.exponential(size=(2, s_candidate)) if weighted else None  # (b, s)
     if tied:
-        candidate, reference = np.round(candidate), np.round(reference)
-    distances = marginals.wasserstein(candidate, reference, weights)
-    expected = _measure_w1_with_scipy(candidate, reference, weights)
+        return np.round(candidate), np.round(reference)
+    return candidate, reference
+
+
+@pytest.mark.parametrize(('s_candidate', 's_reference', 'tied'), SIZES)
+def test_w1_matches_scipys_distance_per_dataset_and_parameter(
+    s_candidate: int, s_reference: int, tied: bool
+) -> None:
+    """W1 reads the quantile functions, whose steps differ from scipy's CDFs where the sizes
+    differ or draws tie, so it must agree with scipy at those sizes and ties.
+    """
+    candidate, reference = _draw_sizes(s_candidate, s_reference, tied)
+    distances = marginals.wasserstein(candidate, reference)
+    expected = _measure_w1_with_scipy(candidate, reference)
     np.testing.assert_allclose(distances, expected, rtol=1e-12)
 
 
-def _draw_pairs() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+@pytest.mark.parametrize(('s_candidate', 's_reference', 'tied'), SIZES)
+def test_equal_weights_give_the_unweighted_w1(
+    s_candidate: int, s_reference: int, tied: bool
+) -> None:
+    """W1 reads the quantile functions without weights and scipy's distribution functions with
+    them, so both paths must agree where the weights change nothing.
+    """
+    candidate, reference = _draw_sizes(s_candidate, s_reference, tied)
+    weights = np.full((2, s_candidate), 3.0)  # (b, s)
+    distances = marginals.wasserstein(candidate, reference, weights)
+    np.testing.assert_allclose(distances, marginals.wasserstein(candidate, reference), rtol=1e-12)
+
+
+def _draw_pairs() -> tuple[np.ndarray, np.ndarray]:
     """A candidate of 7 draws and a reference of 11 draws of 2 datasets of 5 parameters, 18 values
-    a pair of a dataset and a parameter, with the candidate's weights.
+    a pair of a dataset and a parameter.
     """
     rng = np.random.default_rng(1)
-    candidate = rng.normal(size=(2, 7, 5))  # (b, s, p)
-    reference = rng.normal(size=(2, 11, 5))  # (b, s', p)
-    return candidate, reference, rng.exponential(size=(2, 7))  # (b, s)
+    return rng.normal(size=(2, 7, 5)), rng.normal(size=(2, 11, 5))  # (b, s, p), (b, s', p)
 
 
 def test_chunks_of_pairs_give_the_w1_of_one_chunk(monkeypatch) -> None:
     """Chunks of 2 of the 10 pairs give each pair the W1 it gets as one chunk,
     also in the chunk of the first dataset's last parameter and the second's first.
     """
-    candidate, reference, weights = _draw_pairs()
-    whole = marginals.wasserstein(candidate, reference, weights)
+    candidate, reference = _draw_pairs()
+    whole = marginals.wasserstein(candidate, reference)
     monkeypatch.setattr(utils, 'CHUNK_VALUES', 40)
-    chunked = marginals.wasserstein(candidate, reference, weights)
+    chunked = marginals.wasserstein(candidate, reference)
     np.testing.assert_array_equal(chunked, whole)
 
 
 @pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
 def test_w1_refuses_a_non_finite_draw_in_a_later_chunk(monkeypatch, value: float) -> None:
     """Chunks of 2 of the 10 pairs put the second dataset's last parameter in the fifth chunk."""
-    candidate, reference, _ = _draw_pairs()
+    candidate, reference = _draw_pairs()
     candidate[1, 3, 4] = value
     monkeypatch.setattr(utils, 'CHUNK_VALUES', 40)
     with pytest.raises(ValueError, match='not finite'):
@@ -170,16 +177,22 @@ NON_FINITE = [
 ]
 
 
+WEIGHTED = [pytest.param(False, id='unweighted'), pytest.param(True, id='weighted')]
+
+
+@pytest.mark.parametrize('weighted', WEIGHTED)
 @pytest.mark.parametrize('metric', PER_PARAMETER)
 @pytest.mark.parametrize(('candidate', 'reference'), NON_FINITE)
 def test_the_metrics_per_parameter_refuse_a_non_finite_draw(
     metric: Metric,
     candidate: np.ndarray,
     reference: np.ndarray,
+    weighted: bool,
 ) -> None:
     """A failed sampler's NaN or infinity yields no score."""
+    weights = np.ones((1, 4)) if weighted else None  # (b, s)
     with pytest.raises(ValueError, match='is not finite'):
-        metric(candidate, reference)
+        metric(candidate, reference, weights)
 
 
 @pytest.mark.parametrize('metric', PER_PARAMETER)
@@ -295,20 +308,22 @@ def test_each_dataset_of_a_batch_scores_as_it_does_alone(metric: Metric) -> None
 
 
 @pytest.mark.filterwarnings('error::RuntimeWarning')
+@pytest.mark.parametrize('weighted', WEIGHTED)
 @pytest.mark.parametrize('value', [0.0, np.nan, np.inf])
 @pytest.mark.parametrize('metric', PER_PARAMETER)
 def test_an_absent_parameter_scores_nan_whatever_the_candidate_holds_there(
-    metric: Metric, value: float
+    metric: Metric, value: float, weighted: bool
 ) -> None:
     """A padded batch marks a parameter absent from a dataset by a reference that is NaN in
     every draw, while a method's padded output may hold anything there, without a warning.
     """
     candidate, reference = _draw_batch()
-    scores = metric(candidate, reference)
+    weights = np.random.default_rng(23).exponential(size=(3, 20)) if weighted else None  # (b, s)
+    scores = metric(candidate, reference, weights)
     padded_candidate, padded_reference = candidate.copy(), reference.copy()
     padded_candidate[1, :, 0] = value
     padded_reference[1, :, 0] = np.nan
-    padded = metric(padded_candidate, padded_reference)
+    padded = metric(padded_candidate, padded_reference, weights)
     expected = scores.copy()
     expected[1, 0] = np.nan
     np.testing.assert_array_equal(padded, expected)
