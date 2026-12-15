@@ -18,11 +18,11 @@ FIXTURES = Path(__file__).parent.parent / 'fixtures'
 
 @st.composite
 def _samples(draw: st.DrawFn) -> tuple[np.ndarray, np.ndarray]:
-    """A candidate and a reference of 5 to 20 whole numbers or NaN on 1 to 3 parameters,
+    """A candidate and a reference of 5 to 20 whole numbers on 1 to 3 parameters,
     so ties are common.
     """
     p = draw(st.integers(1, 3))
-    values = st.integers(-10, 10).map(float) | st.just(np.nan)
+    values = st.integers(-10, 10).map(float)
     candidate = draw(arrays(np.float64, (draw(st.integers(5, 20)), p), elements=values))
     reference = draw(arrays(np.float64, (draw(st.integers(5, 20)), p), elements=values))
     return candidate, reference
@@ -46,9 +46,9 @@ def test_samples_disjoint_on_every_parameter_score_a_c2st_of_1(
     A parameter on which the samples overlap would lower C2ST, since a tree may split on it alone.
     """
     rng = np.random.default_rng(0)
-    candidate = rng.random((60, 2))  # (s, p)
-    reference = rng.random((40, 2)) + 2.0  # (s', p)
-    assert joint.c2st(candidate, reference, rng, classifier) == 1.0
+    candidate = rng.random((1, 60, 2))  # (b, s, p)
+    reference = rng.random((1, 40, 2)) + 2.0  # (b, s', p)
+    assert joint.c2st(candidate, reference, rng, classifier=classifier).tolist() == [1.0]
 
 
 @pytest.mark.parametrize('classifier', CLASSIFIERS)
@@ -59,27 +59,114 @@ def test_two_samples_of_one_distribution_score_a_c2st_near_half(
     since the AUC compares each reference draw with each candidate draw.
     """
     rng = np.random.default_rng(1)
-    candidate = rng.standard_normal((150, 3))  # (s, p)
-    reference = rng.standard_normal((100, 3))  # (s', p)
-    assert joint.c2st(candidate, reference, rng, classifier) == pytest.approx(0.5, abs=0.1)
+    candidate = rng.standard_normal((1, 150, 3))  # (b, s, p)
+    reference = rng.standard_normal((1, 100, 3))  # (b, s', p)
+    auc = joint.c2st(candidate, reference, rng, classifier=classifier)
+    assert auc == pytest.approx([0.5], abs=0.1)
 
 
 def test_the_mlp_detects_a_shift_at_unequal_sizes() -> None:
     """A shift of 1 SD allows an AUC of at most Φ(1/√2) ≈ 0.76, at four draws to one too."""
     rng = np.random.default_rng(8)
-    candidate = rng.standard_normal((2000, 2))  # (s, p)
-    reference = rng.standard_normal((500, 2)) + np.array([1.0, 0.0])  # (s', p)
-    assert joint.c2st(candidate, reference, rng, 'mlp') > 0.7
+    candidate = rng.standard_normal((1, 2000, 2))  # (b, s, p)
+    reference = rng.standard_normal((1, 500, 2)) + np.array([1.0, 0.0])  # (b, s', p)
+    assert joint.c2st(candidate, reference, rng, classifier='mlp')[0] > 0.7
 
 
 def test_one_generator_seed_gives_one_c2st() -> None:
     """The generator seeds the forest and the folds, so another seed gives another C2ST."""
     rng = np.random.default_rng(2)
-    candidate, reference = rng.standard_normal((60, 3)), rng.standard_normal((40, 3))
-    first = joint.c2st(candidate, reference, np.random.default_rng(3))
-    again = joint.c2st(candidate, reference, np.random.default_rng(3))
-    other = joint.c2st(candidate, reference, np.random.default_rng(4))
+    candidate, reference = rng.standard_normal((1, 60, 3)), rng.standard_normal((1, 40, 3))
+    first = joint.c2st(candidate, reference, np.random.default_rng(3))[0]
+    again = joint.c2st(candidate, reference, np.random.default_rng(3))[0]
+    other = joint.c2st(candidate, reference, np.random.default_rng(4))[0]
     assert first == again != other
+
+
+EQUAL_WEIGHTS = [
+    pytest.param(1.0, id='all ones'),
+    pytest.param(0.1, id='all 0.1, whose mean differs from 0.1 by roundoff'),
+]
+
+
+@pytest.mark.parametrize('classifier', CLASSIFIERS)
+@pytest.mark.parametrize('weight', EQUAL_WEIGHTS)
+def test_equal_weights_reproduce_the_unweighted_c2st(
+    weight: float, classifier: joint.Classifier
+) -> None:
+    """A caller need not branch on whether its method weights its draws.
+    The forest draws another bootstrap once it gets weights, so equal weights must not reach it.
+    The sizes differ, so the perceptron weighs each sample by the inverse of its size.
+    """
+    rng = np.random.default_rng(9)
+    candidate = rng.standard_normal((1, 60, 2))  # (b, s, p)
+    reference = rng.standard_normal((1, 40, 2)) + 0.5  # (b, s', p)
+    weights = np.full((1, 60), weight)  # (b, s)
+    weighted = joint.c2st(candidate, reference, np.random.default_rng(10), weights, classifier)
+    unweighted = joint.c2st(candidate, reference, np.random.default_rng(10), classifier=classifier)
+    assert weighted.tolist() == unweighted.tolist()
+
+
+@pytest.mark.parametrize('classifier', CLASSIFIERS)
+def test_draws_of_weight_0_neither_train_the_classifier_nor_count_in_the_auc(
+    classifier: joint.Classifier,
+) -> None:
+    """Candidate draws of weight 0 crowd the lower half of the reference three to one,
+    and the other candidate draws share the upper half with the rest of the reference.
+    Fit and scored on the weights, the classifier ranks each lower reference draw above each
+    candidate draw and cannot tell the upper halves apart, an AUC of 1/2 · 1 + 1/2 · 1/2 = 3/4.
+    Without the weights in the fit or in the AUC, both classifiers score below 0.4 here.
+    """
+    rng = np.random.default_rng(11)
+    crowd = rng.random((1, 600, 1))  # (b, s, p)
+    candidate = np.concatenate([crowd, rng.random((1, 200, 1)) + 2.0], axis=1)  # (b, s, p)
+    reference = np.concatenate([rng.random((1, 200, 1)), rng.random((1, 200, 1)) + 2.0], axis=1)
+    weights = np.repeat([[0.0, 1.0]], [600, 200], axis=1)  # (b, s)
+    auc = joint.c2st(candidate, reference, rng, weights, classifier)
+    assert auc == pytest.approx([0.75], abs=0.05)
+
+
+# the forest's half fits ten forests on two datasets
+@pytest.mark.slow
+@pytest.mark.parametrize('classifier', CLASSIFIERS)
+def test_two_datasets_score_as_they_do_in_sequence_on_one_generator(
+    classifier: joint.Classifier,
+) -> None:
+    """Each dataset draws its classifier's seed and then its folds' from the caller's generator,
+    so a batch scores as its datasets do one at a time, each on its own weights.
+    """
+    rng = np.random.default_rng(12)
+    candidate = rng.standard_normal((2, 60, 2))  # (b, s, p)
+    reference = rng.standard_normal((2, 40, 2)) + np.array([[[0.0]], [[0.5]]])  # (b, s', p)
+    weights = rng.random((2, 60))  # (b, s)
+    batch = joint.c2st(candidate, reference, np.random.default_rng(13), weights, classifier)
+    in_turn = np.random.default_rng(13)
+    first = joint.c2st(candidate[:1], reference[:1], in_turn, weights[:1], classifier)
+    second = joint.c2st(candidate[1:], reference[1:], in_turn, weights[1:], classifier)
+    assert batch.tolist() == first.tolist() + second.tolist()
+
+
+@pytest.mark.parametrize('classifier', CLASSIFIERS)
+def test_a_padded_dataset_scores_as_the_dataset_without_its_absent_parameter(
+    classifier: joint.Classifier,
+) -> None:
+    """A reference that is NaN in every draw marks its parameter absent,
+    so the candidate's draws there, shifted by 3 SDs, carry no signal.
+    The absent column is dropped, not tied, since it would move the forest's features per split
+    and the perceptron's initial weights.
+    """
+    rng = np.random.default_rng(14)
+    candidate = rng.standard_normal((1, 60, 3)) + np.array([0.0, 3.0, 0.0])  # (b, s, p)
+    reference = rng.standard_normal((1, 40, 3))  # (b, s', p)
+    reference[:, :, 1] = np.nan
+    padded = joint.c2st(candidate, reference, np.random.default_rng(15), classifier=classifier)
+    unpadded = joint.c2st(
+        np.delete(candidate, 1, axis=2),
+        np.delete(reference, 1, axis=2),
+        np.random.default_rng(15),
+        classifier=classifier,
+    )
+    assert padded.tolist() == unpadded.tolist()
 
 
 # the arguments that name each classifier (the forest's none, since it is the default)
@@ -104,8 +191,8 @@ def test_c2st_returns_the_forms_experiments_auc_on_the_stored_samples(
     """
     stored = np.load(FIXTURES / 'c2st.npz')
     rng = np.random.default_rng(int(stored['seed']))
-    auc = joint.c2st(stored['candidate'], stored['reference'], rng, **arguments)
-    assert auc == pytest.approx(stored[classifier], abs=tolerance)
+    auc = joint.c2st(stored['candidate'][None], stored['reference'][None], rng, **arguments)
+    assert auc == pytest.approx([float(stored[classifier])], abs=tolerance)
 
 
 def test_the_mlps_c2st_warns_about_nothing() -> None:
@@ -113,34 +200,57 @@ def test_the_mlps_c2st_warns_about_nothing() -> None:
     which is the tuned setting and no failure to converge.
     """
     rng = np.random.default_rng(1)
-    candidate = rng.standard_normal((150, 3))  # (s, p)
-    reference = rng.standard_normal((100, 3))  # (s', p)
+    candidate = rng.standard_normal((1, 150, 3))  # (b, s, p)
+    reference = rng.standard_normal((1, 100, 3))  # (b, s', p)
     with warnings.catch_warnings():
         warnings.simplefilter('error')
-        joint.c2st(candidate, reference, rng, 'mlp')
+        joint.c2st(candidate, reference, rng, classifier='mlp')
 
 
-def _filled(sample: np.ndarray, value: float) -> np.ndarray:
-    """The sample with each missing value set to `value`."""
-    return np.where(np.isnan(sample), value, sample)
+# a candidate and a reference of 10 draws of 2 parameters, which each refusal spoils one way
+CANDIDATE, REFERENCE = np.random.default_rng(5).standard_normal((2, 1, 10, 2))  # (b, s, p) each
 
 
-def test_c2st_ranks_a_missing_value_below_every_value() -> None:
-    """A fifth of the first parameter is missing in both samples, which differ on it by 1 SD.
-    Filling the gaps above every value instead scores differently,
-    so the samples tell the two apart.
-    """
-    rng = np.random.default_rng(5)
-    candidate = rng.standard_normal((60, 2))  # (s, p)
-    reference = rng.standard_normal((40, 2)) + np.array([1.0, 0.0])  # (s', p)
-    candidate[rng.random(60) < 0.2, 0] = np.nan
-    reference[rng.random(40) < 0.2, 0] = np.nan
-    missing = joint.c2st(candidate, reference, np.random.default_rng(6))
-    below = joint.c2st(
-        _filled(candidate, -10.0), _filled(reference, -10.0), np.random.default_rng(6)
-    )
-    above = joint.c2st(_filled(candidate, 10.0), _filled(reference, 10.0), np.random.default_rng(6))
-    assert missing == below != above
+def _spoiled(sample: np.ndarray, value: float) -> np.ndarray:
+    """The sample with one draw of its second parameter set to `value`."""
+    spoiled = sample.copy()
+    spoiled[0, 3, 1] = value
+    return spoiled
+
+
+REFUSALS = [
+    pytest.param(_spoiled(CANDIDATE, np.nan), REFERENCE, None, 'not finite', id='a missing draw'),
+    pytest.param(_spoiled(CANDIDATE, np.inf), REFERENCE, None, 'not finite', id='an infinite draw'),
+    pytest.param(
+        CANDIDATE,
+        _spoiled(REFERENCE, np.nan),
+        None,
+        'not finite',
+        id='a reference missing only some draws, which leaves its parameter present',
+    ),
+    pytest.param(
+        CANDIDATE, REFERENCE, np.array([[-1.0] + [1.0] * 9]), 'negative', id='a negative weight'
+    ),
+    pytest.param(
+        CANDIDATE, REFERENCE[:, :, :1], None, 'parameters', id='a reference of one parameter'
+    ),
+    pytest.param(
+        np.concatenate([CANDIDATE, CANDIDATE]),
+        REFERENCE,
+        None,
+        'datasets',
+        id='a candidate of two datasets',
+    ),
+]
+
+
+@pytest.mark.parametrize(('candidate', 'reference', 'weights', 'message'), REFUSALS)
+def test_c2st_refuses_samples_it_cannot_score(
+    candidate: np.ndarray, reference: np.ndarray, weights: np.ndarray | None, message: str
+) -> None:
+    """A failed sampler's draw, invalid weights or a mismatched slice yields no AUC."""
+    with pytest.raises(ValueError, match=message):
+        joint.c2st(candidate, reference, np.random.default_rng(6), weights)
 
 
 # each example fits ten forests, so a few suffice
@@ -150,10 +260,10 @@ def test_c2st_ranks_a_missing_value_below_every_value() -> None:
 def test_a_monotone_transform_leaves_c2st_unchanged(
     samples: tuple[np.ndarray, np.ndarray], transform: np.ufunc
 ) -> None:
-    """The forest sees only the pooled ranks,
-    which a monotone transform keeps, missing values included.
-    """
+    """The forest sees only the pooled ranks, which a monotone transform keeps."""
     candidate, reference = samples
-    before = joint.c2st(candidate, reference, np.random.default_rng(7))
-    after = joint.c2st(transform(candidate), transform(reference), np.random.default_rng(7))
-    assert before == after
+    before = joint.c2st(candidate[None], reference[None], np.random.default_rng(7))
+    after = joint.c2st(
+        transform(candidate)[None], transform(reference)[None], np.random.default_rng(7)
+    )
+    assert before.tolist() == after.tolist()
