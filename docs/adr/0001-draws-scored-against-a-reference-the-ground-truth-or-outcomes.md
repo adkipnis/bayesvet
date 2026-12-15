@@ -163,11 +163,10 @@ importance-sampled candidate by its weights, without resampling it.
   whether MCMC or variational inference (VI) drew it.
 - **Moments:** the mean difference and the sigma ratio read the candidate's weighted mean and SD,
   as correctness does.
-- **W1:** W1 sums the area between the empirical distribution functions of both samples over their
-  pooled sorted draws. Each candidate draw raises the candidate's function by its weight, and each
-  reference draw raises the reference's by 1/s'. This one path replaces the quantile functions of
-  the amendment of 2026-12-13, and the unweighted numbers move by roundoff. It stays our own code,
-  since it runs faster than scipy's weighted `wasserstein_distance`.
+- **W1:** without weights, W1 keeps the area between the quantile functions of the amendment of
+  2026-12-13, and its numbers do not move. With weights, it calls scipy's `wasserstein_distance`
+  per dataset and parameter, whose distribution function of the candidate steps by each draw's
+  weight. Equal weights give the unweighted W1 up to roundoff.
 - **C2ST:** the classifier fits on the candidate's weights, and the AUC of each held-out fold counts
   each candidate draw by its weight. The weights keep their present scale: the forest's average 1,
   and the perceptron's give both samples equal totals. Equal weights reproduce the unweighted C2ST.
@@ -194,7 +193,11 @@ importance-sampled candidate by its weights, without resampling it.
   - The chain-split and random-split nulls read only the reference, so a caller can freeze them per
     problem. Both measure the noise of half the reference's draws, while a weighted candidate's
     noise is that of its effective sample size.
-  - On 512 datasets of 2 to 198 parameters, W1's one path ran 2.8 to 3.5 times faster than scipy's
-    weighted `wasserstein_distance`, weighted or not, but it took 0.5 to 2.7 times the time of the
-    quantile functions on unweighted draws
-    ([the efficiency study](../../experiments/efficiency/efficiency.ipynb)).
+  - Weights move the candidate's quantile levels apart in each dataset and parameter, so W1 cannot
+    share one grid of levels across them. One path for both, the area between the distribution
+    functions over the pooled sorted draws, ran 2.8 to 3.5 times faster than scipy on 512 datasets
+    of 2 to 198 parameters, but it took 0.5 to 2.7 times the time of the quantile functions on
+    unweighted draws ([the efficiency study](../../experiments/efficiency/efficiency.ipynb)).
+  - No null passes weights, so a weighted W1 runs once per scoring, while the nulls run the
+    quantile functions. Scipy's loop costs time only there, and it keeps a second algorithm out of
+    the code to review.
