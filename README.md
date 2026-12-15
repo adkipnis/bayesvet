@@ -21,20 +21,22 @@ BayesVet is built for efficiently evaluating Bayesian inference methods over man
 ## Panels
 
 **Agreement** offers the Wasserstein-1 distance, the mean difference, the sigma ratio and a
-classifier two-sample test (C2ST). A null from chain splits or permutations gives each its floor.
+classifier two-sample test (C2ST). A null from chain splits, random splits or permutations gives
+each its floor.
 
 ```python
 import numpy as np
 from bayesvet import agreement, nulls
 
 rng = np.random.default_rng(0)
-chains = rng.normal(size=(4, 500, 2))  # a reference sampler: 4 chains of 500 draws, 2 params
-reference = np.concatenate(chains)
-candidate = rng.normal(0.2, 1.2, size=(1000, 2))  # a method's draws (shifted and too wide)
+# a reference sampler on 3 datasets: 4 chains of 500 draws of 2 params each
+chains = rng.normal(size=(3, 4, 500, 2))
+reference = chains.reshape(3, 2000, 2)
+candidate = rng.normal(0.2, 1.2, size=(3, 1000, 2))  # a method's draws (shifted and too wide)
 
-agreement.wasserstein(candidate, reference)  # [0.27 0.27], in reference SDs
-nulls.chain_split_null(agreement.wasserstein, chains)  # [0.06 0.06], the floor for reference
-agreement.c2st(candidate, reference, rng)  # AUC = 0.56, consolidating the difference
+agreement.wasserstein(candidate, reference)  # [[0.25 0.24] ...], in reference SDs
+nulls.chain_split_null(agreement.wasserstein, chains)  # [[0.06 0.06] ...], the floor for reference
+agreement.c2st(candidate, reference, rng)  # AUC = [0.56 0.57 0.55], consolidating the difference
 ```
 
 **Correctness** offers simulation-based calibration (SBC) with simultaneous bands, the coverage of
