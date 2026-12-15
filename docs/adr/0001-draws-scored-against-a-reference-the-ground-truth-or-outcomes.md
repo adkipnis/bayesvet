@@ -140,3 +140,13 @@ On 2026-12-14, a [retune on two folds grouped by table](https://github.com/adkip
   permutation null calls W1 200 times. On one posterior of 2 to 198 parameters at 1,000 and
   4,000 draws, our W1 ran 2.13 to 6.66 times faster, with its memory within the chunk floor
   ([the efficiency study](../../experiments/efficiency/efficiency.ipynb)).
+
+## Amendment 2026-12-15: no ensemble of C2ST's classifiers
+
+- **Decision:** C2ST keeps its two classifiers, and an ensemble of both does not join them. A
+  [run on suite 1.1](../../experiments/ensemble/README.md) tested the ensemble against each
+  classifier by rules fixed before its first result, and the ensemble was dropped. The ensemble
+  averaged the probabilities of both classifiers, not their labels (a hard vote), since the AUC of
+  labels is the balanced accuracy, which this ADR rejected as C2ST's statistic (option 7).
+- **Why:** The ensemble was not at least as good as the better classifier on every change in the
+  suite, since the forest beat it on three.
