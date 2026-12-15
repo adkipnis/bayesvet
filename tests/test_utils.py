@@ -170,3 +170,18 @@ def test_the_draws_of_an_absent_parameter_are_not_refused(measure) -> None:
     absent = np.zeros((5, 3), dtype=bool)  # (b, p)
     absent[2, 1] = True
     measure(draws, WEIGHTS, absent)
+
+
+def test_chunks_of_shortlisted_parameters_find_the_absent_ones(monkeypatch) -> None:
+    """Chunks of 1 of the 3 parameters whose first draw is NaN mark absent only the two whose every
+    draw is NaN.
+    """
+    draws = DRAWS.copy()
+    draws[0, :, 1] = np.nan
+    draws[3, :, 2] = np.nan
+    draws[4, 0, 0] = np.nan
+    monkeypatch.setattr(utils, 'CHUNK_VALUES', 20)
+    expected = np.zeros((5, 3), dtype=bool)  # (b, p)
+    expected[0, 1] = True
+    expected[3, 2] = True
+    np.testing.assert_array_equal(utils.find_absent_in_draws(draws), expected)
