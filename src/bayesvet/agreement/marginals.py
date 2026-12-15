@@ -29,13 +29,13 @@ correlation       measures how faithfully the candidate's posterior means follow
 from __future__ import annotations
 
 import numpy as np
+from scipy.stats import wasserstein_distance
 
 from bayesvet.utils import (
     correlate,
     find_absent_in_draws,
     measure_mean,
     measure_moments,
-    normalize_weights,
     split_chunks,
 )
 
@@ -94,49 +94,125 @@ def wasserstein(
     Note that it equals the absolute mean difference for a pure shift.
 
     W1 is the area between the ECDFs of the candidate and the reference.
-    W1 = ∫|F_c(x) - F_r(x)| dx, with F_c the weighted ECDF of the candidate's draws and F_r the
-    ECDF of the reference's (Ramdas et al., 2017, https://arxiv.org/abs/1509.02237).
+    W1 = ∫|F_c(x) - F_r(x)| dx, with F_{c,r} the empirical CDFs of the draws, the candidate's
+    weighted by its normalized weights.
+    Equivalently, W1 = ∫_0^1 |Q_c(τ) - Q_r(τ)| dτ, with Q_{c,r} their quantile functions
+    (Ramdas et al., 2017, https://arxiv.org/abs/1509.02237).
     """
     _refuse_different_shapes(candidate, reference)
     absent = find_absent_in_draws(reference)  # (b, p)
     _, reference_sds = measure_moments(reference, absent=absent)  # (b, p)
-    b, s_candidate, _ = candidate.shape
-    s_reference = reference.shape[1]
-    # each candidate draw steps F_c - F_r up by its weight, each reference draw down by 1/s'
-    candidate_steps = normalize_weights(weights, (b, s_candidate))  # (b, s)
     distances = np.full(absent.shape, np.nan)  # (b, p)
     # an absent parameter's pair of a dataset and a parameter is never read
     datasets, parameters = np.nonzero(~absent)  # (pairs,), (pairs,)
+    # the weights move the candidate's quantile levels apart in each pair, so only unweighted
+    # draws share one grid of levels
+    if weights is None:
+        distances[datasets, parameters] = _measure_quantile_areas(
+            candidate, reference, datasets, parameters
+        )
+    else:
+        distances[datasets, parameters] = _measure_weighted_areas(
+            candidate, reference, weights, absent, datasets, parameters
+        )
+    return distances / reference_sds  # (b, p)
+
+
+def _measure_quantile_areas(
+    candidate: np.ndarray,  # (b, s, p)
+    reference: np.ndarray,  # (b, s', p)
+    datasets: np.ndarray,  # (pairs,)
+    parameters: np.ndarray,  # (pairs,)
+) -> np.ndarray:
+    """Returns W1 of each pair of a dataset and a parameter as the area between the quantile
+    functions of the candidate and the reference.
+    """
+    s_candidate = candidate.shape[1]
+    s_reference = reference.shape[1]
+    distances = np.empty(len(datasets))  # (pairs,)
+    # to get the area between both quantile functions, they must be on common intervals
+    i_candidate, i_reference, widths = _align_quantile_functions(s_candidate, s_reference)
     for chunk in split_chunks(len(datasets), s_candidate + s_reference):
         pair_datasets, pair_parameters = datasets[chunk], parameters[chunk]
-        # advanced indices around a slice put the pairs first
-        pooled = np.concatenate(
-            [
-                candidate[pair_datasets, :, pair_parameters],
-                reference[pair_datasets, :, pair_parameters],
-            ],
-            axis=1,
-        )  # (chunk, s + s')
-        steps = np.concatenate(
-            [
-                candidate_steps[pair_datasets],
-                np.full((len(pair_datasets), s_reference), -1 / s_reference),
-            ],
-            axis=1,
-        )  # (chunk, s + s')
-        # sort the pooled draws and carry their steps along
-        order = np.argsort(pooled, axis=1)  # (chunk, s + s')
-        sorted_draws = np.take_along_axis(pooled, order, axis=1)  # (chunk, s + s')
-        # a NaN sorts last, so the ends hold any non-finite draw (the reference's raised above)
-        if not np.all(np.isfinite(sorted_draws[:, [0, -1]])):
+        # sort draws for the quantile functions and ensure they're finite
+        candidate_ordered = _sort_pairs(candidate, pair_datasets, pair_parameters)  # (chunk, s)
+        reference_ordered = _sort_pairs(reference, pair_datasets, pair_parameters)  # (chunk, s')
+        if not np.all(np.isfinite(candidate_ordered[:, [0, -1]])):
             raise ValueError('a draw of the candidate is not finite')
-        sorted_steps = np.take_along_axis(steps, order, axis=1)  # (chunk, s + s')
-        # F_c - F_r just after each pooled draw, constant up to the next one
-        differences = np.cumsum(sorted_steps[:, :-1], axis=1)  # (chunk, s + s' - 1)
-        # tied draws leave a gap of 0, so their order in the pool does not matter
-        gaps = np.diff(sorted_draws, axis=1)  # (chunk, s + s' - 1)
-        distances[pair_datasets, pair_parameters] = np.einsum('kn,kn->k', np.abs(differences), gaps)
-    return distances / reference_sds  # (b, p)
+        # gather the values for both quantile functions by indexing
+        candidate_quantiles = candidate_ordered[:, i_candidate]  # (chunk, u)
+        reference_quantiles = reference_ordered[:, i_reference]  # (chunk, u)
+        # get Q_c - Q_r on each interval (row by row, so chunking doesn't change W1)
+        differences = np.subtract(candidate_quantiles, reference_quantiles, order='C')  # (chunk, u)
+        gaps = np.abs(differences, out=differences)  # (chunk, u)
+        # finally, get the area of rectangles between both quantile functions
+        distances[chunk] = np.einsum('ku,u->k', gaps, widths)
+    return distances  # (pairs,)
+
+
+def _align_quantile_functions(
+    s_candidate: int, s_reference: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """We want to calculate the exact area between both quantile functions for W1.
+    This function aligns the quantile functions of the candidate and the reference to be defined
+    on a common set of intervals. Per common interval, we return the index of the corresponding
+    draw of each quantile function, as well as the width of that interval.
+
+    The quantile function of s sorted draws maps the probability levels in ((i - 1)/s, i/s] to
+    the i-th draw. We partition [0, 1] at the levels i/s and j/s' of the candidate's and the
+    reference's quantile functions, which leaves the minimal set of intervals on which both are
+    constant. Thus, the area between them reduces to a sum of rectangles.
+    """
+    # we first need to partition [0, 1] into s·s' equal units
+    # a candidate bin of width 1/s then has to span s' units on [0, 1]
+    candidate_levels = np.arange(1, s_candidate + 1) * s_reference  # (s,)
+    reference_levels = np.arange(1, s_reference + 1) * s_candidate  # (s',)
+    # the probability levels are thus whole units
+    # now take the u unique levels at which either of the quantile functions has a step
+    common_levels = np.union1d(candidate_levels, reference_levels)  # (u,)
+    # from the common levels we can recover the corresponding indices exactly
+    # - 1 makes a level that ends a bin stay in that bin
+    i_candidate = (common_levels - 1) // s_reference  # (u,)
+    i_reference = (common_levels - 1) // s_candidate  # (u,)
+    # the interval widths are simply the normalized deltas between the levels
+    widths = np.diff(common_levels, prepend=0) / (s_candidate * s_reference)  # (u,)
+    return i_candidate, i_reference, widths  # (u,) each
+
+
+def _sort_pairs(
+    draws: np.ndarray,  # (b, s, p)
+    datasets: np.ndarray,  # (chunk,)
+    parameters: np.ndarray,  # (chunk,)
+) -> np.ndarray:
+    """Returns each pair's draws in ascending order as a row."""
+    # advanced indices around a slice put the pairs first, in a copy of their own
+    rows = draws[datasets, :, parameters]  # (chunk, s)
+    rows.sort()
+    return rows  # (chunk, s)
+
+
+def _measure_weighted_areas(
+    candidate: np.ndarray,  # (b, s, p)
+    reference: np.ndarray,  # (b, s', p)
+    weights: np.ndarray,  # (b, s)
+    absent: np.ndarray,  # (b, p)
+    datasets: np.ndarray,  # (pairs,)
+    parameters: np.ndarray,  # (pairs,)
+) -> np.ndarray:
+    """Returns W1 of each pair of a dataset and a parameter through scipy's
+    `wasserstein_distance`, with the candidate's distribution function weighted.
+    """
+    # the mean refuses a non-finite draw of a present parameter and invalid weights,
+    # which scipy would score or refuse otherwise
+    measure_mean(candidate, weights, absent)
+    distances = np.empty(len(datasets))  # (pairs,)
+    for pair, (dataset, parameter) in enumerate(zip(datasets, parameters, strict=True)):
+        distances[pair] = wasserstein_distance(
+            candidate[dataset, :, parameter],
+            reference[dataset, :, parameter],
+            u_weights=weights[dataset],
+        )
+    return distances  # (pairs,)
 
 
 # =====================================================================================
