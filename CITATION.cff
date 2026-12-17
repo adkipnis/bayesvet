@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: If you use BayesVet, please cite it as below.
-title: 'BayesVet: evaluation tools for posterior samples'
+title: 'BayesVet: evaluating Bayesian inference methods by their posterior samples'
 authors:
   - family-names: Kipnis
     given-names: Alex
