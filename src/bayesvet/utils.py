@@ -101,7 +101,8 @@ def measure_moments(
     absent: np.ndarray | bool = False,  # (..., p)
 ) -> tuple[np.ndarray, np.ndarray]:
     """Returns the weighted mean and SD over s draws.
-    If weights are supplied, the SD divides the weighted sum of squares by 1 - Σw² for normalized w.
+    If weights are supplied, the SD divides the weighted sum of squares by 1 - Σw²
+    for normalized w.
     See https://www.gnu.org/software/gsl/doc/html/statistics.html.
     Raises if a draw of a parameter that is not `absent` is NaN or infinite.
     """
@@ -125,7 +126,7 @@ def correlate(
 
 
 # =====================================================================================
-# absent parameters and outcomes
+# absent parameters and outcomes, refused inputs
 # =====================================================================================
 
 
@@ -149,7 +150,8 @@ def find_absent_in_draws(
     absent = np.isnan(draws[:, 0])  # (b, p)
     datasets, parameters = np.nonzero(absent)  # (shortlisted,), (shortlisted,)
     for chunk in split_chunks(len(datasets), draws.shape[1]):
-        chunk_datasets, chunk_parameters = datasets[chunk], parameters[chunk]
+        chunk_datasets = datasets[chunk]
+        chunk_parameters = parameters[chunk]
         # advanced indices around a slice put the shortlisted parameters first
         shortlisted = draws[chunk_datasets, :, chunk_parameters]  # (chunk, s)
         absent[chunk_datasets, chunk_parameters] = np.isnan(shortlisted).all(axis=-1)
