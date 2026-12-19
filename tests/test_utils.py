@@ -1,5 +1,5 @@
-"""The utils module's seams: each posterior's weighted mean and SD, and the weights and draws
-it refuses.
+"""The utils module's seams: each posterior's weighted mean and SD, the weights and draws it
+refuses, and the absent parameters it finds in draws.
 """
 
 from __future__ import annotations
@@ -104,7 +104,7 @@ def test_a_non_finite_draw_of_a_present_parameter_raises(value: float) -> None:
 
 
 # =====================================================================================
-# chunks of datasets
+# chunks
 # =====================================================================================
 
 DRAWS = np.random.default_rng(1).standard_normal((5, 20, 3))  # (b, s, p)
@@ -162,11 +162,15 @@ def test_a_nan_draw_of_weight_0_raises(measure) -> None:
         measure(draws, weights)
 
 
+@pytest.mark.filterwarnings('error::RuntimeWarning')
 @pytest.mark.parametrize('measure', MOMENTS)
-def test_the_draws_of_an_absent_parameter_are_not_refused(measure) -> None:
-    """They may be a network's output for a parameter the dataset lacks, here with one NaN."""
+@pytest.mark.parametrize('value', [np.nan, np.inf])
+def test_the_draws_of_an_absent_parameter_are_not_refused(measure, value: float) -> None:
+    """They may be a network's output for a parameter the dataset lacks, here with one NaN or
+    infinite draw, and pass without a warning.
+    """
     draws = DRAWS.copy()
-    draws[2, 7, 1] = np.nan
+    draws[2, 7, 1] = value
     absent = np.zeros((5, 3), dtype=bool)  # (b, p)
     absent[2, 1] = True
     measure(draws, WEIGHTS, absent)
