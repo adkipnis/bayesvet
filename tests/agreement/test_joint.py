@@ -195,6 +195,30 @@ def test_c2st_returns_the_forms_experiments_auc_on_the_stored_samples(
     assert auc == pytest.approx([float(stored[classifier])], abs=tolerance)
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    'suffix', [pytest.param('', id='unweighted'), pytest.param('_weighted', id='weighted')]
+)
+@pytest.mark.parametrize(('arguments', 'classifier', 'tolerance'), STORED)
+def test_c2st_returns_its_stored_numbers_on_the_posteriors(
+    arguments: dict[str, str], classifier: joint.Classifier, tolerance: float, suffix: str
+) -> None:
+    """Release 0.5.0 scored the first stored posteriors, one with an absent parameter, against
+    their reference once (fixtures/stored.py), so a change of its numbers fails before a minor
+    release. Each classifier keeps the tolerance of the stored samples, which covers the forest's
+    tie-breaking on other CPUs.
+    """
+    stored = np.load(FIXTURES / 'stored.npz')
+    expected = stored[f'agreement_c2st_{classifier}{suffix}']
+    datasets = len(expected)
+    weights = stored['weights'][:datasets] if suffix else None
+    rng = np.random.default_rng(int(stored['seed']))
+    aucs = joint.c2st(
+        stored['draws'][:datasets], stored['reference'][:datasets], rng, weights, **arguments
+    )
+    np.testing.assert_allclose(aucs, expected, rtol=0, atol=tolerance)
+
+
 def test_the_mlps_c2st_warns_about_nothing() -> None:
     """On 250 draws, the MLP stops at its cap of 200 epochs in every fold,
     which is the tuned setting and no failure to converge.
