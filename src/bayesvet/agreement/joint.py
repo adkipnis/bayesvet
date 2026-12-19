@@ -8,9 +8,7 @@ between parameters (e.g. a broken correlation). We use a random forest (RF-C2ST)
 multilayer perceptron (MLP-C2ST) as the classifier.
 
 C2ST takes the draws of the candidate and of the reference in b datasets and fits one classifier
-per dataset. The candidate's draws may carry weights (e.g. from importance sampling), which the
-classifier fits on and each fold's AUC counts, and the reference's are unweighted. A parameter
-whose reference draws are all NaN in a dataset is absent there and left out of its classifier.
+per dataset. The candidate's draws may carry weights (e.g. from importance sampling).
 
 The variant that detects each difference best (verdicts in experiments/forms):
 - RF-C2ST: spread, bulk shape, tails and asymmetry, and a stuck chain
@@ -93,7 +91,7 @@ def _measure_auc(
     features = (rankdata(pooled, axis=0) - 0.5) / len(pooled)  # (s + s', p)
     seed = int(rng.integers(2**32))
     folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=int(rng.integers(2**32)))
-    # each candidate draw counts its weight over the candidate's mean weight, each reference draw 1
+    # a candidate draw counts by its weight over the candidate's mean weight, a reference draw by 1
     weighted = bool(np.any(weights != weights[0]))
     if weighted:
         draw_weights = np.concatenate([weights / weights.mean(), np.ones(len(reference))])
