@@ -1,9 +1,8 @@
 """nulls.py defines a score's floor, the score a metric takes when both samples come from one
 distribution.
 
-Each null takes the draws of b datasets, with the draws on axis -2 and the parameters on the last
-axis, and passes them to the metric as one batch. A parameter whose reference draws are all NaN in
-a dataset is absent there, and the metrics per parameter score it NaN in every null.
+Each null takes the draws of b datasets (with the draws on axis -2 and the parameters on axis -1)
+and passes them to the metric as one batch.
 
 There are three variants of the nulls:
 - chain-split null: the chains of a reference sampler scored against each other
@@ -13,10 +12,14 @@ There are three variants of the nulls:
 - permutation null: a metric on random permutations of pooled draws
   (used for independent draws of an unweighted candidate)
 
-Each half of a split null holds half the reference's draws,
-so the floor lies above the noise of a candidate with as many draws as the reference.
-A weighted candidate's noise is that of its effective sample size (ESS),
-Kish's 1/Σw² of its normalized weights w, not that of its s draws.
+Each half of a split null holds half the reference's draws.
+Thus, the floor lies above the noise of a candidate with equally many draws.
+A weighted candidate's noise is based on its effective sample size (ESS),
+measured by Kish's (Σw)²/Σw².
+
+Each null folds the mean difference and the sigma ratio,
+so that deviations in opposite directions don't cancel.
+It recognizes them by identity, so a wrapped one (e.g. via functools.partial) stays unfolded.
 
 contents:
 ---------
@@ -30,7 +33,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import partial
 
 import numpy as np
 
@@ -62,8 +64,8 @@ class Comparison:
     null: np.ndarray  # (permutations, b, p) or (permutations, b)
 
     def __post_init__(self) -> None:
-        # a NaN is never at or above anything, so it would lower the p-value unnoticed,
-        # unless it marks an absent parameter in the statistic and in the whole null together
+        # a NaN in the statistic or the null alone is never at or above anything,
+        # so it would silently lower the p-value
         nan_statistic = np.isnan(self.statistic)  # (b, p) or (b,)
         nan_null = np.isnan(self.null)  # (permutations, b, p) or (permutations, b)
         absent = nan_statistic & nan_null.all(axis=0)  # (b, p) or (b,)
@@ -96,46 +98,40 @@ def chain_split_null(
     metric: Metric,
     chains: np.ndarray,  # (b, 4, s, p)
 ) -> np.ndarray:
-    """The metric's score averaged over the three chain splits of each dataset."""
-    return _average_splits(metric, partial(_split_chains, chains))  # (b, p) or (b,)
+    """The metric's score of half of the reference's chains against the other half, averaged over
+    the ways to split four chains in half.
+
+    null = 1/3 Σ_k M(C_k, R_k), with M the metric, C_k the candidate half (chains 0 and k pooled)
+    and R_k the reference half (the other two chains), for k = 1, 2, 3.
+    """
+    # the halves go into the metric unnamed, so each split is freed once it is scored
+    scores = [metric(*_split_chains(chains, split)) for split in _SPLITS]  # (b, p) or (b,) each
+    return _average_folded(metric, np.stack(scores))  # (b, p) or (b,)
 
 
 def _split_chains(
     chains: np.ndarray,  # (b, 4, s, p)
-    split: int,
+    split: tuple[tuple[int, int], tuple[int, int]],
 ) -> tuple[np.ndarray, np.ndarray]:
-    """One split of four chains two against two, as a (candidate, reference) pair."""
+    """Splits four chains into two halves, as a (candidate, reference) pair."""
     b, c, s, p = chains.shape
     if c != 4:
         raise ValueError(f'the chain splits take four chains, not {c}')
-    candidate_chains, reference_chains = _SPLITS[split]
-    # np.take copies the two chains side by side, so the reshape needs no second copy
+    candidate_chains, reference_chains = split
+    # each half pools its two chains into one sample of 2s draws
     candidate_half = np.take(chains, candidate_chains, axis=1).reshape(b, 2 * s, p)
     reference_half = np.take(chains, reference_chains, axis=1).reshape(b, 2 * s, p)
     return candidate_half, reference_half
-
-
-def _average_splits(
-    metric: Metric,
-    build_split: Callable[[int], tuple[np.ndarray, np.ndarray]],
-) -> np.ndarray:
-    """The metric's score averaged over the splits of the reference into two halves.
-
-    null = 1/K Σ_k M(C_k, R_k), with M the metric and C_k and R_k the candidate and reference
-    halves of the k-th of K splits.
-    """
-    # each split is built for its metric call and dropped after it, so a null holds one split
-    scores = [metric(*build_split(split)) for split in range(len(_SPLITS))]  # (b, p) or (b,) each
-    return _average_folded(metric, np.stack(scores))  # (b, p) or (b,)
 
 
 def _average_folded(
     metric: Metric,
     scores: np.ndarray,  # (K, ...), the K scores stacked on axis 0
 ) -> np.ndarray:
-    """The mean of the metric's K scores, with a signed metric folded so that a departure in
-    either direction raises it. Only the metrics themselves are recognized, so a wrapped signed
-    metric averages its signed scores.
+    """The mean of the metric's K scores. A signed metric's scores are folded first.
+    If we used a naive average, deviations in opposite directions would cancel.
+    To prevent this, the mean difference averages its absolute values,
+    and the sigma ratio its absolute logarithms.
 
     The mean difference takes 1/K Σ_k |M_k| and the sigma ratio exp(1/K Σ_k |log M_k|), with M_k
     the k-th of the metric's K scores.
@@ -158,24 +154,19 @@ def random_split_null(
     rng: np.random.Generator,
 ) -> np.ndarray:
     """The metric's score averaged over three random splits of each dataset's reference draws.
-    Each split permutes the s' draws alike in every dataset,
-    and the candidate half takes the first ⌊s'/2⌋ of them.
+    Each split permutes the s' draws the same way in every dataset.
     """
-    # as many splits as the chain-split null averages, all drawn before the metric scores one,
-    # so that a metric which shares the generator draws after them
     orders = [rng.permutation(reference.shape[1]) for _ in range(len(_SPLITS))]  # (s',) each
-    return _average_splits(metric, partial(_split_randomly, reference, orders))  # (b, p) or (b,)
+    scores = [metric(*_split_randomly(reference, order)) for order in orders]  # (b, p) or (b,) each
+    return _average_folded(metric, np.stack(scores))  # (b, p) or (b,)
 
 
 def _split_randomly(
     reference: np.ndarray,  # (b, s', p)
-    orders: list[np.ndarray],
-    split: int,
+    order: np.ndarray,  # (s',)
 ) -> tuple[np.ndarray, np.ndarray]:
-    """One random split of the reference's draws, as a (candidate, reference) pair."""
-    order = orders[split]  # (s',)
+    """One random half-split of the reference's draws, as a (candidate, reference) pair."""
     half = len(order) // 2
-    # np.take keeps each dataset's draws side by side, as the metrics read them
     candidate_half = np.take(reference, order[:half], axis=1)  # (b, ⌊s'/2⌋, p)
     reference_half = np.take(reference, order[half:], axis=1)  # (b, s' - ⌊s'/2⌋, p)
     return candidate_half, reference_half
@@ -196,8 +187,10 @@ def permutation_null(
     """The metric's score on the draws from the candidate and the reference.
     The null holds the metric's scores on random permutations of the pooled draws,
     each permutation shared by every dataset.
+
     A signed metric's statistic and null are folded as in the split nulls,
-    so that its p-value counts a departure in either direction.
+    so that its p-value counts a deviation in either direction.
+
     It takes no weights, since a weighted candidate's draws come from its proposal and are not
     exchangeable with the reference's. A weighted candidate takes the chain-split null against
     an MCMC reference and the random-split null against a reference of independent draws.
