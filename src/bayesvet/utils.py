@@ -141,9 +141,8 @@ def find_absent_in_targets(
 def find_absent_in_draws(
     draws: np.ndarray,  # (b, s, p)
 ) -> np.ndarray:
-    """Returns a boolean mask, True where a parameter is absent from a dataset,
-    i.e. where all its draws are NaN. Only the parameters whose first draw is NaN
-    are read in full, on chunks of them.
+    """Returns a boolean mask, True where a parameter is absent from a dataset, i.e. where
+    all its draws are NaN. Only the parameters whose first draw is NaN are read in full.
     """
     absent = np.isnan(draws[:, 0])  # (b, p)
     datasets, parameters = np.nonzero(absent)  # (shortlisted,), (shortlisted,)
