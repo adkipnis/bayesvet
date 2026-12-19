@@ -19,17 +19,18 @@ FIXTURES = Path(__file__).parent / 'fixtures'
 INDEXED_CHAINS = np.array([[[[0.0], [1.0]], [[10.0], [11.0]], [[20.0], [21.0]], [[30.0], [31.0]]]])
 
 
-def _listed(splits: tuple[tuple[np.ndarray, np.ndarray], ...]) -> list[tuple[list, list]]:
-    """Each split's candidate and reference half as nested lists."""
-    return [(candidate.tolist(), reference.tolist()) for candidate, reference in splits]
-
-
 def test_four_chains_split_three_ways_with_chain_0_always_in_the_candidate_half() -> None:
     """Each half stacks its chains in index order and their draws in order,
     since C2ST's forest and folds read the rows by position.
     """
-    splits = nulls.split_chains(INDEXED_CHAINS)
-    assert _listed(splits) == [
+    halves = []
+
+    def _record_halves(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
+        halves.append((candidate.tolist(), reference.tolist()))
+        return np.zeros(len(candidate))  # (b,)
+
+    nulls.chain_split_null(_record_halves, INDEXED_CHAINS)
+    assert halves == [
         ([[[0.0], [1.0], [10.0], [11.0]]], [[[20.0], [21.0], [30.0], [31.0]]]),
         ([[[0.0], [1.0], [20.0], [21.0]]], [[[10.0], [11.0], [30.0], [31.0]]]),
         ([[[0.0], [1.0], [30.0], [31.0]]], [[[10.0], [11.0], [20.0], [21.0]]]),
@@ -41,7 +42,7 @@ def test_the_splits_refuse_another_count_of_chains_than_four(count: int) -> None
     """Three chains cannot split two against two, and a fifth would be left out unnoticed."""
     chains = np.zeros((1, count, 2, 1))  # (b, c, s, p)
     with pytest.raises(ValueError, match='four chains'):
-        nulls.split_chains(chains)
+        nulls.chain_split_null(agreement.mean_difference, chains)
 
 
 def _grand_mean_gap(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:

@@ -22,7 +22,6 @@ contents:
 ---------
 Comparison          a statistic, its permutation null and their p-value
 chain_split_null    the floor from the chains of a reference sampler
-split_chains        the three ways to split four chains two against two
 random_split_null   the floor from random halves of a reference's draws
 permutation_null    the statistic against random permutations of the pooled draws
 """
@@ -99,13 +98,6 @@ def chain_split_null(
 ) -> np.ndarray:
     """The metric's score averaged over the three chain splits of each dataset."""
     return _average_splits(metric, partial(_split_chains, chains))  # (b, p) or (b,)
-
-
-def split_chains(
-    chains: np.ndarray,  # (b, 4, s, p)
-) -> tuple[tuple[np.ndarray, np.ndarray], ...]:
-    """The three ways to split four chains two against two, as (candidate, reference) pairs."""
-    return tuple(_split_chains(chains, split) for split in range(len(_SPLITS)))
 
 
 def _split_chains(
