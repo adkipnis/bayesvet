@@ -19,18 +19,26 @@ FIXTURES = Path(__file__).parent / 'fixtures'
 INDEXED_CHAINS = np.array([[[[0.0], [1.0]], [[10.0], [11.0]], [[20.0], [21.0]], [[30.0], [31.0]]]])
 
 
+def _record(
+    candidate: np.ndarray, reference: np.ndarray, calls: list[tuple[np.ndarray, np.ndarray]]
+) -> np.ndarray:
+    """A metric of zeros that records the halves it scores."""
+    calls.append((candidate, reference))
+    return np.zeros(len(candidate))  # (b,)
+
+
+def _listed(calls: list[tuple[np.ndarray, np.ndarray]]) -> list[tuple[list, list]]:
+    """Each recorded split's candidate and reference half as nested lists."""
+    return [(candidate.tolist(), reference.tolist()) for candidate, reference in calls]
+
+
 def test_four_chains_split_three_ways_with_chain_0_always_in_the_candidate_half() -> None:
     """Each half stacks its chains in index order and their draws in order,
     since C2ST's forest and folds read the rows by position.
     """
-    halves = []
-
-    def _record_halves(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
-        halves.append((candidate.tolist(), reference.tolist()))
-        return np.zeros(len(candidate))  # (b,)
-
-    nulls.chain_split_null(_record_halves, INDEXED_CHAINS)
-    assert halves == [
+    calls = []
+    nulls.chain_split_null(partial(_record, calls=calls), INDEXED_CHAINS)
+    assert _listed(calls) == [
         ([[[0.0], [1.0], [10.0], [11.0]]], [[[20.0], [21.0], [30.0], [31.0]]]),
         ([[[0.0], [1.0], [20.0], [21.0]]], [[[10.0], [11.0], [30.0], [31.0]]]),
         ([[[0.0], [1.0], [30.0], [31.0]]], [[[10.0], [11.0], [20.0], [21.0]]]),
@@ -38,7 +46,7 @@ def test_four_chains_split_three_ways_with_chain_0_always_in_the_candidate_half(
 
 
 @pytest.mark.parametrize('count', [pytest.param(3, id='three'), pytest.param(5, id='five')])
-def test_the_splits_refuse_another_count_of_chains_than_four(count: int) -> None:
+def test_the_chain_split_null_refuses_another_count_of_chains_than_four(count: int) -> None:
     """Three chains cannot split two against two, and a fifth would be left out unnoticed."""
     chains = np.zeros((1, count, 2, 1))  # (b, c, s, p)
     with pytest.raises(ValueError, match='four chains'):
@@ -113,14 +121,6 @@ def test_the_chain_split_null_scores_each_dataset_of_a_batch_as_it_does_alone() 
         np.testing.assert_allclose(null[dataset], alone[0], rtol=1e-12)
 
 
-def _record(
-    candidate: np.ndarray, reference: np.ndarray, calls: list[tuple[np.ndarray, np.ndarray]]
-) -> np.ndarray:
-    """A metric of zeros that records the halves it scores."""
-    calls.append((candidate, reference))
-    return np.zeros(len(candidate))  # (b,)
-
-
 def _record_random_splits(reference: np.ndarray, seed: int) -> list[tuple[np.ndarray, np.ndarray]]:
     """The halves the random-split null scores, its permutations from a generator of `seed`."""
     calls = []
@@ -146,6 +146,32 @@ def test_the_random_split_null_splits_one_permutation_shared_by_every_dataset_th
         assert (permuted[1] - permuted[0]).tolist() == [10.0] * 7
         candidate_draws.add(frozenset(candidate[0, :, 0]))
     assert len(candidate_draws) == 3
+
+
+def _record_and_draw(
+    candidate: np.ndarray,
+    reference: np.ndarray,
+    calls: list[tuple[np.ndarray, np.ndarray]],
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """A metric of zeros that records the halves it scores and draws from the generator,
+    as C2ST does.
+    """
+    rng.random()
+    return _record(candidate, reference, calls)
+
+
+def test_the_random_split_null_draws_its_splits_before_a_metric_that_shares_its_generator() -> None:
+    """C2ST shares the null's generator through functools.partial,
+    so the null draws its three permutations before the metric draws,
+    and the splits stay those of the seed alone.
+    """
+    rng = np.random.default_rng(6)
+    calls = []
+    metric = partial(_record_and_draw, calls=calls, rng=rng)
+    nulls.random_split_null(metric, INDEXED_REFERENCE, rng)
+    alone = _record_random_splits(INDEXED_REFERENCE, seed=6)
+    assert _listed(calls) == _listed(alone)
 
 
 def test_the_random_split_null_averages_its_halves_as_the_chain_split_null_does() -> None:
@@ -252,8 +278,8 @@ def test_the_permutation_null_keeps_the_sample_sizes() -> None:
     assert comparison.null.tolist() == [[2, 2]] * 9
 
 
-# the candidate's departure at one parameter of one dataset, as its shift and its scale
-DEPARTURES = [
+# the candidate's deviation at one parameter of one dataset, as its shift and its scale
+DEVIATIONS = [
     pytest.param(agreement.wasserstein, 1.0, 1.0, id='W1: shifted up'),
     pytest.param(agreement.mean_difference, 1.0, 1.0, id='mean difference: shifted up'),
     pytest.param(agreement.mean_difference, -1.0, 1.0, id='mean difference: shifted down'),
@@ -262,25 +288,25 @@ DEPARTURES = [
 ]
 
 
-@pytest.mark.parametrize(('metric', 'shift', 'scale'), DEPARTURES)
-def test_only_the_departed_parameter_of_the_departed_dataset_gets_the_smallest_p_value(
+@pytest.mark.parametrize(('metric', 'shift', 'scale'), DEVIATIONS)
+def test_only_the_deviating_parameter_of_the_deviating_dataset_gets_the_smallest_p_value(
     metric: nulls.Metric, shift: float, scale: float
 ) -> None:
     """Each metric per parameter gets a null and a p-value per dataset and parameter, the smallest
-    1/(N + 1), and a signed metric gets it for a departure in either direction.
+    1/(N + 1), and a signed metric gets it for a deviation in either direction.
     A shuffle that stayed inside each sample would leave the score unmoved, at a p-value of 1.
     """
     rng = np.random.default_rng(1)
-    departed = np.zeros((2, 3), dtype=bool)  # (b, p)
-    departed[1, 1] = True
-    shifts = np.where(departed, shift, 0.0)[:, None, :]  # (b, 1, p)
-    scales = np.where(departed, scale, 1.0)[:, None, :]  # (b, 1, p)
+    deviating = np.zeros((2, 3), dtype=bool)  # (b, p)
+    deviating[1, 1] = True
+    shifts = np.where(deviating, shift, 0.0)[:, None, :]  # (b, 1, p)
+    scales = np.where(deviating, scale, 1.0)[:, None, :]  # (b, 1, p)
     candidate = rng.standard_normal((2, 60, 3)) * scales + shifts  # (b, s, p)
     reference = rng.standard_normal((2, 40, 3))  # (b, s', p)
     comparison = nulls.permutation_null(metric, candidate, reference, rng, permutations=99)
     p_values = comparison.p_value  # (b, p)
-    assert p_values[departed].tolist() == [1 / 100]
-    assert p_values[~departed].min() > 0.01
+    assert p_values[deviating].tolist() == [1 / 100]
+    assert p_values[~deviating].min() > 0.01
 
 
 # one dataset of a candidate at 0 and 1 against a reference at 2 and 4, worked by hand:
