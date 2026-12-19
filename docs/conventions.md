@@ -311,7 +311,7 @@ The words are [`CONTEXT.md`](../CONTEXT.md)'s.
 
 ### Modules
 
-The modules form layers: each arrow points to a module that imports it, and no import points back.
+The modules form layers. Each arrow points to a module that imports it, and no import points back.
 
 ```
 utils -> agreement.joint
@@ -322,42 +322,41 @@ utils -> prediction.likelihood
 utils -> prediction.means
 ```
 
-| module | owns | imported by |
-|---|---|---|
-| `agreement.joint` | how draws are compared with a reference as a whole: C2ST's pooled ranks, one classifier per dataset whose seed and folds' seed it draws in turn, an absent parameter's column left out, and each candidate draw counted by its weight over their mean in the fit and in each fold's AUC, equal weights counted as none | `agreement`'s `__init__` |
-| `agreement.marginals` | how draws are compared with a reference one parameter at a time: the SD unit (ddof=1), an absent parameter's NaN score, whatever the candidate's draws hold, and W1 on chunks of pairs of a dataset and a parameter, as the area between the quantile functions, or under weights between the distribution functions over the pooled sorted draws, with the candidate refused by its sorted ends | `nulls`, `agreement`'s `__init__` |
-| `correctness.calibration` | how posteriors are scored by the ranks of their ground truth: the ranks with a tie counted half, counted in one byte per draw on chunks of datasets, the bands on the ranks' lattice with γ from 2,000 simulations, coverage read off the ranks with an edge counted inside and NaN where no dataset holds the parameter, and the coverage errors' fixed levels | `correctness`'s `__init__`, `prediction.draws` |
-| `correctness.recovery` | how posteriors are scored by their means and SDs against the ground truth: the NRMSE over the ground truth's SD (ddof=1), and the contraction over the caller's prior variance per dataset, unclipped, with the refusal of a present parameter's prior variance that is not positive and finite | `correctness`'s `__init__` |
-| `prediction.likelihood` | how a pointwise log-likelihood is scored: an absent outcome as NaN in every draw, the refusal of NaN in only some draws or of +inf, the log-sum-exp after PyTorch's steps and PSIS after arviz-stats' steps on chunks of outcomes, r_eff = 1, a k̂ it cannot fit as inf, and the refusal in `loo` of fewer than 30 draws or of -inf in a draw of positive weight | `prediction`'s `__init__` |
-| `prediction.draws` | how replications are scored: the empirical CRPS through arviz-stats' `loo_score`, the PIT after `loo_pit`'s steps on chunks of outcomes with ties broken by the caller's generator, coverage read off the PIT by `correctness.calibration`, and the predictive p-value as one minus the fractional rank | `prediction`'s `__init__` |
-| `prediction.means` | how the predictive mean is scored: the weighted mean of the draws, a point prediction as one draw, the RMSE, R² and AUC through scikit-learn per dataset with its NaN for one class or one outcome, R² against the mean of the scored outcomes, and the refusal of a binary outcome other than 0 or 1 | `prediction`'s `__init__` |
-| `nulls` | a score's floor on a batch: the three chain splits with chain 0 in the candidate half, the three random splits with the first ⌊s'/2⌋ draws of a permutation shared by every dataset in the candidate half, the splits' average, every null's fold of the mean difference by its absolute size and of the sigma ratio by its absolute logarithm, the shuffles of the pooled draws at the samples' sizes shared by every dataset, with the candidate's draws at an absent parameter set to NaN before pooling, and `Comparison` with its p-value (k + 1)/(N + 1), NaN where the statistic and the whole null are NaN together, and its refusal of any other NaN | the package's `__init__` |
-| `utils` | the helpers the panels share: the draws on axis -2 and their weights on axis -1, the weights divided by their sum (a weight of 0 dropping its draw) and their refusal on fewer than 2 draws, the mean and SD in one pass over chunks of datasets, each mean over Σw (s without weights, so that a share's mean is an exact k/s) and the SD over Σw - Σw²/Σw (s - 1 without weights), Pearson's r over the datasets where neither value is NaN, an absent parameter or outcome as a NaN that scores NaN, a parameter absent where all its draws are NaN, read in full only where the first one is, each dataset's sum and mean over its present outcomes, the refusal of an infinite ground truth or outcome or of a non-finite draw of a present one, read off the draws' sum or mean, the refusal of a candidate and a reference of different datasets or parameters, and the chunks of 2^20 values that bound a score's memory | `agreement.joint`, `agreement.marginals`, `correctness`, `nulls`, `prediction.draws`, `prediction.likelihood`, `prediction.means` |
+Each module owns one part of the scores, and its docstring states the decisions it takes:
+- **`agreement.joint`:** the joint metric against a reference (C2ST).
+- **`agreement.marginals`:** the metrics per parameter against a reference.
+- **`correctness.calibration`:** the ranks of the ground truth and the scores read off them.
+- **`correctness.recovery`:** the scores of the posterior means and SDs against the ground truth.
+- **`prediction.likelihood`:** the scores of a pointwise log-likelihood.
+- **`prediction.draws`:** the scores of the replications.
+- **`prediction.means`:** the scores of the predictive mean.
+- **`nulls`:** the three nulls and `Comparison`.
+- **`utils`:** the weights, moments, absence checks, refusals and chunks that the panels share.
 
 ### Changing code
 
-- **Library first:** a computation a dependency already offers (ranks, a distance) calls it, not
-  a hand-written version. A version of our own replaces it only if it runs much faster or takes
-  much less memory, at no more cost in the other (one chunk's fixed memory aside), with a test that
-  it matches the library up to numeric noise.
-- **Moved code:** code moved from one of our own repositories cites nothing, since the commit that
-  moves it names the source.
+- **Library first:** a computation a dependency offers (ranks, a distance) calls it. Our own
+  version replaces it only if it runs much faster or takes much less memory at no more cost in
+  the other (one chunk's fixed memory aside), with a test that it matches the library up to
+  numeric noise.
+- **Moved code:** code moved from one of our repositories cites nothing, since its commit names
+  the source.
 
 ### Names
 
-- **Roles:** two arguments of one kind are named by their role (`candidate`, `reference`), not by
-  their kind (`draws`).
+- **Roles:** two arguments of one kind are named by role (`candidate`, `reference`), not by kind
+  (`draws`).
 - **Intermediates:** named for what they hold (`starts`, `heights`, `features`), not for their
   place in a formula (`upper`, `lower`).
 
 ### Arrays and tensors
 
-- **Shape letters:** `c` counts a reference's chains and `s'` its draws, `g` the points of the bands'
-  grid, `l` the levels of the intervals, `u` the levels at which W1's quantile functions step, `r`
-  the simulations and `t` the statistics of a predictive check (the test quantities T(y) of
-  Gelman et al., 2013), beside the shared letters.
-- **Input shapes:** commented on each array parameter's line of a public function, one parameter
-  per line.
+- **Shape letters:** beside the shared letters, `c` counts a reference's chains and `s'` its
+  draws, `g` the points of the bands' grid, `l` the levels of the intervals, `u` the levels where
+  W1's quantile functions step, `r` the simulations and `t` the statistics of a predictive check
+  (the test quantities T(y) of Gelman et al., 2013).
+- **Input shapes:** commented on the line of each array parameter of a public function, one
+  parameter per line.
 
 ### File layout
 
@@ -369,6 +368,6 @@ utils -> prediction.means
 - **Docstring content:** the idea in the field's words and what its extreme values mean, then its
   formula as a paragraph of its own (`R² = 1 - Σ(y_i - m_i)²/Σ(y_i - ȳ)²`).
 - **Formulas:** written term by term in symbols a docstring introduces (`(b - c)|b - c|`), not
-  through an extra symbol (`G(x) = x|x|`), a mean as `1/n Σ_i` and a product as `·`
+  through an extra symbol (`G(x) = x|x|`). A mean is `1/n Σ_i` and a product is `·`
   (`1/(n_1 · n_0)`), not `*`.
 - **Abbreviations:** a field's abbreviation spelled out at its first use in a module.
