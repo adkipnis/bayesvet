@@ -1,12 +1,11 @@
 """marginals.py defines functions to check how closely the marginal posteriors of a candidate
 match those of a reference.
 
-Each metric takes the draws of the candidate and of the reference in b datasets, with the draws on
-axis 1 and the parameters on the last axis. The two may differ in their number of draws.
-The candidate's draws may carry weights (e.g. from importance sampling), and the reference's are
-unweighted. A parameter whose reference draws are all NaN in a dataset is absent there and scores
-NaN, whatever the candidate's draws hold. For comparability over parameters, we measure the mean
-difference and the Wasserstein-1 distance (W1) in reference standard deviations (SDs).
+Each metric takes the draws of the candidate and of the reference in b datasets. The draws are on
+axis -2 and the parameters on axis -1. The candidate and reference may differ in their number of
+draws. The candidate's draws may carry weights (e.g. from importance sampling).
+For comparability over parameters, we measure the mean difference and the Wasserstein-1 distance
+(W1) in reference standard deviations (SDs).
 
 The formulas below denote the mean μ_{c,r} and SD σ_{c,r} of the {candidate, reference}'s draws.
 The candidate's are weighted by its normalized weights (1/s without weights).
@@ -29,13 +28,13 @@ correlation       measures how faithfully the candidate's posterior means follow
 from __future__ import annotations
 
 import numpy as np
-from scipy.stats import wasserstein_distance
 
 from bayesvet.utils import (
     correlate,
     find_absent_in_draws,
     measure_mean,
     measure_moments,
+    normalize_weights,
     refuse_different_shapes,
     split_chunks,
 )
@@ -51,7 +50,7 @@ def mean_difference(
     weights: np.ndarray | None = None,  # (b, s), of the candidate's draws
 ) -> np.ndarray:
     """The candidate's posterior mean minus the reference's, in reference SDs.
-    It is 0 for a candidate centered on the reference, positive for one shifted above it and
+    0 for a candidate centered on the reference, positive for one shifted above it and
     negative for one shifted below it.
 
     mean difference = (μ_c - μ_r)/σ_r
@@ -71,7 +70,7 @@ def sigma_ratio(
     weights: np.ndarray | None = None,  # (b, s), of the candidate's draws
 ) -> np.ndarray:
     """The candidate's posterior SD over the reference's.
-    It is 1 for a candidate as wide as the reference, above 1 for a wider one and below 1 for a
+    1 for a candidate as wide as the reference, above 1 for a wider one and below 1 for a
     narrower one.
 
     sigma ratio = σ_c/σ_r
@@ -103,20 +102,22 @@ def wasserstein(
     refuse_different_shapes(candidate, reference)
     absent = find_absent_in_draws(reference)  # (b, p)
     _, reference_sds = measure_moments(reference, absent=absent)  # (b, p)
-    distances = np.full(absent.shape, np.nan)  # (b, p)
+    w1 = np.full(absent.shape, np.nan)  # (b, p)
     # an absent parameter is never read and keeps its NaN
     datasets, parameters = np.nonzero(~absent)  # (pairs,), (pairs,)
-    # the weights move the candidate's quantile levels apart in each pair, so only unweighted
-    # draws share one grid of levels
+    # without weights, each step is exactly 1/s, so all pairs share one set of intervals;
+    # this allows us to calculate W1 over quantile functions, which is more efficient
     if weights is None:
-        distances[datasets, parameters] = _measure_quantile_areas(
+        w1[datasets, parameters] = _measure_quantile_areas(
             candidate, reference, datasets, parameters
         )
+    # with weights, the candidate's quantile function has unequal steps for each pair,
+    # so we compare the ECDFs over pooled draws instead
     else:
-        distances[datasets, parameters] = _measure_weighted_areas(
-            candidate, reference, weights, absent, datasets, parameters
+        w1[datasets, parameters] = _measure_ecdf_areas(
+            candidate, reference, weights, datasets, parameters
         )
-    return distances / reference_sds  # (b, p)
+    return w1 / reference_sds  # (b, p)
 
 
 def _measure_quantile_areas(
@@ -130,15 +131,15 @@ def _measure_quantile_areas(
     """
     s_candidate = candidate.shape[1]
     s_reference = reference.shape[1]
-    distances = np.empty(len(datasets))  # (pairs,)
+    w1 = np.empty(len(datasets))  # (pairs,)
     # to get the area between both quantile functions, they must be on common intervals
     i_candidate, i_reference, widths = _align_quantile_functions(s_candidate, s_reference)
     for chunk in split_chunks(len(datasets), s_candidate + s_reference):
         pair_datasets = datasets[chunk]  # (chunk,)
         pair_parameters = parameters[chunk]  # (chunk,)
         # sort draws for the quantile functions and ensure they're finite
-        candidate_ordered = _sort_pairs(candidate, pair_datasets, pair_parameters)  # (chunk, s)
-        reference_ordered = _sort_pairs(reference, pair_datasets, pair_parameters)  # (chunk, s')
+        candidate_ordered = np.sort(candidate[pair_datasets, :, pair_parameters])  # (chunk, s)
+        reference_ordered = np.sort(reference[pair_datasets, :, pair_parameters])  # (chunk, s')
         if not np.all(np.isfinite(candidate_ordered[:, [0, -1]])):
             raise ValueError('a draw of the candidate is not finite')
         # gather the values for both quantile functions by indexing
@@ -148,8 +149,8 @@ def _measure_quantile_areas(
         differences = np.subtract(candidate_quantiles, reference_quantiles, order='C')  # (chunk, u)
         gaps = np.abs(differences, out=differences)  # (chunk, u)
         # finally, get the area of rectangles between both quantile functions
-        distances[chunk] = np.einsum('ku,u->k', gaps, widths)
-    return distances  # (pairs,)
+        w1[chunk] = np.einsum('ku,u->k', gaps, widths)
+    return w1  # (pairs,)
 
 
 def _align_quantile_functions(
@@ -181,40 +182,47 @@ def _align_quantile_functions(
     return i_candidate, i_reference, widths  # (u,) each
 
 
-def _sort_pairs(
-    draws: np.ndarray,  # (b, s, p)
-    datasets: np.ndarray,  # (chunk,)
-    parameters: np.ndarray,  # (chunk,)
-) -> np.ndarray:
-    """Returns each pair's draws in ascending order as a row."""
-    # advanced indices around a slice put the pairs first, in a copy of their own
-    rows = draws[datasets, :, parameters]  # (chunk, s)
-    rows.sort()
-    return rows  # (chunk, s)
-
-
-def _measure_weighted_areas(
+def _measure_ecdf_areas(
     candidate: np.ndarray,  # (b, s, p)
     reference: np.ndarray,  # (b, s', p)
     weights: np.ndarray,  # (b, s)
-    absent: np.ndarray,  # (b, p)
     datasets: np.ndarray,  # (pairs,)
     parameters: np.ndarray,  # (pairs,)
 ) -> np.ndarray:
-    """Returns W1 of each pair of a dataset and a parameter through scipy's
-    `wasserstein_distance`, with the candidate's distribution function weighted.
+    """Returns W1 of each pair of a dataset and a parameter, given weighted candidate draws.
+    We calculate it as the area between the ECDFs of the candidate and the reference.
+
+    The ECDF of s draws steps up by 1/s at each draw, while a weighted ECDF steps up by the
+    normalized weight of each draw. We partition the real line at the pooled draws, which
+    leaves intervals on which both ECDFs are constant. Thus, the area between them reduces
+    to a sum of rectangles.
     """
-    # the mean refuses a non-finite draw of a present parameter and invalid weights,
-    # which scipy would score or refuse otherwise
-    measure_mean(candidate, weights, absent)
-    distances = np.empty(len(datasets))  # (pairs,)
-    for pair, (dataset, parameter) in enumerate(zip(datasets, parameters, strict=True)):
-        distances[pair] = wasserstein_distance(
-            candidate[dataset, :, parameter],
-            reference[dataset, :, parameter],
-            u_weights=weights[dataset],
-        )
-    return distances  # (pairs,)
+    s_candidate = candidate.shape[1]
+    s_reference = reference.shape[1]
+    candidate_steps = normalize_weights(weights, candidate.shape[:-1])  # (b, s)
+    w1 = np.empty(len(datasets))  # (pairs,)
+    for chunk in split_chunks(len(datasets), s_candidate + s_reference):
+        pair_datasets = datasets[chunk]  # (chunk,)
+        pair_parameters = parameters[chunk]  # (chunk,)
+        # pool the draws of both with the steps they add to F_c - F_r
+        candidate_draws = candidate[pair_datasets, :, pair_parameters]  # (chunk, s)
+        reference_draws = reference[pair_datasets, :, pair_parameters]  # (chunk, s')
+        pooled = np.hstack([candidate_draws, reference_draws])  # (chunk, s + s')
+        reference_steps = np.full(reference_draws.shape, -1 / s_reference)  # (chunk, s')
+        steps = np.hstack([candidate_steps[pair_datasets], reference_steps])  # (chunk, s + s')
+        # sort the pooled draws with their steps and ensure they're finite
+        order = np.argsort(pooled, axis=1)  # (chunk, s + s')
+        pooled_ordered = np.take_along_axis(pooled, order, axis=1)  # (chunk, s + s')
+        if not np.all(np.isfinite(pooled_ordered[:, [0, -1]])):
+            raise ValueError('a draw of the candidate is not finite')
+        steps_ordered = np.take_along_axis(steps, order, axis=1)  # (chunk, s + s')
+        # on each interval, get F_c - F_r as the sum of the steps to its left
+        differences = np.cumsum(steps_ordered[:, :-1], axis=1)  # (chunk, s + s' - 1)
+        gaps = np.abs(differences, out=differences)  # (chunk, s + s' - 1)
+        widths = np.diff(pooled_ordered, axis=1)  # (chunk, s + s' - 1)
+        # finally, get the area of rectangles between both ECDFs
+        w1[chunk] = np.sum(gaps * widths, axis=1)
+    return w1  # (pairs,)
 
 
 # =====================================================================================
@@ -233,8 +241,7 @@ def correlation(
     them.
 
     r = Σ_i (μ_ci - μ̄_c)(μ_ri - μ̄_r) / √(Σ_i (μ_ci - μ̄_c)² Σ_i (μ_ri - μ̄_r)²), with μ_ci and μ_ri
-    the means of dataset i.
-    μ̄_c and μ̄_r are their means over the N datasets that hold the parameter.
+    the means of dataset i. μ̄_c and μ̄_r are means over the N datasets that hold the parameter.
     """
     refuse_different_shapes(candidate, reference)
     absent = find_absent_in_draws(reference)  # (b, p)
