@@ -1,7 +1,7 @@
 """nulls.py defines a score's floor, the score a metric takes when both samples come from one
 distribution.
 
-Each null takes the draws of b datasets, with the draws on axis 1 and the parameters on the last
+Each null takes the draws of b datasets, with the draws on axis -2 and the parameters on the last
 axis, and passes them to the metric as one batch. A parameter whose reference draws are all NaN in
 a dataset is absent there, and the metrics per parameter score it NaN in every null.
 
@@ -12,6 +12,11 @@ There are three variants of the nulls:
   (used for independent draws, e.g. from variational inference)
 - permutation null: a metric on random permutations of pooled draws
   (used for independent draws of an unweighted candidate)
+
+Each half of a split null holds half the reference's draws,
+so the floor lies above the noise of a candidate with as many draws as the reference.
+A weighted candidate's noise is that of its effective sample size (ESS),
+Kish's 1/Σw² of its normalized weights w, not that of its s draws.
 
 contents:
 ---------
@@ -92,12 +97,7 @@ def chain_split_null(
     metric: Metric,
     chains: np.ndarray,  # (b, 4, s, p)
 ) -> np.ndarray:
-    """The metric's score averaged over the three chain splits of each dataset.
-    Each half holds half the reference's draws,
-    so the floor lies above the noise of a candidate with as many draws as the reference.
-    A weighted candidate's noise is that of its effective sample size (ESS),
-    Kish's 1/Σw² of its normalized weights w, not that of its s draws.
-    """
+    """The metric's score averaged over the three chain splits of each dataset."""
     return _average_splits(metric, partial(_split_chains, chains))  # (b, p) or (b,)
 
 
@@ -112,9 +112,7 @@ def _split_chains(
     chains: np.ndarray,  # (b, 4, s, p)
     split: int,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """One of the three ways to split four chains two against two, as a (candidate, reference)
-    pair.
-    """
+    """One split of four chains two against two, as a (candidate, reference) pair."""
     b, c, s, p = chains.shape
     if c != 4:
         raise ValueError(f'the chain splits take four chains, not {c}')
@@ -131,17 +129,17 @@ def _average_splits(
 ) -> np.ndarray:
     """The metric's score averaged over the splits of the reference into two halves.
 
-    null = 1/K Σ_k M(C_k, R_k), with M the metric and C_k and R_k the candidate and reference halves
-    of the k-th of K splits.
+    null = 1/K Σ_k M(C_k, R_k), with M the metric and C_k and R_k the candidate and reference
+    halves of the k-th of K splits.
     """
     # each split is built for its metric call and dropped after it, so a null holds one split
-    scores = np.stack([metric(*build_split(split)) for split in range(len(_SPLITS))])
-    return _average_folded(metric, scores)  # (b, p) or (b,)
+    scores = [metric(*build_split(split)) for split in range(len(_SPLITS))]  # (b, p) or (b,) each
+    return _average_folded(metric, np.stack(scores))  # (b, p) or (b,)
 
 
 def _average_folded(
     metric: Metric,
-    scores: np.ndarray,  # the K scores stacked on axis 0
+    scores: np.ndarray,  # (K, ...), the K scores stacked on axis 0
 ) -> np.ndarray:
     """The mean of the metric's K scores, with a signed metric folded so that a departure in
     either direction raises it. Only the metrics themselves are recognized, so a wrapped signed
@@ -151,10 +149,10 @@ def _average_folded(
     the k-th of the metric's K scores.
     """
     if metric is agreement.mean_difference:
-        return np.abs(scores).mean(axis=0)  # (b, p)
+        return np.abs(scores).mean(axis=0)  # (...)
     if metric is agreement.sigma_ratio:
-        return np.exp(np.abs(np.log(scores)).mean(axis=0))  # (b, p)
-    return scores.mean(axis=0)  # (b, p) or (b,)
+        return np.exp(np.abs(np.log(scores)).mean(axis=0))  # (...)
+    return scores.mean(axis=0)  # (...)
 
 
 # =====================================================================================
@@ -170,10 +168,6 @@ def random_split_null(
     """The metric's score averaged over three random splits of each dataset's reference draws.
     Each split permutes the s' draws alike in every dataset,
     and the candidate half takes the first ⌊s'/2⌋ of them.
-    Each half holds half the reference's draws,
-    so the floor lies above the noise of a candidate with as many draws as the reference.
-    A weighted candidate's noise is that of its ESS, Kish's 1/Σw² of its normalized weights w,
-    not that of its s draws.
     """
     # as many splits as the chain-split null averages, all drawn before the metric scores one,
     # so that a metric which shares the generator draws after them
