@@ -104,7 +104,7 @@ def wasserstein(
     absent = find_absent_in_draws(reference)  # (b, p)
     _, reference_sds = measure_moments(reference, absent=absent)  # (b, p)
     distances = np.full(absent.shape, np.nan)  # (b, p)
-    # an absent parameter's pair of a dataset and a parameter is never read
+    # an absent parameter is never read and keeps its NaN
     datasets, parameters = np.nonzero(~absent)  # (pairs,), (pairs,)
     # the weights move the candidate's quantile levels apart in each pair, so only unweighted
     # draws share one grid of levels
@@ -134,7 +134,8 @@ def _measure_quantile_areas(
     # to get the area between both quantile functions, they must be on common intervals
     i_candidate, i_reference, widths = _align_quantile_functions(s_candidate, s_reference)
     for chunk in split_chunks(len(datasets), s_candidate + s_reference):
-        pair_datasets, pair_parameters = datasets[chunk], parameters[chunk]
+        pair_datasets = datasets[chunk]  # (chunk,)
+        pair_parameters = parameters[chunk]  # (chunk,)
         # sort draws for the quantile functions and ensure they're finite
         candidate_ordered = _sort_pairs(candidate, pair_datasets, pair_parameters)  # (chunk, s)
         reference_ordered = _sort_pairs(reference, pair_datasets, pair_parameters)  # (chunk, s')
@@ -232,8 +233,8 @@ def correlation(
     them.
 
     r = Σ_i (μ_ci - μ̄_c)(μ_ri - μ̄_r) / √(Σ_i (μ_ci - μ̄_c)² Σ_i (μ_ri - μ̄_r)²), with μ_ci and μ_ri
-    the means of dataset i. The candidate's means are weighted by the normalized weights w_s
-    (1/s without weights). μ̄_c and μ̄_r are their means over the N datasets that hold the parameter.
+    the means of dataset i.
+    μ̄_c and μ̄_r are their means over the N datasets that hold the parameter.
     """
     refuse_different_shapes(candidate, reference)
     absent = find_absent_in_draws(reference)  # (b, p)
