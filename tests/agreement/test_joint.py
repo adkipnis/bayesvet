@@ -222,6 +222,13 @@ REFUSALS = [
     pytest.param(_spoiled(CANDIDATE, np.nan), REFERENCE, None, 'not finite', id='a missing draw'),
     pytest.param(_spoiled(CANDIDATE, np.inf), REFERENCE, None, 'not finite', id='an infinite draw'),
     pytest.param(
+        _spoiled(CANDIDATE, np.nan),
+        REFERENCE,
+        np.array([[1.0] * 3 + [0.0] + [1.0] * 6]),
+        'not finite',
+        id='a missing draw of weight 0, which still marks a failed sampler',
+    ),
+    pytest.param(
         CANDIDATE,
         _spoiled(REFERENCE, np.nan),
         None,
