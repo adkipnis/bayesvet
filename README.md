@@ -16,7 +16,7 @@ or amortized inference) on three panels:
 - `correctness` scores against a simulated ground truth,
 - `prediction` scores against observed outcomes.
 
-Each score that reads draws also takes their weights (e.g. from importance sampling).
+For each score on draws, you can also pass weights (e.g. from importance sampling).
 
 BayesVet is built for efficiently evaluating Bayesian inference methods over many datasets.<br>It is lightweight and blazingly fast.
 
@@ -52,7 +52,7 @@ ground_truth = means + rng.normal(size=(500, 2))  # drawn from a posterior with 
 draws = means[:, None] + 0.5 * rng.normal(size=(500, 1000, 2))  # an overconfident method
 
 ranks = correctness.fractional_ranks(draws, ground_truth)
-correctness.coverage_error(ranks)  # [-0.33 -0.25], intervals too narrow
+correctness.coverage_error(ranks)  # [-0.33 -0.25], both intervals too narrow
 correctness.nrmse(draws, ground_truth)  # [0.72 0.67]
 ```
 
