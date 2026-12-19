@@ -429,3 +429,16 @@ def test_the_permutation_null_returns_its_stored_numbers(metric: nulls.Metric) -
     name = metric.__name__
     assert comparison.null[:, 0] == pytest.approx(stored[f'{name}_permutation_null'], rel=1e-12)
     assert comparison.p_value[0].tolist() == stored[f'{name}_p_value'].tolist()
+
+
+@pytest.mark.parametrize('metric', PER_PARAMETER)
+def test_the_random_split_null_returns_its_stored_numbers(metric: nulls.Metric) -> None:
+    """Release 0.5.0 split the reference of the stored posteriors, one with an absent parameter,
+    once (fixtures/stored.py), so a change of its splits or its numbers fails before a minor
+    release.
+    """
+    stored = np.load(FIXTURES / 'stored.npz')
+    rng = np.random.default_rng(int(stored['seed']))
+    null = nulls.random_split_null(metric, stored['reference'], rng)
+    expected = stored[f'agreement_{metric.__name__}_random_split_null']
+    np.testing.assert_allclose(null, expected, rtol=1e-12)
