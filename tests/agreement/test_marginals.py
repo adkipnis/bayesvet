@@ -101,9 +101,9 @@ def test_w1_matches_scipys_distance_per_dataset_and_parameter(
     s_candidate: int, s_reference: int, tied: bool, weighted: bool
 ) -> None:
     """W1 reads the quantile functions without weights, whose steps differ from scipy's CDFs where
-    the sizes differ or draws tie, and the distribution functions over the pooled draws with
-    weights. So both paths must agree with scipy at those sizes and ties, the weighted one under
-    unequal weights and a weight of 0.
+    the sizes differ or draws tie, and the ECDFs over the pooled draws with weights.
+    So both paths must agree with scipy at those sizes and ties, the weighted one under unequal
+    weights and a weight of 0.
     """
     candidate, reference = _draw_sizes(s_candidate, s_reference, tied)
     weights = _draw_weights(s_candidate) if weighted else None  # (b, s)
@@ -120,25 +120,35 @@ def _draw_pairs() -> tuple[np.ndarray, np.ndarray]:
     return rng.normal(size=(2, 7, 5)), rng.normal(size=(2, 11, 5))  # (b, s, p), (b, s', p)
 
 
-def test_chunks_of_pairs_give_the_w1_of_one_chunk(monkeypatch) -> None:
+@pytest.mark.parametrize('weighted', WEIGHTED)
+def test_chunks_of_pairs_give_the_w1_of_one_chunk(monkeypatch, weighted: bool) -> None:
     """Chunks of 2 of the 10 pairs give each pair the W1 it gets as one chunk,
     also in the chunk of the first dataset's last parameter and the second's first.
     """
     candidate, reference = _draw_pairs()
-    whole = marginals.wasserstein(candidate, reference)
+    weights = _draw_weights(7) if weighted else None  # (b, s)
+    whole = marginals.wasserstein(candidate, reference, weights)
     monkeypatch.setattr(utils, 'CHUNK_VALUES', 40)
-    chunked = marginals.wasserstein(candidate, reference)
+    chunked = marginals.wasserstein(candidate, reference, weights)
     np.testing.assert_array_equal(chunked, whole)
 
 
+@pytest.mark.parametrize('weighted', WEIGHTED)
 @pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
-def test_w1_refuses_a_non_finite_draw_in_a_later_chunk(monkeypatch, value: float) -> None:
-    """Chunks of 2 of the 10 pairs put the second dataset's last parameter in the fifth chunk."""
+def test_w1_refuses_a_non_finite_draw_in_a_later_chunk(
+    monkeypatch, value: float, weighted: bool
+) -> None:
+    """Chunks of 2 of the 10 pairs put the second dataset's last parameter in the fifth chunk.
+    With weights, the draw's weight is 0, which still refuses it.
+    """
     candidate, reference = _draw_pairs()
     candidate[1, 3, 4] = value
+    weights = _draw_weights(7) if weighted else None  # (b, s)
+    if weighted:
+        weights[1, 3] = 0.0
     monkeypatch.setattr(utils, 'CHUNK_VALUES', 40)
     with pytest.raises(ValueError, match='not finite'):
-        marginals.wasserstein(candidate, reference)
+        marginals.wasserstein(candidate, reference, weights)
 
 
 SCALES = [
