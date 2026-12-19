@@ -157,58 +157,45 @@ Agreement scores b datasets in one call, as correctness and prediction do. It sc
 importance-sampled candidate by its weights, without resampling it.
 
 - **Datasets:** every metric takes the candidate as (b, s, p) and the reference as (b, s', p). C2ST
-  returns (b,), and the metrics per parameter return (b, p). A caller with one posterior passes
-  it as `draws[None]`.
-- **Weights:** only the candidate takes weights, as (b, s). The reference is always unweighted,
-  whether MCMC or variational inference (VI) drew it.
-- **Moments:** the mean difference and the sigma ratio read the candidate's weighted mean and SD,
-  as correctness does.
-- **W1:** without weights, W1 keeps the area between the quantile functions of the amendment of
-  2026-12-13, and its numbers do not move. With weights, it sums the area between the distribution
-  functions over the pooled sorted draws of each dataset and parameter, where the candidate's steps
-  by each draw's weight. Equal weights give the unweighted W1 up to roundoff.
-- **C2ST:** the classifier fits on the candidate's weights, and the AUC of each held-out fold counts
-  each candidate draw by its weight. The weights keep their present scale: the forest's average 1,
-  and the perceptron's give both samples equal totals. Equal weights reproduce the unweighted C2ST
-  bitwise, since they reach the classifiers as no weights.
-- **Absent parameters:** a parameter whose reference draws are all NaN in a dataset scores NaN in
-  that dataset. C2ST leaves its column out of that dataset's classifier, so a padded dataset scores
-  as the dataset without it.
+  returns (b,), and the metrics per parameter return (b, p).
+- **Weights:** only the candidate takes weights, as (b, s). The reference is always unweighted.
+- **Moments:** the mean difference and the sigma ratio read the candidate's weighted mean and SD.
+- **W1:** without weights, W1 keeps the area between the quantile functions, and its numbers do
+  not move. With weights, it sums the area between the distribution functions over the pooled
+  sorted draws. Equal weights match the unweighted W1 up to roundoff.
+- **C2ST:** the classifier fits on the candidate's weights, and each fold's AUC counts each
+  candidate draw by its weight. Equal weights reach the classifiers as no weights, so they
+  reproduce the unweighted C2ST bitwise.
+- **Absent parameters:** a parameter whose reference is NaN in every draw of a dataset scores NaN
+  in that dataset. C2ST leaves its column out of that dataset's classifier.
 - **Missing draws:** C2ST refuses a non-finite draw of a present parameter, as the metrics per
-  parameter do, so no draw is tied below the others any more (decision 7).
-- **Random-split null:** a third null serves a reference of independent draws (e.g. VI's). It
-  splits each dataset's reference draws into random halves three times, scores the halves against
-  each other and averages the scores as the chain-split null does.
-- **Permutation null:** the permutation null takes no weights. A weighted candidate takes the
-  chain-split null against an MCMC reference and the random-split null against an independent one.
-  The permutation null loops over its permutations, and each permutation scores every dataset.
-- **Sidedness:** the permutation null folds the signed metrics as the split nulls do, so a
-  departure in either direction lowers the p-value. Its statistic and null hold the folded scores.
-- **Absence in the nulls:** the permutation null reads which parameters are absent once off the
-  reference and carries that into every permutation. A comparison's p-value is NaN where its
-  statistic and its null are NaN together, and a NaN at a present parameter still raises.
+  parameter do. No draw is tied below the others any more (decision 7).
+- **Random-split null:** a third null serves a reference of independent draws (e.g. from
+  variational inference). It averages the scores of three random halves of the reference against
+  the other halves.
+- **Permutation null:** the permutation null takes no weights, so a weighted candidate takes the
+  chain-split or the random-split null. It folds the signed metrics as the split nulls do, so a
+  departure in either direction lowers the p-value.
+- **Absence in the nulls:** the permutation null reads the absent parameters once off the
+  reference. A p-value is NaN where its statistic and its whole null are NaN together, and any
+  other NaN raises.
 - **Why:**
   - Resampling a weighted candidate adds noise to its scores. In C2ST, it would also put copies of
     the heavy draws into both the training and the held-out folds, which likely lifts the AUC of
     even an exact candidate.
+  - Weights give the candidate's quantile function its own steps in each dataset and parameter, so
+    W1 cannot share one grid of levels across them. The pooled draws need no grid, and they ran 2.8
+    to 3.5 times faster than scipy on 512 datasets of 2 to 198 parameters
+    ([the efficiency study](../../experiments/efficiency/efficiency.ipynb)).
+  - From 7 parameters on, the pooled draws took 1.2 to 2.7 times the time of the quantile functions
+    on unweighted draws.
   - No posterior C2ST of sbi, BayesFlow or sbibm takes weights, but conditional two-sample tests
     [weight a classifier's fit and its accuracy alike](https://arxiv.org/abs/2410.16636).
-  - Once it gets weights, scikit-learn's forest draws its bootstrap with `choice(p=w)` instead of
-    `randint`, so weights of all ones would draw another bootstrap.
+  - scikit-learn's forest draws another bootstrap once it gets weights, even weights of all ones.
   - A constant column, as a tied absent parameter would be, still changes the forest's features per
     split and the perceptron's initial weights.
   - Permutations treat the pooled draws as exchangeable, but a weighted candidate's draws come from
     its proposal.
   - Counting only the upper tail scored a candidate shifted down by one reference SD at a p-value
     of 1.0.
-  - The chain-split and random-split nulls read only the reference, so a caller can freeze them per
-    problem. Both measure the noise of half the reference's draws, while a weighted candidate's
-    noise is that of its effective sample size.
-  - Weights move the candidate's quantile levels apart in each dataset and parameter, so W1 cannot
-    share one grid of levels across them. The area between the distribution functions over the
-    pooled sorted draws needs no grid, and it ran 2.8 to 3.5 times faster than scipy on 512 datasets
-    of 2 to 198 parameters ([the efficiency study](../../experiments/efficiency/efficiency.ipynb)).
-  - On unweighted draws, the pooled draws took 0.5 to 2.7 times the time of the quantile
-    functions, so the unweighted W1 keeps the quantile functions and their numbers.
-  - A call to scipy needed its own check of the candidate's draws and weights, while the pooled
-    draws refuse a non-finite draw by their sorted ends and use the normalized weights.
+  - The split nulls read only the reference, so a caller can freeze them per problem.
