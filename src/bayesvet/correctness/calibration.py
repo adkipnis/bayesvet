@@ -38,7 +38,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.stats import binom
 
-from bayesvet.utils import find_absent, mask_absent, measure_mean, split_chunks
+from bayesvet.utils import find_absent_in_targets, mask_absent, measure_mean, split_chunks
 
 # the rounding margin, under which a rank on an interval's edge counts as inside
 EDGE_TOLERANCE = 1e-9
@@ -67,7 +67,7 @@ def fractional_ranks(
     r_i = Σ_s w_s ([θ_is < θ*_i] + [θ_is = θ*_i]/2), with θ_is the draw s and θ*_i the ground truth
     of dataset i. The draws are weighted by the normalized weights w_s (1/s without weights).
     """
-    absent = find_absent(ground_truth)  # (b, p)
+    absent = find_absent_in_targets(ground_truth)  # (b, p)
     ranks = np.empty(ground_truth.shape)  # (b, p)
     for chunk in split_chunks(len(draws), math.prod(draws.shape[1:])):
         block = draws[chunk]  # (chunk, s, p)

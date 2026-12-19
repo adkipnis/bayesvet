@@ -12,7 +12,7 @@ log_normalize_weights    takes the log of each posterior's normalized weights
 measure_mean             averages each posterior's draws
 measure_moments          measures the mean and SD of each posterior's draws
 correlate                returns Pearson's r over the datasets where neither value is NaN
-find_absent              finds the absent parameters or outcomes and raises on an infinite one
+find_absent_in_targets   finds the absent parameters or outcomes and raises on an infinite one
 find_absent_in_draws     finds the absent parameters, where every draw is NaN
 refuse_invalid           raises on a non-finite draw of a present value or an infinite ground truth
 refuse_different_shapes  raises on a candidate and a reference of different datasets or parameters
@@ -101,9 +101,6 @@ def measure_moments(
     absent: np.ndarray | bool = False,  # (..., p)
 ) -> tuple[np.ndarray, np.ndarray]:
     """Returns the weighted mean and SD over s draws.
-    If weights are supplied, the SD divides the weighted sum of squares by 1 - Σw²
-    for normalized w.
-    See https://www.gnu.org/software/gsl/doc/html/statistics.html.
     Raises if a draw of a parameter that is not `absent` is NaN or infinite.
     """
     if weights is None and draws.shape[-2] == 1:
@@ -130,22 +127,23 @@ def correlate(
 # =====================================================================================
 
 
-def find_absent(
-    ground_truth: np.ndarray,  # (b, p)
+def find_absent_in_targets(
+    targets: np.ndarray,  # (b, p)
 ) -> np.ndarray:
-    """Returns where a parameter is absent, i.e. NaN in `ground_truth`.
-    Raises if a parameter in `ground_truth` is infinite.
+    """Returns a boolean mask, True where a parameter or outcome is absent,
+    i.e. NaN in `targets`. Raises if a target is infinite.
     """
-    if np.any(np.isinf(ground_truth)):
+    if np.any(np.isinf(targets)):
         raise ValueError('a ground truth or outcome is infinite')
-    return np.isnan(ground_truth)  # (b, p)
+    return np.isnan(targets)  # (b, p)
 
 
 def find_absent_in_draws(
     draws: np.ndarray,  # (b, s, p)
 ) -> np.ndarray:
-    """Returns where a parameter is absent from a dataset, i.e. where all its draws are NaN.
-    Only the parameters whose first draw is NaN are read in full, on chunks of them.
+    """Returns a boolean mask, True where a parameter is absent from a dataset,
+    i.e. where all its draws are NaN. Only the parameters whose first draw is NaN
+    are read in full, on chunks of them.
     """
     absent = np.isnan(draws[:, 0])  # (b, p)
     datasets, parameters = np.nonzero(absent)  # (shortlisted,), (shortlisted,)
@@ -166,7 +164,7 @@ def refuse_invalid(
     Raises if a parameter in `ground_truth` is infinite. The draws of an absent parameter
     are skipped.
     """
-    absent = find_absent(ground_truth)  # (b, p)
+    absent = find_absent_in_targets(ground_truth)  # (b, p)
     # a NaN or infinite draw makes its sum NaN or infinite
     _refuse_non_finite(draws.sum(axis=1), absent)
 
@@ -221,8 +219,10 @@ def _measure_chunks(
     *,
     spread: bool,
 ) -> tuple[np.ndarray, np.ndarray | None]:
-    """Measures the mean and, if `spread=True`, the SD on chunks of whole datasets,
-    so that the deviations from the mean never take more memory than a chunk.
+    """Measures the mean and, if `spread=True`, the SD on chunks of whole datasets.
+    Uses chunking such that the deviations from the mean never take more memory than a chunk.
+    If weights are supplied, the SD divides the weighted sum of squares by 1 - Σw²
+    for normalized w. See https://www.gnu.org/software/gsl/doc/html/statistics.html.
     """
     # the total weight Σw is 1 after normalization and s without weights,
     # so that the mean of a count is an exact k/s
@@ -249,8 +249,7 @@ def _measure_chunks(
         _refuse_non_finite(means[chunk], absent[chunk])
         if not spread:
             continue
-        # a present parameter's non-finite draw raised above, so only an absent one's infinite
-        # draw can meet its infinite mean here
+        # only an absent parameter's infinite draw can have an infinite mean here
         with np.errstate(invalid='ignore'):
             deviations = block - means[chunk][..., None, :]  # (chunk, ..., s, p)
         squares = np.square(deviations, out=deviations)  # (chunk, ..., s, p)
