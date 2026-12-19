@@ -15,25 +15,29 @@ or amortized inference) on three panels:
 - `correctness` scores against a simulated ground truth,
 - `prediction` scores against observed outcomes.
 
+For each score on draws, you can also pass weights (e.g. from importance sampling).
+
 BayesVet is built for efficiently evaluating Bayesian inference methods over many datasets.<br>It is lightweight and blazingly fast.
 
 ## Panels
 
 **Agreement** offers the Wasserstein-1 distance, the mean difference, the sigma ratio and a
-classifier two-sample test (C2ST). A null from chain splits or permutations gives each its floor.
+classifier two-sample test (C2ST). A null from chain splits, random splits or permutations gives
+each its floor.
 
 ```python
 import numpy as np
 from bayesvet import agreement, nulls
 
 rng = np.random.default_rng(0)
-chains = rng.normal(size=(4, 500, 2))  # a reference sampler: 4 chains of 500 draws, 2 params
-reference = np.concatenate(chains)
-candidate = rng.normal(0.2, 1.2, size=(1000, 2))  # a method's draws (shifted and too wide)
+# a reference sampler on 3 datasets: 4 chains of 500 draws of 2 params each
+chains = rng.normal(size=(3, 4, 500, 2))
+reference = chains.reshape(3, 2000, 2)
+candidate = rng.normal(0.2, 1.2, size=(3, 1000, 2))  # a method's draws (shifted and too wide)
 
-agreement.wasserstein(candidate, reference)  # [0.27 0.27], in reference SDs
-nulls.chain_split_null(agreement.wasserstein, chains)  # [0.06 0.06], the floor for reference
-agreement.c2st(candidate, reference, rng)  # AUC = 0.56, consolidating the difference
+agreement.wasserstein(candidate, reference)  # [[0.25 0.24] ...], in reference SDs
+nulls.chain_split_null(agreement.wasserstein, chains)  # [[0.06 0.06] ...], W1's floor
+agreement.c2st(candidate, reference, rng)  # AUC = [0.56 0.57 0.55], consolidating the difference
 ```
 
 **Correctness** offers simulation-based calibration (SBC) with simultaneous bands, the coverage of
@@ -47,8 +51,8 @@ ground_truth = means + rng.normal(size=(500, 2))  # drawn from a posterior with 
 draws = means[:, None] + 0.5 * rng.normal(size=(500, 1000, 2))  # an overconfident method
 
 ranks = correctness.fractional_ranks(draws, ground_truth)
-correctness.coverage_error(ranks)  # [-0.31 -0.31], intervals too narrow
-correctness.nrmse(draws, ground_truth)  # [0.69 0.72]
+correctness.coverage_error(ranks)  # [-0.33 -0.25], both intervals too narrow
+correctness.nrmse(draws, ground_truth)  # [0.72 0.67]
 ```
 
 **Prediction** offers the log score with PSIS-LOO, the continuous ranked probability score
@@ -64,8 +68,8 @@ mu = 0.1 * rng.normal(size=(100, 1000, 1))  # posterior draws of each dataset's 
 log_likelihood = stats.norm.logpdf(outcomes[:, None], loc=mu)
 replications = rng.normal(loc=mu, size=(100, 1000, 50))
 
-prediction.loo(log_likelihood).nll.mean()  # 1.44
-prediction.crps(replications, outcomes).mean()  # 0.57
+prediction.loo(log_likelihood).nll.mean()  # 1.43
+prediction.crps(replications, outcomes).mean()  # 0.56
 ```
 
 ## Install

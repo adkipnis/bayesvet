@@ -8,7 +8,7 @@ BayesVet scores the draws of a Bayesian method against a reference posterior, th
 A method's samples from a posterior or a posterior predictive distribution.
 
 **Reference**:
-The draws of a trusted sampler on the same model and data, which a method's draws are scored against.
+The unweighted draws of a trusted sampler on the same model and data, which a method's draws are scored against.
 _Avoid_: gold standard
 
 **Candidate**:
@@ -37,7 +37,7 @@ Whether a posterior's uncertainty can be trusted, so that the ground truth falls
 How far a posterior's point estimate lies from the ground truth.
 
 **Absent parameter**:
-A parameter some datasets do not hold (e.g. a random effect of a model with fewer groups), marked by a NaN ground truth and left out of every statistic across datasets.
+A parameter some datasets do not hold (e.g. a random effect of a model with fewer groups), marked by a NaN ground truth or by a reference that is NaN in every draw, and left out of every statistic across datasets.
 _Avoid_: missing parameter, masked parameter
 
 **Prediction**:
@@ -59,6 +59,9 @@ A score's floor: the score a metric takes when both samples come from one distri
 
 **Chain-split null**:
 The score of two of a reference's four chains against the other two, averaged over the three splits.
+
+**Random-split null**:
+The score of a random half of a reference's independent draws against the other half, averaged over three splits.
 
 **Permutation null**:
 The scores of a metric on shuffled sample labels.

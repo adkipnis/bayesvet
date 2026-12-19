@@ -1,5 +1,5 @@
-"""The utils module's seams: each posterior's weighted mean and SD, and the weights and draws
-it refuses.
+"""The utils module's seams: each posterior's weighted mean and SD, the weights and draws it
+refuses, and the absent parameters it finds in draws.
 """
 
 from __future__ import annotations
@@ -104,7 +104,7 @@ def test_a_non_finite_draw_of_a_present_parameter_raises(value: float) -> None:
 
 
 # =====================================================================================
-# chunks of datasets
+# chunks
 # =====================================================================================
 
 DRAWS = np.random.default_rng(1).standard_normal((5, 20, 3))  # (b, s, p)
@@ -162,11 +162,30 @@ def test_a_nan_draw_of_weight_0_raises(measure) -> None:
         measure(draws, weights)
 
 
+@pytest.mark.filterwarnings('error::RuntimeWarning')
 @pytest.mark.parametrize('measure', MOMENTS)
-def test_the_draws_of_an_absent_parameter_are_not_refused(measure) -> None:
-    """They may be a network's output for a parameter the dataset lacks, here with one NaN."""
+@pytest.mark.parametrize('value', [np.nan, np.inf])
+def test_the_draws_of_an_absent_parameter_are_not_refused(measure, value: float) -> None:
+    """They may be a network's output for a parameter the dataset lacks, here with one NaN or
+    infinite draw, and pass without a warning.
+    """
     draws = DRAWS.copy()
-    draws[2, 7, 1] = np.nan
+    draws[2, 7, 1] = value
     absent = np.zeros((5, 3), dtype=bool)  # (b, p)
     absent[2, 1] = True
     measure(draws, WEIGHTS, absent)
+
+
+def test_chunks_of_shortlisted_parameters_find_the_absent_ones(monkeypatch) -> None:
+    """Chunks of 1 of the 3 parameters whose first draw is NaN mark absent only the two whose every
+    draw is NaN.
+    """
+    draws = DRAWS.copy()
+    draws[0, :, 1] = np.nan
+    draws[3, :, 2] = np.nan
+    draws[4, 0, 0] = np.nan
+    monkeypatch.setattr(utils, 'CHUNK_VALUES', 20)
+    expected = np.zeros((5, 3), dtype=bool)  # (b, p)
+    expected[0, 1] = True
+    expected[3, 2] = True
+    np.testing.assert_array_equal(utils.find_absent_in_draws(draws), expected)

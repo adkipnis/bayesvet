@@ -19,7 +19,13 @@ from __future__ import annotations
 
 import numpy as np
 
-from bayesvet.utils import correlate, find_absent, mask_absent, measure_mean, measure_moments
+from bayesvet.utils import (
+    correlate,
+    find_absent_in_targets,
+    mask_absent,
+    measure_mean,
+    measure_moments,
+)
 
 # =====================================================================================
 # scores across datasets
@@ -87,7 +93,7 @@ def correlation(
     r = Σ_i (m_i - m̄)(θ*_i - θ̄*) / √(Σ_i (m_i - m̄)² Σ_i (θ*_i - θ̄*)²), with m̄ and θ̄* the means of
     the posterior means and of the ground truth.
     """
-    absent = find_absent(ground_truth)  # (b, p)
+    absent = find_absent_in_targets(ground_truth)  # (b, p)
     means = measure_mean(draws, weights, absent)  # (b, p)
     # an absent parameter's NaN ground truth drops its dataset
     return correlate(means, ground_truth)  # (p,)
@@ -110,7 +116,7 @@ def z_score(
 
     z_i = (m_i - θ*_i)/σ_i, with σ_i the posterior SD of dataset i.
     """
-    absent = find_absent(ground_truth)  # (b, p)
+    absent = find_absent_in_targets(ground_truth)  # (b, p)
     means, sds = measure_moments(draws, weights, absent)  # (b, p), (b, p)
     errors = means - ground_truth  # (b, p)
     return errors / sds  # (b, p)
@@ -130,7 +136,7 @@ def contraction(
 
     contraction_i = 1 - σ_i²/v_i, with σ_i the posterior SD and v_i the prior variance of dataset i.
     """
-    absent = find_absent(ground_truth)  # (b, p)
+    absent = find_absent_in_targets(ground_truth)  # (b, p)
     # an infinite prior variance, as of a half-Cauchy prior, would give 1 for every posterior
     valid = np.isfinite(prior_variances) & (prior_variances > 0)  # (b, p)
     if not np.all(valid | absent):
@@ -150,6 +156,6 @@ def contraction(
 def _measure_errors(
     draws: np.ndarray, ground_truth: np.ndarray, weights: np.ndarray | None
 ) -> np.ndarray:
-    absent = find_absent(ground_truth)  # (b, p)
+    absent = find_absent_in_targets(ground_truth)  # (b, p)
     means = measure_mean(draws, weights, absent)  # (b, p)
     return means - ground_truth  # (b, p)
