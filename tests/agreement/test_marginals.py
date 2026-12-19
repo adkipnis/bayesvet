@@ -58,14 +58,19 @@ SIZES = [
 ]
 
 
-def _measure_w1_with_scipy(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
+def _measure_w1_with_scipy(
+    candidate: np.ndarray, reference: np.ndarray, weights: np.ndarray | None
+) -> np.ndarray:
     """Scipy's W1 of each dataset and parameter in reference SDs."""
     b, _, p = candidate.shape
     distances = np.empty((b, p))
     for dataset in range(b):
+        candidate_weights = None if weights is None else weights[dataset]
         for parameter in range(p):
             distances[dataset, parameter] = wasserstein_distance(
-                candidate[dataset, :, parameter], reference[dataset, :, parameter]
+                candidate[dataset, :, parameter],
+                reference[dataset, :, parameter],
+                u_weights=candidate_weights,
             )
     return distances / np.std(reference, axis=1, ddof=1)  # (b, p)
 
@@ -80,6 +85,13 @@ def _draw_sizes(s_candidate: int, s_reference: int, tied: bool) -> tuple[np.ndar
     return candidate, reference
 
 
+def _draw_weights(s_candidate: int) -> np.ndarray:
+    """Unequal weights of the candidate's draws in 2 datasets, the first draw's 0."""
+    weights = np.random.default_rng(1).exponential(size=(2, s_candidate))  # (b, s)
+    weights[:, 0] = 0.0
+    return weights
+
+
 WEIGHTED = [pytest.param(False, id='unweighted'), pytest.param(True, id='weighted')]
 
 
@@ -89,13 +101,14 @@ def test_w1_matches_scipys_distance_per_dataset_and_parameter(
     s_candidate: int, s_reference: int, tied: bool, weighted: bool
 ) -> None:
     """W1 reads the quantile functions without weights, whose steps differ from scipy's CDFs where
-    the sizes differ or draws tie, and scipy's distribution functions with weights.
-    So both paths must agree with scipy at those sizes and ties, where equal weights change nothing.
+    the sizes differ or draws tie, and the distribution functions over the pooled draws with
+    weights. So both paths must agree with scipy at those sizes and ties, the weighted one under
+    unequal weights and a weight of 0.
     """
     candidate, reference = _draw_sizes(s_candidate, s_reference, tied)
-    weights = np.full((2, s_candidate), 3.0) if weighted else None  # (b, s)
+    weights = _draw_weights(s_candidate) if weighted else None  # (b, s)
     distances = marginals.wasserstein(candidate, reference, weights)
-    expected = _measure_w1_with_scipy(candidate, reference)
+    expected = _measure_w1_with_scipy(candidate, reference, weights)
     np.testing.assert_allclose(distances, expected, rtol=1e-12)
 
 
