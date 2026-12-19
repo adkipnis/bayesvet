@@ -6,6 +6,9 @@ keys start with `correctness_`, and agreement's correlation against a reference,
 each with and without weights, whose keys end in `_weighted`.
 Release 0.3.0 scored predictives drawn here and stored beside the numbers: prediction, whose keys
 start with `prediction_`, each with and without weights.
+Release 0.5.0 scored agreement's metrics per parameter on the posteriors against the reference,
+with and without weights, and their random-split nulls, whose keys start with `agreement_`,
+and C2ST with each classifier on the first datasets.
 
 It runs once, from the repository root at the latest release commit:
     uv run python tests/fixtures/stored.py
@@ -20,13 +23,20 @@ from scipy.stats import norm
 
 from bayesvet import agreement, correctness, nulls, prediction
 
-# the generator of the permutation null and of the bands
+# the generator of the nulls, of the bands and of C2ST
 SEED = 1
+
+# the metrics of agreement per parameter
+PER_PARAMETER = (agreement.mean_difference, agreement.sigma_ratio, agreement.wasserstein)
 
 # the posteriors' generator, sizes and the levels at which their coverage is read
 POSTERIOR_SEED = 2
 DATASETS, DRAWS, REFERENCE_DRAWS, PARAMETERS = 50, 99, 100, 3
 LEVELS = [0.5, 0.8, 0.95]
+
+# C2ST fits five classifiers per dataset, so it scores only the first datasets,
+# dataset 1 with its absent parameter among them
+C2ST_DATASETS = 5
 
 # the predictives' generator and sizes
 PREDICTIVE_SEED = 3
@@ -64,8 +74,9 @@ def draw_posteriors(rng: np.random.Generator) -> dict[str, np.ndarray]:
 def score_posteriors(
     posteriors: dict[str, np.ndarray], weights: np.ndarray | None
 ) -> dict[str, np.ndarray]:
-    """Correctness' numbers on the posteriors and agreement's correlation against the reference."""
+    """Correctness' numbers on the posteriors and agreement's against the reference."""
     draws, ground_truth = posteriors['draws'], posteriors['ground_truth']
+    reference = posteriors['reference']
     ranks = correctness.fractional_ranks(draws, ground_truth, weights)
     bands = correctness.simultaneous_bands(ranks, DRAWS, np.random.default_rng(SEED))
     contraction = correctness.contraction(
@@ -80,7 +91,7 @@ def score_posteriors(
         'correctness_coverage_error': correctness.coverage_error(ranks),
         'correctness_absolute_coverage_error': correctness.absolute_coverage_error(ranks),
         'correctness_contraction': contraction,
-        'correlation': agreement.correlation(draws, posteriors['reference'], weights),
+        'correlation': agreement.correlation(draws, reference, weights),
     }
     recoveries = (
         correctness.bias,
@@ -91,6 +102,26 @@ def score_posteriors(
     )
     for metric in recoveries:
         numbers[f'correctness_{metric.__name__}'] = metric(draws, ground_truth, weights)
+    for metric in PER_PARAMETER:
+        numbers[f'agreement_{metric.__name__}'] = metric(draws, reference, weights)
+    c2st_weights = None if weights is None else weights[:C2ST_DATASETS]
+    for classifier in ('forest', 'mlp'):
+        numbers[f'agreement_c2st_{classifier}'] = agreement.c2st(
+            draws[:C2ST_DATASETS],
+            reference[:C2ST_DATASETS],
+            np.random.default_rng(SEED),
+            c2st_weights,
+            classifier,
+        )
+    return numbers
+
+
+def score_random_splits(reference: np.ndarray) -> dict[str, np.ndarray]:
+    """The random-split null of each metric per parameter on the posteriors' reference."""
+    numbers = {}
+    for metric in PER_PARAMETER:
+        null = nulls.random_split_null(metric, reference, np.random.default_rng(SEED))
+        numbers[f'agreement_{metric.__name__}_random_split_null'] = null
     return numbers
 
 
@@ -165,7 +196,7 @@ if __name__ == '__main__':
     candidate, reference = samples['candidate'][None], samples['reference'][None]
     chains = reference.reshape(1, 4, 125, 3)  # (b, 4, s'/4, p)
     numbers = {}
-    for metric in (agreement.mean_difference, agreement.sigma_ratio, agreement.wasserstein):
+    for metric in PER_PARAMETER:
         name = metric.__name__
         comparison = nulls.permutation_null(
             metric, candidate, reference, np.random.default_rng(SEED)
@@ -179,6 +210,7 @@ if __name__ == '__main__':
     posteriors = draw_posteriors(np.random.default_rng(POSTERIOR_SEED))
     predictives = draw_predictives(np.random.default_rng(PREDICTIVE_SEED))
     numbers |= score_posteriors(posteriors, None) | score_predictives(predictives, None)
+    numbers |= score_random_splits(posteriors['reference'])
     weighted = score_posteriors(posteriors, posteriors['weights']) | score_predictives(
         predictives, predictives['predictive_weights']
     )
