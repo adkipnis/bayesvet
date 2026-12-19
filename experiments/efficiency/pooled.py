@@ -3,8 +3,7 @@ functions of both samples over their pooled sorted draws, against W1 through sci
 `wasserstein_distance`, and checks that both return the same numbers. Scipy sorts both samples
 and their pool anew in one call per dataset and parameter. On the unweighted cells, it also
 measures 0.4.0's W1 on the quantile functions, which takes no weights, looped over the datasets.
-`bayesvet` kept the quantile functions without weights and calls scipy with weights, so the
-pooled draws live on here as an arm of their own.
+`bayesvet` keeps the quantile functions without weights and runs the pooled draws with weights.
 
     uv run python experiments/efficiency/pooled.py
 
