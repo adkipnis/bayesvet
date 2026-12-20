@@ -15,24 +15,22 @@ from bayesvet import plotting
 # =====================================================================================
 
 
-def test_agreement_draws_each_parameters_sigma_ratio_against_its_mean_difference(
-    ax: Axes,
-) -> None:
+def test_agreement_draws_each_parameters_sigma_ratio_against_its_bias(ax: Axes) -> None:
     """Parameter 1 lacks its sigma ratio in dataset 2, so its pair is left out."""
     rng = np.random.default_rng(6)
-    mean_difference = rng.normal(size=(3, 2))  # (b, p)
+    bias = rng.normal(size=(3, 2))  # (b, p)
     sigma_ratio = np.exp(rng.normal(size=(3, 2)))  # (b, p)
     sigma_ratio[2, 1] = np.nan
-    plotting.agreement(ax, mean_difference, sigma_ratio)
+    plotting.agreement(ax, bias, sigma_ratio)
     first, second = ax.collections
-    expected = np.column_stack([mean_difference[:, 0], sigma_ratio[:, 0]])
+    expected = np.column_stack([bias[:, 0], sigma_ratio[:, 0]])
     np.testing.assert_array_equal(first.get_offsets(), expected)
-    expected = np.column_stack([mean_difference[:2, 1], sigma_ratio[:2, 1]])
+    expected = np.column_stack([bias[:2, 1], sigma_ratio[:2, 1]])
     np.testing.assert_array_equal(second.get_offsets(), expected)
 
 
 def test_agreement_draws_the_lines_where_a_candidate_in_agreement_sits(ax: Axes) -> None:
-    """A vertical line at a mean difference of 0 and a horizontal one at a sigma ratio of 1, each
+    """A vertical line at a bias of 0 and a horizontal one at a sigma ratio of 1, each
     across the whole axis, and no diagonal, which would read as recovery.
     """
     plotting.agreement(ax, np.array([[0.5], [-0.2]]), np.array([[0.8], [1.5]]))
@@ -54,7 +52,7 @@ def test_agreement_puts_the_sigma_ratio_on_a_log_scale_with_its_ticks_in_decimal
 def test_agreement_names_its_scores_on_its_axes(ax: Axes) -> None:
     """A reader never mistakes it for recovery's scatter against the ground truth."""
     plotting.agreement(ax, np.zeros((2, 1)), np.ones((2, 1)))
-    assert ax.get_xlabel() == 'Mean Difference (reference SDs)'
+    assert ax.get_xlabel() == 'Bias'
     assert ax.get_ylabel() == 'Sigma Ratio'
 
 

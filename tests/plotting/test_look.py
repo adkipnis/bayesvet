@@ -44,11 +44,11 @@ def _draw_recovery(ax: Axes, **options) -> None:
 def _draw_agreement(ax: Axes, **options) -> None:
     """A candidate in agreement with its reference."""
     rng = np.random.default_rng(3)
-    mean_difference = rng.normal(scale=0.1, size=(10, 4))  # (b, p)
+    bias = rng.normal(scale=0.1, size=(10, 4))  # (b, p)
     sigma_ratio = np.exp(rng.normal(scale=0.1, size=(10, 4)))  # (b, p)
-    mean_difference[:, 3] = np.nan
+    bias[:, 3] = np.nan
     sigma_ratio[:, 3] = np.nan
-    plotting.agreement(ax, mean_difference, sigma_ratio, **options)
+    plotting.agreement(ax, bias, sigma_ratio, **options)
 
 
 def _draw_distance(ax: Axes, **options) -> None:
