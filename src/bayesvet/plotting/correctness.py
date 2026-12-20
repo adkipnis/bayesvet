@@ -40,7 +40,7 @@ def sbc(
     _, firsts = np.unique(edges, axis=1, return_index=True)
     distinct = present[np.sort(firsts)]
     distinct_bands = (bands.lower[:, distinct], bands.upper[:, distinct])  # (g, k) each
-    look.draw_ecdf(ax, bands.grid, bands.ecdf, names, difference, 'Fractional Rank', distinct_bands)
+    look.draw_ecdf(ax, bands.grid, bands.ecdf, names, difference, distinct_bands)
     look.annotate(ax, annotations, corner)
 
 
@@ -62,7 +62,7 @@ def coverage(
     """
     look.draw_lines(ax, levels, coverage, names)
     ends = (float(levels.min()), float(levels.max()))
-    look.draw_diagonal(ax, ends, ends)
+    ax.plot(ends, ends, **look.GUIDE)
     ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
     ax.yaxis.set_major_formatter(PercentFormatter(xmax=1))
     look.style(ax, 'Nominal Coverage', 'Empirical Coverage')
@@ -91,6 +91,6 @@ def recovery(
     ends = (float(values.min()), float(values.max()))
     # the diagonal spans the values of both axes, so autoscaling gives both the same limits, also
     # across the cells of a shared column
-    look.draw_diagonal(ax, ends, ends)
+    ax.plot(ends, ends, **look.GUIDE)
     look.style(ax, 'Ground Truth', 'Estimate')
     look.annotate(ax, annotations, corner)
