@@ -392,12 +392,12 @@ def test_the_metrics_per_parameter_refuse_invalid_weights(
         metric(candidate, REFERENCE[None], weights)
 
 
-@pytest.mark.parametrize('metric', SD_BASED)
+@pytest.mark.parametrize('metric', PER_PARAMETER)
 def test_the_metrics_per_parameter_return_their_stored_numbers(
     metric: Metric,
 ) -> None:
-    """Release 0.1.0 scored C2ST's stored samples once (fixtures/stored.py),
-    so a change of its numbers fails before a minor release.
+    """Release 0.1.0 scored C2ST's stored samples once (fixtures/stored.py), and release 0.6.0
+    the PIT distance's, so a change of their numbers fails before a minor release.
     Sums differ between CPUs only in their last digits.
     """
     samples = np.load(FIXTURES / 'c2st.npz')
@@ -512,12 +512,13 @@ def test_the_correlation_returns_its_stored_numbers(suffix: str) -> None:
 
 
 @pytest.mark.parametrize('suffix', WEIGHTINGS)
-@pytest.mark.parametrize('metric', SD_BASED)
+@pytest.mark.parametrize('metric', PER_PARAMETER)
 def test_the_metrics_per_parameter_return_their_stored_numbers_on_the_posteriors(
     metric: Metric, suffix: str
 ) -> None:
     """Release 0.5.0 scored the stored posteriors, one with an absent parameter, against their
-    reference once (fixtures/stored.py), so a change of their numbers fails before a minor release.
+    reference once (fixtures/stored.py), and release 0.6.0 the PIT distance's,
+    so a change of their numbers fails before a minor release.
     Sums differ between CPUs only in their last digits.
     """
     stored = np.load(FIXTURES / 'stored.npz')

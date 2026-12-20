@@ -9,6 +9,8 @@ start with `prediction_`, each with and without weights.
 Release 0.5.0 scored agreement's metrics per parameter on the posteriors against the reference,
 with and without weights, and their random-split nulls, whose keys start with `agreement_`,
 and C2ST with each classifier on the first datasets.
+Release 0.6.0 scored the PIT distance as releases 0.1.0 and 0.5.0 scored the other metrics per
+parameter.
 
 It runs once, from the repository root at the latest release commit:
     uv run python tests/fixtures/stored.py
@@ -27,7 +29,12 @@ from bayesvet import agreement, correctness, nulls, prediction
 SEED = 1
 
 # the metrics of agreement per parameter
-PER_PARAMETER = (agreement.mean_difference, agreement.sigma_ratio, agreement.w1_distance)
+PER_PARAMETER = (
+    agreement.mean_difference,
+    agreement.sigma_ratio,
+    agreement.w1_distance,
+    agreement.pit_distance,
+)
 
 # the posteriors' generator, sizes and the levels at which their coverage is read
 POSTERIOR_SEED = 2
