@@ -45,7 +45,7 @@ def bias(
     bias = 1/N Σ_i (m_i - θ*_i), with N the datasets that hold the parameter.
     """
     errors = _measure_errors(draws, ground_truth, weights)  # (b, p)
-    return np.nanmean(errors, axis=0)  # (p,)
+    return _average_held(errors)  # (p,)
 
 
 def rmse(
@@ -60,7 +60,7 @@ def rmse(
     RMSE = √(1/N Σ_i (m_i - θ*_i)²), with N the datasets that hold the parameter.
     """
     errors = _measure_errors(draws, ground_truth, weights)  # (b, p)
-    return np.sqrt(np.nanmean(errors**2, axis=0))  # (p,)
+    return np.sqrt(_average_held(errors**2))  # (p,)
 
 
 def nrmse(
@@ -71,12 +71,16 @@ def nrmse(
     """The RMSE in units of the ground truth's SD across datasets.
     It is 0 for a method whose posterior means hit the ground truth and about 1 for one that always
     guesses the ground truth's average.
+    A parameter in fewer than 2 datasets gets a NaN NRMSE.
 
     NRMSE = RMSE/σ*, with σ* = √(1/(N - 1) Σ_i (θ*_i - θ̄*)²) the ground truth's SD, θ̄* its mean
     and N the datasets that hold the parameter.
     """
     root_mean_square = rmse(draws, ground_truth, weights)  # (p,)
-    truth_sds = np.nanstd(ground_truth, axis=0, ddof=1)  # (p,)
+    # the SD with ddof=1 needs 2 datasets, and numpy warns below that
+    spread = _count_held(ground_truth) >= 2  # (p,)
+    truth_sds = np.full(ground_truth.shape[1], np.nan)  # (p,)
+    truth_sds[spread] = np.nanstd(ground_truth.compress(spread, axis=1), axis=0, ddof=1)
     return root_mean_square / truth_sds  # (p,)
 
 
@@ -89,6 +93,7 @@ def correlation(
     It is 1 for a method whose posterior means order and space the datasets as the ground truth
     does (whatever their shift or scale) and near 0 for one whose posterior means are unrelated
     to it.
+    A parameter in fewer than 2 datasets gets a NaN correlation.
 
     r = Σ_i (m_i - m̄)(θ*_i - θ̄*) / √(Σ_i (m_i - m̄)² Σ_i (θ*_i - θ̄*)²), with m̄ and θ̄* the means of
     the posterior means and of the ground truth.
@@ -150,7 +155,7 @@ def contraction(
 # =====================================================================================
 # helpers
 # =====================================================================================
-# the step that several of the scores above share
+# the steps that several of the scores above share
 
 
 def _measure_errors(
@@ -159,3 +164,18 @@ def _measure_errors(
     absent = find_absent_in_targets(ground_truth)  # (b, p)
     means = measure_mean(draws, weights, absent)  # (b, p)
     return means - ground_truth  # (b, p)
+
+
+def _count_held(values: np.ndarray) -> np.ndarray:
+    return np.count_nonzero(~np.isnan(values), axis=0)  # (p,)
+
+
+def _average_held(values: np.ndarray) -> np.ndarray:
+    """Averages each parameter over the datasets that hold it, NaN where none does,
+    since numpy warns on an empty mean.
+    """
+    held = _count_held(values) >= 1  # (p,)
+    averages = np.full(values.shape[1], np.nan)  # (p,)
+    # compress keeps the C order, so the means match those over all parameters bitwise
+    averages[held] = np.nanmean(values.compress(held, axis=1), axis=0)
+    return averages  # (p,)

@@ -495,6 +495,18 @@ def test_a_dataset_whose_reference_draws_are_all_nan_drops_out_of_the_correlatio
     np.testing.assert_allclose(correlations[:2], marginals.correlation(candidate, reference)[:2])
 
 
+@pytest.mark.filterwarnings('error')
+def test_a_parameter_in_fewer_than_2_datasets_gets_a_nan_correlation_without_a_warning() -> None:
+    """A padded batch often holds a parameter in 1 dataset or none, where r is undefined."""
+    rng = np.random.default_rng(17)
+    candidate = rng.standard_normal((2, 20, 3))  # (b, s, p)
+    reference = rng.standard_normal((2, 30, 3))  # (b, s', p)
+    reference[0, :, 1] = np.nan
+    reference[:, :, 2] = np.nan
+    correlations = marginals.correlation(candidate, reference)
+    np.testing.assert_array_equal(np.isnan(correlations), [False, True, True])
+
+
 WEIGHTINGS = [pytest.param('', id='unweighted'), pytest.param('_weighted', id='weighted')]
 
 

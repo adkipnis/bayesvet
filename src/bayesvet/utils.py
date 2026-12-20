@@ -112,11 +112,16 @@ def correlate(
     estimates: np.ndarray,  # (b, p)
     targets: np.ndarray,  # (b, p)
 ) -> np.ndarray:
-    """Pearson's r of the estimates and the targets (over the datasets where neither is NaN)."""
+    """Pearson's r of the estimates and the targets (over the datasets where neither is NaN).
+    NaN for a parameter in fewer than 2 such datasets.
+    """
     present = ~np.isnan(estimates) & ~np.isnan(targets)  # (b, p)
-    correlations = np.empty(estimates.shape[1])  # (p,)
+    correlations = np.full(estimates.shape[1], np.nan)  # (p,)
     for parameter in range(estimates.shape[1]):
         rows = present[:, parameter]
+        # r needs 2 datasets, and scipy raises below that
+        if np.count_nonzero(rows) < 2:
+            continue
         result = pearsonr(estimates[rows, parameter], targets[rows, parameter])
         correlations[parameter] = result.statistic
     return correlations  # (p,)

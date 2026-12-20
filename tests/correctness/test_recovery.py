@@ -133,6 +133,27 @@ def test_the_scores_across_datasets_count_only_the_datasets_that_hold_the_parame
     np.testing.assert_allclose(scores[:2], metric(draws, ground_truth)[:2])
 
 
+@pytest.mark.filterwarnings('error')
+@pytest.mark.parametrize(
+    ('metric', 'undefined'),
+    [
+        pytest.param(recovery.bias, [False, False, True], id='bias: a number from 1 dataset'),
+        pytest.param(recovery.rmse, [False, False, True], id='RMSE: a number from 1 dataset'),
+        pytest.param(recovery.nrmse, [False, True, True], id="NRMSE: the truth's SD needs 2"),
+        pytest.param(recovery.correlation, [False, True, True], id='correlation: r needs 2'),
+    ],
+)
+def test_a_parameter_in_too_few_datasets_for_a_score_gets_nan_without_a_warning(
+    metric: Callable[[np.ndarray, np.ndarray], np.ndarray], undefined: list[bool]
+) -> None:
+    """A padded batch often holds a parameter in 1 dataset or none."""
+    # the parameters are held by 2, 1 and 0 datasets
+    ground_truth = np.array([[0.0, np.nan, np.nan], [2.0, 1.0, np.nan]])  # (b, p)
+    draws = _center_draws(ground_truth, 0.5)
+    scores = metric(draws, ground_truth)
+    np.testing.assert_array_equal(np.isnan(scores), undefined)
+
+
 SCORES = [*ACROSS_DATASETS, *PER_DATASET]
 
 

@@ -331,6 +331,7 @@ def correlation(
     It is 1 for a candidate whose posterior means order and space the datasets as the reference's
     do (whatever their shift or scale) and near 0 for one whose posterior means are unrelated to
     them.
+    A parameter in fewer than 2 datasets gets a NaN correlation.
 
     r = Σ_i (μ_ci - μ̄_c)(μ_ri - μ̄_r) / √(Σ_i (μ_ci - μ̄_c)² Σ_i (μ_ri - μ̄_r)²), with μ_ci and μ_ri
     the means of dataset i. μ̄_c and μ̄_r are means over the N datasets that hold the parameter.
