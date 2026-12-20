@@ -264,6 +264,7 @@ def pit_distance(
     if weights is None:
         candidate_steps = np.ones(candidate.shape[:-1])  # (b, s)
         total = float(candidate.shape[1])
+    # with weights, each step is the draw's normalized weight, so the steps sum to 1
     else:
         candidate_steps = normalize_weights(weights, candidate.shape[:-1])  # (b, s)
         total = 1.0
