@@ -106,9 +106,10 @@ def marginal(
     )
     # metabeta's colors of the marginals, the reference drawn dashed above the line of a candidate
     # in agreement, which would hide it
-    line = {'linewidth': 2, 'alpha': 0.85}
-    ax.ecdf(candidate_scaled, weights=candidate_steps, color='darkgreen', label='Candidate', **line)
-    ax.ecdf(reference_scaled, color='darkgoldenrod', linestyle='--', label='Reference', **line)
+    ax.ecdf(
+        candidate_scaled, weights=candidate_steps, color='darkgreen', label='Candidate', **look.LINE
+    )
+    ax.ecdf(reference_scaled, color='darkgoldenrod', linestyle='--', label='Reference', **look.LINE)
     look.style(ax, 'Draw', 'ECDF over Draws')
     look.annotate(ax, annotations, corner)
 

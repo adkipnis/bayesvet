@@ -3,6 +3,7 @@ global rcParams, so a caller's other figures keep their look.
 
 contents:
 ---------
+LINE                the style of the lines of the parameters, the rows or the marginals
 GUIDE               the style of the lines a calibrated method follows
 Corner              the corners where the box of scores may sit
 draw_lines          draws one line per column, leaving out a column that is NaN everywhere
@@ -62,8 +63,8 @@ _PALETTE = [
     '#90d0a3',
 ]
 
-# the lines of the parameters or rows
-_LINE = {'linewidth': 3, 'alpha': 0.85}
+# the lines of the parameters, the rows or the marginals
+LINE = {'linewidth': 3, 'alpha': 0.85}
 
 # the dashed grey lines a calibrated method follows, or where a candidate in agreement sits,
 # drawn below the parameters
@@ -95,7 +96,7 @@ def draw_lines(
         if np.all(np.isnan(values)):
             continue
         label, color = _resolve_column(column, names)
-        ax.plot(x, values, label=label, color=color, **_LINE)
+        ax.plot(x, values, label=label, color=color, **LINE)
 
 
 def draw_steps(
@@ -112,7 +113,7 @@ def draw_steps(
         if not present.size:
             continue
         label, color = _resolve_column(column, names)
-        ax.ecdf(present, label=label, color=color, **_LINE)
+        ax.ecdf(present, label=label, color=color, **LINE)
 
 
 def draw_scatter(
