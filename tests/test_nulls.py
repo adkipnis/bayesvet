@@ -108,6 +108,7 @@ PER_PARAMETER = [
     pytest.param(agreement.mean_difference, id='mean difference'),
     pytest.param(agreement.sigma_ratio, id='sigma ratio'),
     pytest.param(agreement.w1_distance, id='W1'),
+    pytest.param(agreement.pit_distance, id='PIT distance'),
 ]
 
 
@@ -421,7 +422,8 @@ def test_one_generator_seed_gives_one_comparison() -> None:
 @pytest.mark.parametrize('metric', PER_PARAMETER)
 def test_the_chain_split_null_returns_its_stored_numbers(metric: nulls.Metric) -> None:
     """Release 0.1.0 scored the reference of C2ST's stored samples, cut into four chains,
-    once (fixtures/stored.py), so a change of its numbers fails before a minor release.
+    once (fixtures/stored.py), and release 0.6.0 the PIT distance's,
+    so a change of its numbers fails before a minor release.
     """
     samples = np.load(FIXTURES / 'c2st.npz')
     stored = np.load(FIXTURES / 'stored.npz')
@@ -432,8 +434,8 @@ def test_the_chain_split_null_returns_its_stored_numbers(metric: nulls.Metric) -
 
 @pytest.mark.parametrize('metric', PER_PARAMETER)
 def test_the_permutation_null_returns_its_stored_numbers(metric: nulls.Metric) -> None:
-    """Release 0.1.0 scored C2ST's stored samples once (fixtures/stored.py), and release 0.5.0
-    folded the signed metrics' nulls and p-values,
+    """Release 0.1.0 scored C2ST's stored samples once (fixtures/stored.py), release 0.5.0
+    folded the signed metrics' nulls and p-values, and release 0.6.0 scored the PIT distance's,
     so a change of its shuffles or its p-values fails before a minor release.
     NumPy's generator shuffles alike on every CPU, so the p-values match exactly.
     """
@@ -450,8 +452,8 @@ def test_the_permutation_null_returns_its_stored_numbers(metric: nulls.Metric) -
 @pytest.mark.parametrize('metric', PER_PARAMETER)
 def test_the_random_split_null_returns_its_stored_numbers(metric: nulls.Metric) -> None:
     """Release 0.5.0 split the reference of the stored posteriors, one with an absent parameter,
-    once (fixtures/stored.py), so a change of its splits or its numbers fails before a minor
-    release.
+    once (fixtures/stored.py), and release 0.6.0 scored the PIT distance's splits,
+    so a change of its splits or its numbers fails before a minor release.
     """
     stored = np.load(FIXTURES / 'stored.npz')
     rng = np.random.default_rng(int(stored['seed']))
