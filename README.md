@@ -78,6 +78,10 @@ prediction.crps(replications, outcomes).mean()  # 0.56
 pip install bayesvet
 ```
 
+`pip install bayesvet[plotting]` adds the plots of each panel's scores, which an
+[example notebook](https://github.com/adkipnis/bayesvet/blob/main/examples/plotting.ipynb)
+draws for an exact and an overconfident method.
+
 ## Related libraries
 
 - [scikit-learn](https://github.com/scikit-learn/scikit-learn) is a general toolkit for machine
