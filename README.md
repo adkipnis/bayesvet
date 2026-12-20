@@ -35,8 +35,8 @@ chains = rng.normal(size=(3, 4, 500, 2))
 reference = chains.reshape(3, 2000, 2)
 candidate = rng.normal(0.2, 1.2, size=(3, 1000, 2))  # a method's draws (shifted and too wide)
 
-agreement.wasserstein(candidate, reference)  # [[0.25 0.24] ...], in reference SDs
-nulls.chain_split_null(agreement.wasserstein, chains)  # [[0.06 0.06] ...], W1's floor
+agreement.w1_distance(candidate, reference)  # [[0.25 0.24] ...], in reference SDs
+nulls.chain_split_null(agreement.w1_distance, chains)  # [[0.06 0.06] ...], W1's floor
 agreement.c2st(candidate, reference, rng)  # AUC = [0.56 0.57 0.55], consolidating the difference
 ```
 

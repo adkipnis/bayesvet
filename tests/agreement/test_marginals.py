@@ -47,7 +47,7 @@ def test_a_shift_by_delta_reference_sds_gives_a_mean_difference_of_delta(delta: 
 @pytest.mark.parametrize('delta', SHIFTS)
 def test_a_shift_by_delta_reference_sds_gives_a_w1_of_its_size(delta: float) -> None:
     """The reference twice over has the reference's distribution, so only the shift moves mass."""
-    distance = marginals.wasserstein(_shifted(delta)[None], REFERENCE[None])
+    distance = marginals.w1_distance(_shifted(delta)[None], REFERENCE[None])
     assert distance[0] == pytest.approx([abs(delta), abs(delta)])
 
 
@@ -110,7 +110,7 @@ def test_w1_matches_scipys_distance_per_dataset_and_parameter(
     """
     candidate, reference = _draw_sizes(s_candidate, s_reference, tied)
     weights = _draw_weights(s_candidate) if weighted else None  # (b, s)
-    distances = marginals.wasserstein(candidate, reference, weights)
+    distances = marginals.w1_distance(candidate, reference, weights)
     expected = _measure_w1_with_scipy(candidate, reference, weights)
     np.testing.assert_allclose(distances, expected, rtol=1e-12)
 
@@ -130,9 +130,9 @@ def test_chunks_of_pairs_give_the_w1_of_one_chunk(monkeypatch, weighted: bool) -
     """
     candidate, reference = _draw_pairs()
     weights = _draw_weights(7) if weighted else None  # (b, s)
-    whole = marginals.wasserstein(candidate, reference, weights)
+    whole = marginals.w1_distance(candidate, reference, weights)
     monkeypatch.setattr(utils, 'CHUNK_VALUES', 40)
-    chunked = marginals.wasserstein(candidate, reference, weights)
+    chunked = marginals.w1_distance(candidate, reference, weights)
     np.testing.assert_array_equal(chunked, whole)
 
 
@@ -151,7 +151,7 @@ def test_w1_refuses_a_non_finite_draw_in_a_later_chunk(
         weights[1, 3] = 0.0
     monkeypatch.setattr(utils, 'CHUNK_VALUES', 40)
     with pytest.raises(ValueError, match='not finite'):
-        marginals.wasserstein(candidate, reference, weights)
+        marginals.w1_distance(candidate, reference, weights)
 
 
 SCALES = [
@@ -296,7 +296,7 @@ Metric = Callable[..., np.ndarray]
 SD_BASED = [
     pytest.param(marginals.mean_difference, id='mean difference'),
     pytest.param(marginals.sigma_ratio, id='sigma ratio'),
-    pytest.param(marginals.wasserstein, id='W1'),
+    pytest.param(marginals.w1_distance, id='W1'),
 ]
 PER_PARAMETER = [*SD_BASED, pytest.param(marginals.pit_distance, id='PIT distance')]
 MARGINALS = [*PER_PARAMETER, pytest.param(marginals.correlation, id='correlation')]

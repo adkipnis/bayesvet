@@ -27,7 +27,7 @@ from bayesvet import agreement, correctness, nulls, prediction
 SEED = 1
 
 # the metrics of agreement per parameter
-PER_PARAMETER = (agreement.mean_difference, agreement.sigma_ratio, agreement.wasserstein)
+PER_PARAMETER = (agreement.mean_difference, agreement.sigma_ratio, agreement.w1_distance)
 
 # the posteriors' generator, sizes and the levels at which their coverage is read
 POSTERIOR_SEED = 2

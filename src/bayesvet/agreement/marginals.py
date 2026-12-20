@@ -22,7 +22,7 @@ contents:
 ---------
 mean_difference   measures the difference in location
 sigma_ratio       measures the difference in spread
-wasserstein       measures any difference in distribution
+w1_distance       measures any difference in distribution
 pit_distance      measures any difference in distribution, on the probability scale
 correlation       measures how faithfully the candidate's posterior means follow the reference's
 """
@@ -85,7 +85,7 @@ def sigma_ratio(
     return candidate_sds / reference_sds  # (b, p)
 
 
-def wasserstein(
+def w1_distance(
     candidate: np.ndarray,  # (b, s, p)
     reference: np.ndarray,  # (b, s', p)
     weights: np.ndarray | None = None,  # (b, s), of the candidate's draws

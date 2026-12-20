@@ -60,7 +60,7 @@ def measure_grid(records: efficiency.Records) -> None:
             {**cell, 'score': 'wasserstein'},
             _arrange_samples(posteriors, 'unequal'),
             wrapper=wasserstein_with_scipy,
-            own=marginals.wasserstein,
+            own=marginals.w1_distance,
             compare=efficiency.measure_gap,
         )
 
@@ -75,7 +75,7 @@ def check_equality(records: efficiency.Records) -> None:
                 posteriors = efficiency.simulate_posterior_seed(kind, seed)
                 arguments = _arrange_samples(posteriors, sizes)
                 gap, within = efficiency.measure_gap(
-                    wasserstein_with_scipy(*arguments), marginals.wasserstein(*arguments)
+                    wasserstein_with_scipy(*arguments), marginals.w1_distance(*arguments)
                 )
                 gaps += [gap]
                 all_within &= within

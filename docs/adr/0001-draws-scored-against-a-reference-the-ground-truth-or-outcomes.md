@@ -210,7 +210,8 @@ parameter. W1 stays the metric that agreement recommends for a changed shape.
   and the diagonal. It takes the candidate as (b, s, p) with its weights (b, s) and the reference
   as (b, s', p), and it returns (b, p), as the other metrics per parameter do. A weighted
   candidate ranks each reference draw by the weight of its draws below it. The nulls take it like
-  any other metric.
+  any other metric. W1's function, `agreement.wasserstein`, becomes `agreement.w1_distance`, so
+  both distances are named alike.
 - **Why:**
   - Rank-MAD, MetaBeta's metric of a posterior's shape against NUTS, ranks the reference's draws
     among the candidate's in the same way. It then averages the gap between five quantiles of the

@@ -6,7 +6,7 @@ from bayesvet.agreement.marginals import (
     mean_difference,
     pit_distance,
     sigma_ratio,
-    wasserstein,
+    w1_distance,
 )
 
 __all__ = [
@@ -16,5 +16,5 @@ __all__ = [
     'mean_difference',
     'pit_distance',
     'sigma_ratio',
-    'wasserstein',
+    'w1_distance',
 ]
