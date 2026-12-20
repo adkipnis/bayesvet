@@ -317,6 +317,7 @@ The modules form layers. Each arrow points to a module that imports it, and no i
 utils -> agreement.joint
 utils -> agreement.marginals -> nulls
 utils -> correctness.calibration -> prediction.draws
+utils -> correctness.calibration -> plotting.correctness
 utils -> correctness.recovery
 utils -> prediction.likelihood
 utils -> prediction.means
@@ -331,6 +332,8 @@ Each module owns one part of the scores, and its docstring states the decisions 
 - **`prediction.draws`:** the scores of the replications.
 - **`prediction.means`:** the scores of the predictive mean.
 - **`nulls`:** the three nulls and `Comparison`.
+- **`plotting`:** the plots of the panels' outputs. It has one module per panel, plus `look` and
+  `layout`, and nothing in `bayesvet` imports it.
 - **`utils`:** the weights, moments, absence checks, refusals and chunks that the panels share.
 
 ### Changing code
