@@ -314,13 +314,13 @@ The words are [`CONTEXT.md`](../CONTEXT.md)'s.
 The modules form layers. Each arrow points to a module that imports it, and no import points back.
 
 ```
-utils -> agreement.joint
-utils -> agreement.marginals -> nulls
-utils -> correctness.calibration -> prediction.draws
-utils -> correctness.calibration -> plotting.correctness
-utils -> correctness.recovery
+utils -> summaries -> agreement.joint
+utils -> summaries -> agreement.marginals -> nulls
+utils -> summaries -> correctness.calibration -> prediction.draws
+utils -> summaries -> correctness.calibration -> plotting.correctness
+utils -> summaries -> correctness.recovery
 utils -> prediction.likelihood
-utils -> prediction.means
+utils -> summaries -> prediction.means
 ```
 
 Each module owns one part of the scores, and its docstring states the decisions it takes:
@@ -334,7 +334,8 @@ Each module owns one part of the scores, and its docstring states the decisions 
 - **`nulls`:** the three nulls and `Comparison`.
 - **`plotting`:** the plots of the panels' outputs. It has one module per panel, plus `look` and
   `layout`, and nothing in `bayesvet` imports it.
-- **`utils`:** the weights, moments, absence checks, refusals and chunks that the panels share.
+- **`summaries`:** each posterior's mean, SD and central credible interval, weighted or not.
+- **`utils`:** the weights, absence checks, refusals and chunks that the panels share.
 
 ### Changing code
 
