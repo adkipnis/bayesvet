@@ -58,6 +58,12 @@ def _draw_distance(ax: Axes, **options) -> None:
     plotting.distance(ax, distances, **options)
 
 
+def _draw_marginal(ax: Axes, **options) -> None:
+    """One parameter of a candidate in agreement with its reference, which draws no names."""
+    rng = np.random.default_rng(6)
+    plotting.marginal(ax, rng.normal(size=50), rng.normal(size=50), **options)
+
+
 def _draw_pit(ax: Axes, **options) -> None:
     pit = np.random.default_rng(4).random((4, 30))  # (b, n)
     pit[3] = np.nan
@@ -79,7 +85,10 @@ NAMED = [
     pytest.param(_draw_pit, id='pit'),
 ]
 
-CELLS = NAMED + [pytest.param(_draw_predictive_check, id='predictive_check')]
+CELLS = NAMED + [
+    pytest.param(_draw_marginal, id='marginal'),
+    pytest.param(_draw_predictive_check, id='predictive_check'),
+]
 
 
 @pytest.mark.parametrize('draw', NAMED)
