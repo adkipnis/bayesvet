@@ -1,9 +1,9 @@
-"""agreement.py defines the plots of agreement's outputs: each parameter's mean difference and
-sigma ratio, and the empirical cumulative distribution function (ECDF) of its distances.
+"""agreement.py defines the plots of agreement's outputs: each parameter's bias and sigma ratio,
+and the empirical cumulative distribution function (ECDF) of its distances.
 
 contents:
 ---------
-agreement   draws each parameter's sigma ratio against its mean difference
+agreement   draws each parameter's sigma ratio against its bias
 distance    draws the ECDF of each parameter's distances over the datasets, beside their null
 """
 
@@ -15,26 +15,26 @@ from matplotlib.axes import Axes
 from bayesvet.plotting import look
 
 # =====================================================================================
-# mean difference and sigma ratio
+# bias and sigma ratio
 # =====================================================================================
 
 
 def agreement(
     ax: Axes,
-    mean_difference: np.ndarray,  # (b, p)
+    bias: np.ndarray,  # (b, p)
     sigma_ratio: np.ndarray,  # (b, p)
     names: list[str] | None = None,
     annotations: dict[str, float] | None = None,
 ) -> None:
-    """Draws each parameter's sigma ratio against its mean difference."""
-    look.draw_scatter(ax, mean_difference, sigma_ratio, names)
+    """Draws each parameter's sigma ratio against its bias."""
+    look.draw_scatter(ax, bias, sigma_ratio, names)
     # a candidate in agreement sits where both lines cross
     ax.axvline(0, **look.GUIDE)
     ax.axhline(1, **look.GUIDE)
     # a sigma ratio of 1/2 lies as far below 1 as one of 2 lies above it
     ax.set_yscale('log')
     look.set_decimal_ticks(ax.yaxis)
-    look.style(ax, 'Mean Difference (reference SDs)', 'Sigma Ratio')
+    look.style(ax, 'Bias', 'Sigma Ratio')
     look.annotate(ax, annotations)
 
 
