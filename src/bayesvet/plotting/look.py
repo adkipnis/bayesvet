@@ -3,21 +3,27 @@ global rcParams, so a caller's other figures keep their look.
 
 contents:
 ---------
-PALETTE         the colors of the parameters, by index
-draw_lines      draws one line per column, leaving out a column that is NaN everywhere
-draw_scatter    draws one point set per column pair, leaving out a pair with a NaN
-draw_diagonal   draws the line a calibrated method follows
-style           sets the grid, the spines and the axis labels
-draw_ecdf       draws one ECDF per column against the grid, optionally inside bands
-annotate        writes the caller's scores in a box at the top left
+PALETTE             the colors of the parameters, by index
+LINE                the style of the lines of the parameters
+GUIDE               the style of the lines a calibrated method follows
+draw_lines          draws one line per column, leaving out a column that is NaN everywhere
+draw_steps          draws the ECDF of each column's present values, as steps
+draw_scatter        draws one point set per column pair, leaving out a pair with a NaN
+draw_diagonal       draws the line a calibrated method follows
+style               sets the grid, the spines and the axis labels
+set_decimal_ticks   writes the ticks of a log scale as decimals
+draw_ecdf           draws one ECDF per column against the grid, optionally inside bands
+annotate            writes the caller's scores in a box at the top left
 """
 
 from __future__ import annotations
 
 import numpy as np
 from matplotlib.axes import Axes
+from matplotlib.axis import Axis
 from matplotlib.patches import BoxStyle
 from matplotlib.path import Path
+from matplotlib.ticker import LogLocator, NullFormatter, StrMethodFormatter
 
 # tab20's colors in their order, extended by 12 at its pastel lightness, so that a parameter
 # keeps one color in every cell of a grid
@@ -56,6 +62,13 @@ PALETTE = [
     '#90d0a3',
 ]
 
+# the lines of the parameters or rows
+LINE = {'linewidth': 3, 'alpha': 0.85}
+
+# the dashed grey lines a calibrated method follows, or where a candidate in agreement sits,
+# drawn below the parameters
+GUIDE = {'linestyle': '--', 'color': 'grey', 'linewidth': 2, 'alpha': 0.5, 'zorder': 1}
+
 
 def draw_lines(
     ax: Axes,
@@ -71,7 +84,24 @@ def draw_lines(
         if np.all(np.isnan(values)):
             continue
         label, color = _resolve_column(column, names)
-        ax.plot(x, values, label=label, color=color, linewidth=3, alpha=0.85)
+        ax.plot(x, values, label=label, color=color, **LINE)
+
+
+def draw_steps(
+    ax: Axes,
+    columns: np.ndarray,  # (b, p)
+    names: list[str] | None,
+) -> None:
+    """Draws the ECDF of column j's present values in the j-th color, labeled by its name or else
+    by j. A column that is NaN everywhere belongs to an absent parameter and is left out.
+    """
+    for column in range(columns.shape[1]):
+        values = columns[:, column]  # (b,)
+        present = values[~np.isnan(values)]
+        if not present.size:
+            continue
+        label, color = _resolve_column(column, names)
+        ax.ecdf(present, label=label, color=color, **LINE)
 
 
 def draw_scatter(
@@ -81,8 +111,7 @@ def draw_scatter(
     names: list[str] | None,
 ) -> None:
     """Draws column j of y against column j of x in the j-th color, labeled by its name or else
-    by j, with the diagonal across the values of both axes.
-    A pair with a NaN is left out, and so is a column without a complete pair.
+    by j. A pair with a NaN is left out, and so is a column without a complete pair.
     """
     complete = ~np.isnan(x) & ~np.isnan(y)  # (b, p)
     for column in range(x.shape[1]):
@@ -102,16 +131,11 @@ def draw_scatter(
             label=label,
             rasterized=True,
         )
-    values = np.concatenate([x[complete], y[complete]])
-    ends = (float(values.min()), float(values.max()))
-    # the diagonal spans the values of both axes, so autoscaling gives both the same limits, also
-    # on a log scale and across the cells of a shared column
-    draw_diagonal(ax, ends, ends)
 
 
 def draw_diagonal(ax: Axes, x: tuple[float, float], y: tuple[float, float]) -> None:
     """Draws the line a calibrated method follows, below the lines of the parameters."""
-    ax.plot(x, y, linestyle='--', color='grey', linewidth=2, alpha=0.5, zorder=1)
+    ax.plot(x, y, **GUIDE)
 
 
 def style(ax: Axes, xlabel: str, ylabel: str) -> None:
@@ -122,6 +146,15 @@ def style(ax: Axes, xlabel: str, ylabel: str) -> None:
     ax.spines['right'].set_visible(False)
     ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)
+
+
+def set_decimal_ticks(axis: Axis) -> None:
+    """Puts the ticks of a log scale at 1, 2 and 5 times a power of ten, written as decimals,
+    since the default labels overlap within a decade or two.
+    """
+    axis.set_major_locator(LogLocator(subs=(1, 2, 5)))
+    axis.set_major_formatter(StrMethodFormatter('{x:g}'))
+    axis.set_minor_formatter(NullFormatter())
 
 
 def draw_ecdf(
