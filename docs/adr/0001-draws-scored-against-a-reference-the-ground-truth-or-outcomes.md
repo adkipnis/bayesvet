@@ -31,7 +31,7 @@ On 2026-12-14, a [retune on two folds grouped by table](https://github.com/adkip
    - every function that draws takes the caller's generator.
 6. Agreement computes three metrics per parameter:
    - the Wasserstein-1 distance (W1) to the reference, in reference standard deviations (SDs).
-   - the mean difference: the candidate's posterior mean minus the reference's, in reference SDs.
+   - the bias: the candidate's posterior mean minus the reference's, in reference SDs.
    - the sigma ratio: the candidate's posterior SD over the reference's.
 7. C2ST scores the parameters jointly:
    - it ranks each column over both samples, and a missing draw ties below every observed one.
@@ -42,7 +42,7 @@ On 2026-12-14, a [retune on two folds grouped by table](https://github.com/adkip
 8. Two nulls give a score its floor:
    - the chain-split null serves MCMC draws, and the permutation null serves independent draws.
    - the chain-split null takes the half that holds chain 0 as the candidate.
-   - the chain-split null of the mean difference is its mean absolute size.
+   - the chain-split null of the bias is its mean absolute size.
    - the chain-split null of the sigma ratio is its mean absolute logarithm (reported as a ratio of at least 1).
    - the permutation null's p-value is (k + 1)/(N + 1) for k of N permuted statistics at or above the observed one (see [Phipson and Smyth 2010](https://doi.org/10.2202/1544-6115.1585)).
 9. Two experiments chose agreement's forms:
@@ -61,7 +61,7 @@ On 2026-12-14, a [retune on two folds grouped by table](https://github.com/adkip
 | model statistics | computed by the caller | computed in BayesVet |
 | arrays | NumPy | PyTorch |
 | moments | the mean and the SD | higher moments, correlations |
-| metrics per parameter | W1, the mean difference, the sigma ratio | the PIT distance |
+| metrics per parameter | W1, the bias, the sigma ratio | the PIT distance |
 | joint metric | C2ST | maximum mean discrepancy (MMD) |
 | C2ST's statistic | the AUC | the balanced accuracy |
 | C2ST's classifier | an argument of two | one classifier, a switch by p |
@@ -159,7 +159,7 @@ importance-sampled candidate by its weights, without resampling it.
 - **Datasets:** every metric takes the candidate as (b, s, p) and the reference as (b, s', p). C2ST
   returns (b,), and the metrics per parameter return (b, p).
 - **Weights:** only the candidate takes weights, as (b, s). The reference is always unweighted.
-- **Moments:** the mean difference and the sigma ratio use the candidate's weighted mean and SD.
+- **Moments:** the bias and the sigma ratio use the candidate's weighted mean and SD.
 - **W1:** without weights, W1 is still the area between the quantile functions, and its numbers do
   not change. With weights, it sums the area between the distribution functions over the pooled
   sorted draws. Equal weights match the unweighted W1 up to roundoff.
