@@ -1,5 +1,5 @@
-"""The seams of correctness's plots: what `sbc` and `coverage` draw on the Axes they are given,
-read back from its lines and bands.
+"""The seams of correctness's plots: what `sbc`, `coverage` and `recovery` draw on the Axes they
+are given, read back from its lines, bands and point sets.
 """
 
 from __future__ import annotations
