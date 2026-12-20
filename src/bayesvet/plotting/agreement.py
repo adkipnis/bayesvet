@@ -3,8 +3,8 @@ and the empirical cumulative distribution function (ECDF) of its distances.
 
 contents:
 ---------
-agreement   draws each parameter's sigma ratio against its bias
-distance    draws the ECDF of each parameter's distances over the datasets, beside their null
+location_scale   draws each parameter's sigma ratio against its bias
+distance         draws the ECDF of each parameter's distances over the datasets, beside their null
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from bayesvet.plotting import look
 # =====================================================================================
 
 
-def agreement(
+def location_scale(
     ax: Axes,
     bias: np.ndarray,  # (b, p)
     sigma_ratio: np.ndarray,  # (b, p)
