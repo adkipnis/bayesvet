@@ -13,7 +13,7 @@ KINDS = ['Coverage', 'SBC', 'Recovery']
 
 
 def test_comparison_titles_the_columns_by_kind_and_labels_the_rows_by_method() -> None:
-    figure, axes = plotting.comparison(METHODS, KINDS)
+    _, axes = plotting.comparison(METHODS, KINDS)
     assert axes.shape == (2, 3)
     assert [ax.get_title() for ax in axes[0]] == KINDS
     assert [ax.get_title() for ax in axes[1]] == ['', '', '']
