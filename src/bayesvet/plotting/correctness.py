@@ -29,6 +29,7 @@ def sbc(
     names: list[str] | None = None,
     annotations: dict[str, float] | None = None,
     difference: bool = True,
+    corner: look.Corner = 'upper left',
 ) -> None:
     """Draws the ECDF of each parameter's SBC ranks inside its simultaneous bands, as its
     difference from the uniform's ECDF unless `difference=False`.
@@ -40,7 +41,7 @@ def sbc(
     distinct = present[np.sort(firsts)]
     distinct_bands = (bands.lower[:, distinct], bands.upper[:, distinct])  # (g, k) each
     look.draw_ecdf(ax, bands.grid, bands.ecdf, names, difference, 'Fractional Rank', distinct_bands)
-    look.annotate(ax, annotations)
+    look.annotate(ax, annotations, corner)
 
 
 # =====================================================================================
@@ -54,6 +55,7 @@ def coverage(
     levels: np.ndarray,  # (l,)
     names: list[str] | None = None,
     annotations: dict[str, float] | None = None,
+    corner: look.Corner = 'upper left',
 ) -> None:
     """Draws each parameter's coverage against the levels of its credible intervals.
     Prediction's coverage (b, l) enters transposed, one line per dataset.
@@ -64,7 +66,7 @@ def coverage(
     ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
     ax.yaxis.set_major_formatter(PercentFormatter(xmax=1))
     look.style(ax, 'Nominal Coverage', 'Empirical Coverage')
-    look.annotate(ax, annotations)
+    look.annotate(ax, annotations, corner)
 
 
 # =====================================================================================
@@ -78,6 +80,7 @@ def recovery(
     ground_truth: np.ndarray,  # (b, p)
     names: list[str] | None = None,
     annotations: dict[str, float] | None = None,
+    corner: look.Corner = 'upper left',
 ) -> None:
     """Draws each parameter's estimates (e.g. posterior means) against its ground truth, which a
     perfect recovery puts on the diagonal.
@@ -90,4 +93,4 @@ def recovery(
     # across the cells of a shared column
     look.draw_diagonal(ax, ends, ends)
     look.style(ax, 'Ground Truth', 'Estimate')
-    look.annotate(ax, annotations)
+    look.annotate(ax, annotations, corner)

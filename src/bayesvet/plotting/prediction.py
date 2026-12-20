@@ -30,6 +30,7 @@ def pit(
     names: list[str] | None = None,
     annotations: dict[str, float] | None = None,
     difference: bool = True,
+    corner: look.Corner = 'upper left',
 ) -> None:
     """Draws the ECDF of each row's PITs (e.g. a dataset's outcomes), as its difference from the
     uniform's ECDF unless `difference=False`. A caller pools a batch as `pit.reshape(1, -1)`.
@@ -37,7 +38,7 @@ def pit(
     # no bands, since the PITs of one dataset share one posterior and are dependent
     ecdf = read_ecdf(pit.T, GRID)  # (g, b)
     look.draw_ecdf(ax, GRID, ecdf, names, difference, 'Fractional Rank')
-    look.annotate(ax, annotations)
+    look.annotate(ax, annotations, corner)
 
 
 # =====================================================================================
@@ -52,6 +53,7 @@ def predictive_check(
     upper: np.ndarray,  # (b,)
     statistic: str = 'Statistic',
     annotations: dict[str, float] | None = None,
+    corner: look.Corner = 'upper left',
 ) -> None:
     """Draws each dataset's observed statistic against its predictive interval (e.g. from
     `summaries.measure_intervals` on the replicated statistics), sorted by the observed value.
@@ -88,4 +90,4 @@ def predictive_check(
         label='Outside',
     )
     look.style(ax, 'Dataset (sorted)', statistic)
-    look.annotate(ax, annotations)
+    look.annotate(ax, annotations, corner)

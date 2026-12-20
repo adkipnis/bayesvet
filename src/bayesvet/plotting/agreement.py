@@ -25,6 +25,7 @@ def agreement(
     sigma_ratio: np.ndarray,  # (b, p)
     names: list[str] | None = None,
     annotations: dict[str, float] | None = None,
+    corner: look.Corner = 'upper left',
 ) -> None:
     """Draws each parameter's sigma ratio against its bias."""
     look.draw_scatter(ax, bias, sigma_ratio, names)
@@ -35,7 +36,7 @@ def agreement(
     ax.set_yscale('log')
     look.set_decimal_ticks(ax.yaxis)
     look.style(ax, 'Bias', 'Sigma Ratio')
-    look.annotate(ax, annotations)
+    look.annotate(ax, annotations, corner)
 
 
 # =====================================================================================
@@ -50,6 +51,7 @@ def distance(
     names: list[str] | None = None,
     annotations: dict[str, float] | None = None,
     metric: str = 'Distance',
+    corner: look.Corner = 'upper left',
 ) -> None:
     """Draws the ECDF over the datasets of each parameter's distance (e.g. the Wasserstein-1
     distance or the probability integral transform distance), and in grey the ECDF of the null if
@@ -65,4 +67,4 @@ def distance(
     ax.set_xscale('log')
     look.set_decimal_ticks(ax.xaxis)
     look.style(ax, metric, 'ECDF over Datasets')
-    look.annotate(ax, annotations)
+    look.annotate(ax, annotations, corner)
