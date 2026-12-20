@@ -507,7 +507,7 @@ def _score_per_parameter(
     """Scores each parameter by the metric, a signed metric by its size (as its null reads it)."""
     match metric:
         case 'w1':
-            return agreement.wasserstein(candidate, reference)  # (p,)
+            return agreement.w1_distance(candidate, reference)  # (p,)
         case 'pit':
             return pit_distance(candidate, reference)  # (p,)
         case 'mean_difference':

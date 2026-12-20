@@ -67,8 +67,8 @@ def _wrap_mean_difference(candidate: np.ndarray, reference: np.ndarray) -> np.nd
 
 # one dataset of four chains of one draw at 0, 1, 2 and 4, split {0, 1} against {2, 4},
 # {0, 2} against {1, 4} and {0, 4} against {1, 2}, worked by hand: mean differences -5/(2√2),
-# -1/√2 and 1/√2, sigma ratios 1/2, 2/3 and 4, W1s 5/(2√2), 1/√2 and 3/√2, grand mean gaps -5/2,
-# -3/2 and 1/2
+# -1/√2 and 1/√2, sigma ratios 1/2, 2/3 and 4, W1s 5/(2√2), 1/√2 and 3/√2, PIT distances 1, 1/2
+# and 1/2, grand mean gaps -5/2, -3/2 and 1/2
 HAND_CHAINS = np.array([[[[0.0]], [[1.0]], [[2.0]], [[4.0]]]])  # (b, 4, s, p)
 
 CHAIN_SPLIT_NULLS = [
@@ -82,7 +82,8 @@ CHAIN_SPLIT_NULLS = [
         12 ** (1 / 3),
         id='sigma ratio: by its absolute logarithm, though two ratios lie below 1',
     ),
-    pytest.param(agreement.wasserstein, 13 / (6 * np.sqrt(2)), id='W1: as it is'),
+    pytest.param(agreement.w1_distance, 13 / (6 * np.sqrt(2)), id='W1: as it is'),
+    pytest.param(agreement.pit_distance, 2 / 3, id='PIT distance: as it is'),
     pytest.param(
         _wrap_mean_difference,
         -5 / (6 * np.sqrt(2)),
@@ -106,7 +107,7 @@ def test_the_chain_split_null_averages_the_three_splits_scored_by_hand(
 PER_PARAMETER = [
     pytest.param(agreement.mean_difference, id='mean difference'),
     pytest.param(agreement.sigma_ratio, id='sigma ratio'),
-    pytest.param(agreement.wasserstein, id='W1'),
+    pytest.param(agreement.w1_distance, id='W1'),
 ]
 
 
@@ -115,9 +116,9 @@ def test_the_chain_split_null_scores_each_dataset_of_a_batch_as_it_does_alone() 
     so W1 suffices to show that the splits keep each dataset's chains apart.
     """
     chains = np.random.default_rng(5).standard_normal((3, 4, 25, 2))  # (b, 4, s, p)
-    null = nulls.chain_split_null(agreement.wasserstein, chains)
+    null = nulls.chain_split_null(agreement.w1_distance, chains)
     for dataset in range(3):
-        alone = nulls.chain_split_null(agreement.wasserstein, chains[dataset : dataset + 1])
+        alone = nulls.chain_split_null(agreement.w1_distance, chains[dataset : dataset + 1])
         np.testing.assert_allclose(null[dataset], alone[0], rtol=1e-12)
 
 
@@ -174,23 +175,37 @@ def test_the_random_split_null_draws_its_splits_before_a_metric_that_shares_its_
     assert _listed(calls) == _listed(alone)
 
 
-def test_the_random_split_null_averages_its_halves_as_the_chain_split_null_does() -> None:
-    """Some of the recorded halves' mean differences lie below 0, so only the average of their
-    absolute sizes, which the chain-split null's hand-worked table pins, gives the null.
+# the metrics whose random-split null averages the absolute sizes of its halves' scores
+RANDOM_SPLIT_METRICS = [
+    pytest.param(
+        agreement.mean_difference,
+        id='mean difference: some halves lie below 0, so only their absolute sizes give the null',
+    ),
+    pytest.param(
+        agreement.pit_distance, id='PIT distance: never negative, so its sizes are its scores'
+    ),
+]
+
+
+@pytest.mark.parametrize('metric', RANDOM_SPLIT_METRICS)
+def test_the_random_split_null_averages_its_halves_as_the_chain_split_null_does(
+    metric: nulls.Metric,
+) -> None:
+    """The chain-split null's hand-worked table pins which metrics fold.
     The metric draws nothing from the generator, so one seed gives the recorded halves.
     """
     reference = np.random.default_rng(7).standard_normal((2, 40, 3))  # (b, s', p)
-    null = nulls.random_split_null(agreement.mean_difference, reference, np.random.default_rng(8))
+    null = nulls.random_split_null(metric, reference, np.random.default_rng(8))
     halves = _record_random_splits(reference, seed=8)
-    scores = np.stack([agreement.mean_difference(*half) for half in halves])  # (3, b, p)
+    scores = np.stack([metric(*half) for half in halves])  # (3, b, p)
     np.testing.assert_allclose(null, np.abs(scores).mean(axis=0), rtol=1e-12)
 
 
 def test_one_generator_seed_gives_one_random_split_null() -> None:
     reference = np.random.default_rng(9).standard_normal((2, 40, 3))  # (b, s', p)
-    first = nulls.random_split_null(agreement.wasserstein, reference, np.random.default_rng(10))
-    again = nulls.random_split_null(agreement.wasserstein, reference, np.random.default_rng(10))
-    other = nulls.random_split_null(agreement.wasserstein, reference, np.random.default_rng(11))
+    first = nulls.random_split_null(agreement.w1_distance, reference, np.random.default_rng(10))
+    again = nulls.random_split_null(agreement.w1_distance, reference, np.random.default_rng(10))
+    other = nulls.random_split_null(agreement.w1_distance, reference, np.random.default_rng(11))
     assert first.tolist() == again.tolist() != other.tolist()
 
 
@@ -280,7 +295,8 @@ def test_the_permutation_null_keeps_the_sample_sizes() -> None:
 
 # the candidate's deviation at one parameter of one dataset, as its shift and its scale
 DEVIATIONS = [
-    pytest.param(agreement.wasserstein, 1.0, 1.0, id='W1: shifted up'),
+    pytest.param(agreement.w1_distance, 1.0, 1.0, id='W1: shifted up'),
+    pytest.param(agreement.pit_distance, 1.0, 1.0, id='PIT distance: shifted up'),
     pytest.param(agreement.mean_difference, 1.0, 1.0, id='mean difference: shifted up'),
     pytest.param(agreement.mean_difference, -1.0, 1.0, id='mean difference: shifted down'),
     pytest.param(agreement.sigma_ratio, 0.0, 3.0, id='sigma ratio: three times as wide'),
@@ -358,10 +374,10 @@ def test_an_absent_parameter_gets_a_nan_comparison_whatever_the_candidate_holds_
     with NaN.
     """
     padded = nulls.permutation_null(
-        agreement.wasserstein, *_pad(value), np.random.default_rng(13), permutations=9
+        agreement.w1_distance, *_pad(value), np.random.default_rng(13), permutations=9
     )
     blank = nulls.permutation_null(
-        agreement.wasserstein, *_pad(np.nan), np.random.default_rng(13), permutations=9
+        agreement.w1_distance, *_pad(np.nan), np.random.default_rng(13), permutations=9
     )
     assert np.isnan(padded.p_value).tolist() == [[False, False], [True, False]]
     np.testing.assert_array_equal(padded.statistic, blank.statistic)
