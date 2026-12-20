@@ -226,8 +226,8 @@ parameter. W1 stays the metric that agreement recommends for a changed shape.
   - `bayesvet.plotting` needs matplotlib, which the extra `bayesvet[plotting]` installs. Nothing
     else in `bayesvet` imports it, so `import bayesvet` runs without matplotlib, and decision 4
     still lists every required dependency.
-  - Each plot draws the arrays it is given onto one matplotlib `Axes` and computes nothing. The
-    SBC plot draws the `Bands` that `simultaneous_bands` returns.
+  - Each plot draws the arrays it is given onto one matplotlib `Axes` and computes no score of its
+    own. The SBC plot draws the `Bands` that `simultaneous_bands` returns.
   - `bayesvet.summaries` is public. It returns each posterior's mean, SD and central credible
     interval, weighted or not.
   - The ECDF of the predictive PITs gets no band, since the PITs of one dataset share one
