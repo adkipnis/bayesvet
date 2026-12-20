@@ -205,9 +205,9 @@ def _smooth_tails(log_ratios: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 def _fit_pareto(exceedances: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Returns the shape k̂ and scale σ of a generalized Pareto distribution fitted to each row's
-    sorted exceedances (k̂ = inf where the first quartile of a row equals its minimum or the fit
-    fails). Uses the empirical Bayes estimate of Zhang & Stephens (2009) with the prior on k̂ of
-    Vehtari et al. (2024).
+    sorted exceedances (k̂ = inf where the first quartile of a row does not exceed its minimum or
+    underflows, or where the fit fails). Uses the empirical Bayes estimate of Zhang & Stephens
+    (2009) with the prior on k̂ of Vehtari et al. (2024).
 
     Follows the steps of `_gpdfit` in arviz-stats 1.3.3, but on all rows of a chunk at once.
 
@@ -216,7 +216,9 @@ def _fit_pareto(exceedances: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     tail_draws = exceedances.shape[1]
     grid_points = 30 + int(tail_draws**0.5)
     quartile = int((tail_draws / 4 + 0.5) - 1)
-    fittable = exceedances[:, quartile] > exceedances[:, 0]  # (chunk,)
+    # a subnormal quartile carries too few digits for the fit, and its grid overflows
+    floors = np.maximum(exceedances[:, 0], np.finfo(float).tiny)  # (chunk,)
+    fittable = exceedances[:, quartile] > floors  # (chunk,)
     # inf as in R's loo, since NaN marks an absent outcome
     khats = np.full(len(fittable), np.inf)  # (chunk,)
     sigmas = np.full(len(fittable), np.nan)  # (chunk,)

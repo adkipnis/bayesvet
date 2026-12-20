@@ -218,6 +218,25 @@ def test_a_log_likelihood_equal_in_every_draw_scores_exactly_with_an_inf_khat_an
     assert np.all(scores.khat[dataset, outcome] == np.inf)
 
 
+@pytest.mark.filterwarnings('error')
+@pytest.mark.parametrize(
+    'span',
+    [
+        pytest.param(943.1, id='a subnormal quartile the grid still holds'),
+        pytest.param(985.0, id='a subnormal quartile that overflows the grid'),
+        pytest.param(1000.0, id='a quartile of 0'),
+    ],
+)
+def test_a_tail_whose_quartile_underflows_gets_an_inf_khat_and_no_warning(span: float) -> None:
+    """One draw holds all the weight, so the tail of 189 ratios spans `span` nats and its first
+    quartile exceeds the cutoff by about exp(-0.75 · span). A subnormal exceedance carries too few
+    digits for the Pareto fit, and its grid overflows. MetaBeta's Laplace posteriors met this case.
+    """
+    row = np.concatenate([np.full(3_810, 2_000.0), np.linspace(span, 0.0, 190)])  # (s,)
+    log_likelihood = row[None, :, None]  # (b, s, n)
+    assert prediction.loo(log_likelihood).khat[0, 0] == np.inf
+
+
 # =====================================================================================
 # PSIS of our own
 # =====================================================================================
