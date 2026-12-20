@@ -321,6 +321,7 @@ utils -> summaries -> correctness.calibration -> plotting.correctness
 utils -> summaries -> correctness.recovery
 utils -> prediction.likelihood
 utils -> summaries -> prediction.means
+utils -> plotting.prediction
 ```
 
 Each module owns one part of the scores, and its docstring states the decisions it takes:
@@ -335,7 +336,8 @@ Each module owns one part of the scores, and its docstring states the decisions 
 - **`plotting`:** the plots of the panels' outputs. It has one module per panel, plus `look` and
   `layout`, and nothing in `bayesvet` imports it.
 - **`summaries`:** each posterior's mean, SD and central credible interval, weighted or not.
-- **`utils`:** the weights, absence checks, refusals and chunks that the panels share.
+- **`utils`:** the weights, absence checks, refusals, chunks and ECDF that the panels and the
+  plots share.
 
 ### Changing code
 
