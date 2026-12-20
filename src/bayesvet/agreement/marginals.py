@@ -12,18 +12,18 @@ The candidate's are weighted by its normalized weights (1/s without weights).
 For the SD, we use ddof=1, which under weights divides the weighted sum of squares by 1 - Σw².
 
 The metric that detects each difference best (verdicts in experiments/forms):
-- mean difference: location (as does W1)
+- mean difference: location (tied with W1)
 - sigma ratio: spread
 - W1: bulk shape, tails, asymmetry and a stuck chain
-The probability integral transform (PIT) distance detects no difference better than W1.
-Note that no marginal metric detects broken correlations or curved dependence.
+Note that the probability integral transform (PIT) distance is never more sensitive than W1,
+and no marginal metric detects broken correlations or curved dependence.
 
 contents:
 ---------
 mean_difference   measures the difference in location
 sigma_ratio       measures the difference in spread
-w1_distance       measures any difference in distribution
-pit_distance      measures any difference in distribution, on the probability scale
+w1_distance       measures how far the probability mass is off (in reference SDs)
+pit_distance      measures how much of the probability mass is off (on the probability scale)
 correlation       measures how faithfully the candidate's posterior means follow the reference's
 """
 
@@ -42,7 +42,7 @@ from bayesvet.utils import (
 )
 
 # =====================================================================================
-# the metrics per parameter
+# moment metrics
 # =====================================================================================
 
 
@@ -83,6 +83,11 @@ def sigma_ratio(
     # an absent parameter's NaN reference SD makes its score NaN
     _, reference_sds = measure_moments(reference, absent=absent)  # (b, p)
     return candidate_sds / reference_sds  # (b, p)
+
+
+# =====================================================================================
+# Wasserstein distance
+# =====================================================================================
 
 
 def w1_distance(
@@ -227,46 +232,61 @@ def _measure_ecdf_areas(
     return w1  # (pairs,)
 
 
+# =====================================================================================
+# PIT distance
+# =====================================================================================
+
+
 def pit_distance(
     candidate: np.ndarray,  # (b, s, p)
     reference: np.ndarray,  # (b, s', p)
     weights: np.ndarray | None = None,  # (b, s), of the candidate's draws
 ) -> np.ndarray:
-    """The distance of the PITs of the reference's draws from the uniform. A reference draw's PIT
-    is the share of the candidate's draws below it, each counted by its normalized weight and a
-    tie counting half. Near 0 for equal marginals, whose PITs are uniform, and 1 for disjoint
-    samples, whose PITs are all 0 or all 1. Unlike W1, it is bounded and unchanged by a monotone
-    transform of the parameter, but it stops growing once the samples are disjoint.
+    """The PIT distance between the marginal posteriors of the candidate and the reference.
+    It measures how unevenly the reference's draws fall across the candidate's quantiles.
+    Unlike W1, it is bounded and unchanged by a monotone transform of the parameter.
+    Near 0 for equal marginals, grows with any difference between them (e.g. in location,
+    spread or shape) up to 1 for disjoint samples, however far apart.
+    Note that it equals the absolute Cliff's delta for a pure shift (Cliff, 1993).
 
+    The PIT distance is twice the area between the ECDF of the PITs and the diagonal.
     PIT distance = 2∫_0^1 |H(u) - u| du, with H the empirical CDF of the PITs.
+    The PIT of a reference draw is the share of the candidate's draws below it
+    (a tie is counted half). The candidate is optionally weighted if weights are passed.
+    In the limit, PIT distance = ∫|F_c(x) - F_r(x)| d(F_c + F_r)(x), with F_{c,r} the marginals'
+    distribution functions (i.e. the gap W1 integrates along the parameter, here integrated
+    along the probability of both samples).
     """
     refuse_different_shapes(candidate, reference)
-    absent = find_absent_in_draws(reference)  # (b, p)
-    # without weights, each draw counts 1 of s, so a PIT is an exact k/(2s)
+    present = ~find_absent_in_draws(reference)  # (b, p)
+    # without weights, each step is 1 and we divide by s at the end,
+    # so the PITs are exact multiples of 1/(2s)
     if weights is None:
-        steps = np.ones(candidate.shape[:-1])  # (b, s)
+        candidate_steps = np.ones(candidate.shape[:-1])  # (b, s)
         total = float(candidate.shape[1])
     else:
-        steps = normalize_weights(weights, candidate.shape[:-1])  # (b, s)
+        candidate_steps = normalize_weights(weights, candidate.shape[:-1])  # (b, s)
         total = 1.0
-    distances = np.full(absent.shape, np.nan)  # (b, p)
+    distances = np.full(present.shape, np.nan)  # (b, p)
     # an absent parameter is never read and keeps its NaN
-    datasets, parameters = np.nonzero(~absent)  # (pairs,), (pairs,)
-    # searchsorted takes one pair at a time, but runs faster in less memory
-    # than sorting the pooled draws of all pairs at once
+    datasets, parameters = np.nonzero(present)  # (pairs,), (pairs,)
+    # we loop, as searchsorted takes one sorted sample at a time
+    # (more efficient than sorting the pooled draws of all pairs at once)
     for dataset, parameter in zip(datasets, parameters):
-        candidate_draws = candidate[dataset, :, parameter]  # (s,)
         reference_draws = reference[dataset, :, parameter]  # (s',)
+        candidate_draws = candidate[dataset, :, parameter]  # (s,)
         order = np.argsort(candidate_draws)  # (s,)
-        ordered = candidate_draws[order]  # (s,)
-        # NaN sorts last, so the candidate's ends hold any of its non-finite draws
-        checked = np.concatenate([ordered[[0, -1]], reference_draws])  # (s' + 2,)
+        candidate_ordered = candidate_draws[order]  # (s,)
+        # ensure all draws are finite
+        checked = np.concatenate([candidate_ordered[[0, -1]], reference_draws])  # (s' + 2,)
         if not np.all(np.isfinite(checked)):
             raise ValueError('a draw of a present parameter is not finite')
-        # the weight below each candidate draw in sorted order, from 0 to the total
-        cumulative = np.concatenate([[0.0], np.cumsum(steps[dataset, order])])  # (s + 1,)
-        below = cumulative[np.searchsorted(ordered, reference_draws, side='left')]  # (s',)
-        at_or_below = cumulative[np.searchsorted(ordered, reference_draws, side='right')]  # (s',)
+        # get the PITs of the reference's draws in the candidate's draws
+        cumulative = np.concatenate([[0.0], np.cumsum(candidate_steps[dataset, order])])  # (s + 1,)
+        i_below = np.searchsorted(candidate_ordered, reference_draws, side='left')  # (s',)
+        i_at_or_below = np.searchsorted(candidate_ordered, reference_draws, side='right')  # (s',)
+        below = cumulative[i_below]  # (s',)
+        at_or_below = cumulative[i_at_or_below]  # (s',)
         pits = (below + at_or_below) / 2 / total  # (s',)
         distances[dataset, parameter] = _measure_twice_area(pits)
     return distances  # (b, p)
@@ -275,17 +295,23 @@ def pit_distance(
 def _measure_twice_area(
     pits: np.ndarray,  # (s',)
 ) -> float:
-    """Twice the area between the PITs' distribution function and the diagonal.
-    The function is a staircase, k/s' from the k-th to the (k+1)-th smallest PIT.
+    """Returns the PIT distance as twice the area between the ECDF of the PITs and the diagonal,
+    to normalize its range to [0, 1].
+
+    The ECDF of s' PITs is a staircase with height k/s' from the k-th to the (k+1)-th sorted PIT.
+    On a step of height c from a to b, the double area between the step and the diagonal is
+    ∫_a^b 2|u - c| du = (b - c)|b - c| - (a - c)|a - c|.
+    Thus, the area reduces to a sum over the steps.
     """
+    # partition [0, 1] at the sorted PITs into the steps of the ECDF
+    s_reference = len(pits)
     ordered = np.sort(pits)  # (s',)
     starts = np.concatenate([[0.0], ordered])  # (s' + 1,)
     ends = np.concatenate([ordered, [1.0]])  # (s' + 1,)
-    heights = np.arange(len(pits) + 1) / len(pits)  # (s' + 1,)
+    heights = np.arange(s_reference + 1) / s_reference
+    # finally, get twice the area between each step and the diagonal
     gaps_at_end = ends - heights  # (s' + 1,)
     gaps_at_start = starts - heights  # (s' + 1,)
-    # twice the area between a step of height c from a to b and the diagonal
-    # is the integral of 2|u - c| from a to b: (b - c)|b - c| - (a - c)|a - c|
     twice_areas = gaps_at_end * np.abs(gaps_at_end) - gaps_at_start * np.abs(gaps_at_start)
     return float(twice_areas.sum())
 
