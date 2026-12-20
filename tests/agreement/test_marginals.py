@@ -189,6 +189,9 @@ WORKED_PIT_DISTANCES = [
     ),
     pytest.param([0.0, 1.0], [2.0, 3.0], 1.0, id='disjoint, the reference above: PITs 1, area 1/2'),
     pytest.param([2.0, 3.0], [0.0, 1.0], 1.0, id='disjoint, the reference below: PITs 0, area 1/2'),
+    pytest.param(
+        [1.0, 2.0, 3.0, 4.0], [2.0], 17 / 32, id='one reference draw: PIT 3/8, area 9/128 + 25/128'
+    ),
 ]
 
 
