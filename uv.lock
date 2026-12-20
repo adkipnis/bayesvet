@@ -52,7 +52,7 @@ wheels = [
 
 [[package]]
 name = "bayesvet"
-version = "0.5.0"
+version = "0.6.0"
 source = { editable = "." }
 dependencies = [
     { name = "arviz-stats" },
