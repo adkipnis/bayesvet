@@ -16,12 +16,14 @@ The metric that detects each difference best (verdicts in experiments/forms):
 - sigma ratio: spread
 - W1: bulk shape, tails, asymmetry and a stuck chain
 Note that no marginal metric detects broken correlations or curved dependence.
+The probability integral transform (PIT) distance detects no difference better than W1.
 
 contents:
 ---------
 mean_difference   measures the difference in location
 sigma_ratio       measures the difference in spread
 wasserstein       measures any difference in distribution
+pit_distance      measures any difference in distribution, on the probability scale
 correlation       measures how faithfully the candidate's posterior means follow the reference's
 """
 
@@ -223,6 +225,65 @@ def _measure_ecdf_areas(
         # finally, get the area of rectangles between both ECDFs
         w1[chunk] = np.sum(gaps * widths, axis=1)
     return w1  # (pairs,)
+
+
+def pit_distance(
+    candidate: np.ndarray,  # (b, s, p)
+    reference: np.ndarray,  # (b, s', p)
+    weights: np.ndarray | None = None,  # (b, s), of the candidate's draws
+) -> np.ndarray:
+    """The distance of the PITs of the reference's draws from the uniform. A reference draw's PIT
+    is the share of the candidate's draws below it, each counted by its normalized weight and a
+    tie counting half. Near 0 for equal marginals, whose PITs are uniform, and 1 for disjoint
+    samples, whose PITs are all 0 or all 1. Unlike W1, it is bounded and unchanged by a monotone
+    transform of the parameter, but it stops growing once the samples are disjoint.
+
+    PIT distance = 2∫_0^1 |H(u) - u| du, with H the empirical CDF of the PITs.
+    """
+    refuse_different_shapes(candidate, reference)
+    absent = find_absent_in_draws(reference)  # (b, p)
+    # without weights, each draw counts 1 of s, so a PIT is an exact k/(2s)
+    if weights is None:
+        steps = np.ones(candidate.shape[:-1])  # (b, s)
+        total = float(candidate.shape[1])
+    else:
+        steps = normalize_weights(weights, candidate.shape[:-1])  # (b, s)
+        total = 1.0
+    distances = np.full(absent.shape, np.nan)  # (b, p)
+    # an absent parameter is never read and keeps its NaN
+    for dataset, parameter in zip(*np.nonzero(~absent)):
+        candidate_draws = candidate[dataset, :, parameter]  # (s,)
+        reference_draws = reference[dataset, :, parameter]  # (s',)
+        # the weight below each candidate draw in sorted order, from 0 to the total
+        order = np.argsort(candidate_draws, kind='stable')  # (s,)
+        ordered = candidate_draws[order]  # (s,)
+        # NaN sorts last, so the candidate's ends hold any of its non-finite draws
+        checked = np.concatenate([ordered[[0, -1]], reference_draws])  # (s' + 2,)
+        if not np.all(np.isfinite(checked)):
+            raise ValueError('a draw of a present parameter is not finite')
+        cumulative = np.concatenate([[0.0], np.cumsum(steps[dataset, order])])  # (s + 1,)
+        below = cumulative[np.searchsorted(ordered, reference_draws, side='left')]  # (s',)
+        at_or_below = cumulative[np.searchsorted(ordered, reference_draws, side='right')]  # (s',)
+        pits = np.sort((below + at_or_below) / 2 / total)  # (s',)
+        distances[dataset, parameter] = _measure_twice_area(pits)
+    return distances  # (b, p)
+
+
+def _measure_twice_area(
+    pits: np.ndarray,  # (s',), sorted
+) -> float:
+    """Twice the area between the PITs' distribution function and the diagonal.
+    The function is a staircase, k/s' from the k-th to the (k+1)-th smallest PIT.
+    """
+    starts = np.concatenate([[0.0], pits])  # (s' + 1,)
+    ends = np.concatenate([pits, [1.0]])  # (s' + 1,)
+    heights = np.arange(len(pits) + 1) / len(pits)  # (s' + 1,)
+    gaps_at_end = ends - heights  # (s' + 1,)
+    gaps_at_start = starts - heights  # (s' + 1,)
+    # twice the area between a step of height c from a to b and the diagonal
+    # is the integral of 2|u - c| from a to b: (b - c)|b - c| - (a - c)|a - c|
+    twice_areas = gaps_at_end * np.abs(gaps_at_end) - gaps_at_start * np.abs(gaps_at_start)
+    return float(twice_areas.sum())
 
 
 # =====================================================================================
