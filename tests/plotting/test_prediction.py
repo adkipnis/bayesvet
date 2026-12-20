@@ -71,10 +71,15 @@ def _read_intervals(ax: Axes) -> np.ndarray:
     return np.array([[start[0], start[1], end[1]] for start, end in segments.get_segments()])
 
 
+def _read_points(ax: Axes) -> dict[str, np.ndarray]:
+    """The (x, y) points of each point set, by its label."""
+    sets = [drawn for drawn in ax.collections if isinstance(drawn, PathCollection)]
+    return {drawn.get_label(): np.asarray(drawn.get_offsets()) for drawn in sets}
+
+
 def _read_observed(ax: Axes) -> np.ndarray:
     """The (x, y) points of every observed value, whether inside or outside, ordered by x."""
-    sets = [drawn for drawn in ax.collections if isinstance(drawn, PathCollection)]
-    points = np.concatenate([np.asarray(drawn.get_offsets()) for drawn in sets])
+    points = np.concatenate(list(_read_points(ax).values()))
     return points[np.argsort(points[:, 0])]
 
 
@@ -97,12 +102,6 @@ def test_predictive_check_draws_each_interval_and_observed_value_sorted_by_the_o
     np.testing.assert_array_equal(_read_intervals(ax), expected)
     expected = [[0, 1.0], [1, 2.0], [2, 3.0], [3, 5.0]]
     np.testing.assert_array_equal(_read_observed(ax), expected)
-
-
-def _read_points(ax: Axes) -> dict[str, np.ndarray]:
-    """The (x, y) points of each point set, by its label."""
-    sets = [drawn for drawn in ax.collections if isinstance(drawn, PathCollection)]
-    return {drawn.get_label(): np.asarray(drawn.get_offsets()) for drawn in sets}
 
 
 def test_predictive_check_marks_the_values_outside_and_counts_an_edge_inside(ax: Axes) -> None:
