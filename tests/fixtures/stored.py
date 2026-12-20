@@ -30,7 +30,7 @@ SEED = 1
 
 # the metrics of agreement per parameter
 PER_PARAMETER = (
-    agreement.mean_difference,
+    agreement.bias,
     agreement.sigma_ratio,
     agreement.w1_distance,
     agreement.pit_distance,
