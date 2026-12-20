@@ -316,6 +316,7 @@ The modules form layers. Each arrow points to a module that imports it, and no i
 ```
 utils -> summaries -> agreement.joint
 utils -> summaries -> agreement.marginals -> nulls
+utils -> summaries -> plotting.agreement
 utils -> summaries -> correctness.calibration -> prediction.draws
 utils -> summaries -> correctness.calibration -> plotting.correctness
 utils -> summaries -> correctness.recovery
