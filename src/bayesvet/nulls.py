@@ -17,7 +17,7 @@ Thus, the floor lies above the noise of a candidate with equally many draws.
 A weighted candidate's noise is based on its effective sample size (ESS),
 measured by Kish's (Σw)²/Σw².
 
-Each null folds the mean difference and the sigma ratio,
+Each null folds the bias and the sigma ratio,
 so that deviations in opposite directions don't cancel.
 It recognizes them by identity, so a wrapped one (e.g. via functools.partial) stays unfolded.
 
@@ -130,13 +130,13 @@ def _average_folded(
 ) -> np.ndarray:
     """The mean of the metric's K scores. A signed metric's scores are folded first.
     If we used a naive average, deviations in opposite directions would cancel.
-    To prevent this, the mean difference averages its absolute values,
+    To prevent this, the bias averages its absolute values,
     and the sigma ratio its absolute logarithms.
 
-    The mean difference takes 1/K Σ_k |M_k| and the sigma ratio exp(1/K Σ_k |log M_k|), with M_k
-    the k-th of the metric's K scores.
+    The bias takes 1/K Σ_k |M_k| and the sigma ratio exp(1/K Σ_k |log M_k|), with M_k the k-th
+    of the metric's K scores.
     """
-    if metric is agreement.mean_difference:
+    if metric is agreement.bias:
         return np.abs(scores).mean(axis=0)  # (...)
     if metric is agreement.sigma_ratio:
         return np.exp(np.abs(np.log(scores)).mean(axis=0))  # (...)

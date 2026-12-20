@@ -4,15 +4,15 @@ match those of a reference.
 Each metric takes the draws of the candidate and of the reference in b datasets. The draws are on
 axis -2 and the parameters on axis -1. The candidate and reference may differ in their number of
 draws. The candidate's draws may carry weights (e.g. from importance sampling).
-For comparability over parameters, we measure the mean difference and the Wasserstein-1 distance
-(W1) in reference standard deviations (SDs).
+For comparability over parameters, we measure the bias and the Wasserstein-1 distance (W1) in
+reference standard deviations (SDs).
 
 The formulas below denote the mean μ_{c,r} and SD σ_{c,r} of the {candidate, reference}'s draws.
 The candidate's are weighted by its normalized weights (1/s without weights).
 For the SD, we use ddof=1, which under weights divides the weighted sum of squares by 1 - Σw².
 
 The metric that detects each difference best (verdicts in experiments/forms):
-- mean difference: location (tied with W1)
+- bias: location (tied with W1)
 - sigma ratio: spread
 - W1: bulk shape, tails, asymmetry and a stuck chain
 Note that the probability integral transform (PIT) distance is never more sensitive than W1,
@@ -20,11 +20,11 @@ and no marginal metric detects broken correlations or curved dependence.
 
 contents:
 ---------
-mean_difference   measures the difference in location
-sigma_ratio       measures the difference in spread
-w1_distance       measures how far the probability mass is off (in reference SDs)
-pit_distance      measures how much of the probability mass is off (on the probability scale)
-correlation       measures how faithfully the candidate's posterior means follow the reference's
+bias           measures the difference in location
+sigma_ratio    measures the difference in spread
+w1_distance    measures how far the probability mass is off (in reference SDs)
+pit_distance   measures how much of the probability mass is off (on the probability scale)
+correlation    measures how faithfully the candidate's posterior means follow the reference's
 """
 
 from __future__ import annotations
@@ -45,16 +45,17 @@ from bayesvet.utils import (
 # =====================================================================================
 
 
-def mean_difference(
+def bias(
     candidate: np.ndarray,  # (b, s, p)
     reference: np.ndarray,  # (b, s', p)
     weights: np.ndarray | None = None,  # (b, s), of the candidate's draws
 ) -> np.ndarray:
-    """The candidate's posterior mean minus the reference's, in reference SDs.
+    """The candidate's bias against the reference in each dataset: its posterior mean minus the
+    reference's, in reference SDs.
     0 for a candidate centered on the reference, positive for one shifted above it and
     negative for one shifted below it.
 
-    mean difference = (μ_c - μ_r)/σ_r
+    bias = (μ_c - μ_r)/σ_r
     """
     refuse_different_shapes(candidate, reference)
     absent = find_absent_in_draws(reference)  # (b, p)
@@ -97,7 +98,7 @@ def w1_distance(
     """W1 (i.e. the earth mover's distance) between the marginal posteriors of the candidate
     and the reference. We return W1/σ_r (i.e. in reference SDs). 0 for equal marginals,
     grows with any difference between them (e.g. in location, spread or shape).
-    Note that it equals the absolute mean difference for a pure shift.
+    Note that it equals the absolute bias for a pure shift.
 
     W1 is the area between the ECDFs of the candidate and the reference.
     W1 = ∫|F_c(x) - F_r(x)| dx, with F_{c,r} the empirical CDFs of the draws, the candidate's
