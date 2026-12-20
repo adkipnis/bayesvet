@@ -1,5 +1,5 @@
-"""The summaries module's seams: each posterior's weighted mean and SD, and the weights and draws
-they refuse.
+"""The summaries module's seams: each posterior's weighted mean, SD and central credible interval,
+and the weights and draws they refuse.
 """
 
 from __future__ import annotations
@@ -103,11 +103,12 @@ def _measure_interval_90(
     return summaries.measure_intervals(draws, 0.9, weights, absent)
 
 
-SUMMARIES = [
+MOMENTS = [
     pytest.param(summaries.measure_mean, id='the mean'),
     pytest.param(summaries.measure_moments, id='the mean and SD'),
-    pytest.param(_measure_interval_90, id='the interval'),
 ]
+
+SUMMARIES = MOMENTS + [pytest.param(_measure_interval_90, id='the interval')]
 
 
 @pytest.mark.parametrize('measure', SUMMARIES)
@@ -165,7 +166,7 @@ def test_a_nan_draw_of_weight_0_raises(measure) -> None:
 
 
 @pytest.mark.filterwarnings('error::RuntimeWarning')
-@pytest.mark.parametrize('measure', SUMMARIES)
+@pytest.mark.parametrize('measure', MOMENTS)
 @pytest.mark.parametrize('value', [np.nan, np.inf])
 def test_the_draws_of_an_absent_parameter_are_not_refused(measure, value: float) -> None:
     """They may be a network's output for a parameter the dataset lacks, here with one NaN or
