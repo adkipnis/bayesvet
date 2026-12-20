@@ -18,13 +18,13 @@ import numpy as np
 from matplotlib.figure import Figure
 
 # the side of a square cell in inches
-CELL = 4
+_CELL = 4
 
 # the resolution on screen and in a raster file
-DPI = 300
+_DPI = 300
 
 # the space in inches around each cell, which also sets the gap to the legend
-PADDING = 0.1
+_PADDING = 0.1
 
 
 def comparison(methods: list[str], kinds: list[str]) -> tuple[Figure, np.ndarray]:
@@ -34,12 +34,13 @@ def comparison(methods: list[str], kinds: list[str]) -> tuple[Figure, np.ndarray
     figure, axes = plt.subplots(
         len(methods),
         len(kinds),
-        figsize=(CELL * len(kinds), CELL * len(methods)),
-        dpi=DPI,
+        figsize=(_CELL * len(kinds), _CELL * len(methods)),
+        dpi=_DPI,
         layout='compressed',
         squeeze=False,
+        subplot_kw={'box_aspect': 1},
     )
-    figure.get_layout_engine().set(w_pad=PADDING)
+    figure.get_layout_engine().set(w_pad=_PADDING)
     for ax, kind in zip(axes[0], kinds):
         ax.set_title(kind)
     # the name is placed against the y label when the figure is drawn, after a cell has set it,
@@ -58,8 +59,6 @@ def comparison(methods: list[str], kinds: list[str]) -> tuple[Figure, np.ndarray
             fontweight='bold',
             color='0.4',
         )
-    for ax in axes.flat:
-        ax.set_box_aspect(1)
     # shared one by one, since subplots' own sharing would hide the tick labels of inner cells
     for column in axes.T:
         for ax in column[1:]:
