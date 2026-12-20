@@ -1,4 +1,4 @@
-"""The marginals module's seams: the mean difference, the sigma ratio, W1 and the PIT distance,
+"""The marginals module's seams: the bias, the sigma ratio, W1 and the PIT distance,
 each on a candidate's draws against a reference's draws, and the correlation across datasets.
 """
 
@@ -39,9 +39,9 @@ def _shifted(delta: float) -> np.ndarray:
 
 
 @pytest.mark.parametrize('delta', SHIFTS)
-def test_a_shift_by_delta_reference_sds_gives_a_mean_difference_of_delta(delta: float) -> None:
-    difference = marginals.mean_difference(_shifted(delta)[None], REFERENCE[None])
-    assert difference[0] == pytest.approx([delta, delta])
+def test_a_shift_by_delta_reference_sds_gives_a_bias_of_delta(delta: float) -> None:
+    bias = marginals.bias(_shifted(delta)[None], REFERENCE[None])
+    assert bias[0] == pytest.approx([delta, delta])
 
 
 @pytest.mark.parametrize('delta', SHIFTS)
@@ -297,7 +297,7 @@ Metric = Callable[..., np.ndarray]
 
 # the metrics per parameter that divide by the reference's SD, all three since release 0.1.0
 SD_BASED = [
-    pytest.param(marginals.mean_difference, id='mean difference'),
+    pytest.param(marginals.bias, id='bias'),
     pytest.param(marginals.sigma_ratio, id='sigma ratio'),
     pytest.param(marginals.w1_distance, id='W1'),
 ]
