@@ -5,7 +5,10 @@ from __future__ import annotations
 import subprocess
 import sys
 
+import pytest
 
+
+@pytest.mark.slow
 def test_import_bayesvet_leaves_matplotlib_unimported() -> None:
     """The scores run without the extra `bayesvet[plotting]`, so only `bayesvet.plotting` may
     import matplotlib. A fresh interpreter starts without the modules this one has loaded.
