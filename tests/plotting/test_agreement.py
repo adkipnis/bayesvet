@@ -52,7 +52,7 @@ def test_agreement_puts_the_sigma_ratio_on_a_log_scale_with_its_ticks_in_decimal
 def test_agreement_names_its_scores_on_its_axes(ax: Axes) -> None:
     """A reader never mistakes it for recovery's scatter against the ground truth."""
     plotting.agreement(ax, np.zeros((2, 1)), np.ones((2, 1)))
-    assert ax.get_xlabel() == 'Bias'
+    assert ax.get_xlabel() == 'Relative Bias'
     assert ax.get_ylabel() == 'Sigma Ratio'
 
 
@@ -110,6 +110,6 @@ def test_distance_names_the_metric_given_on_its_x_axis(ax: Axes) -> None:
     """W1 reads in reference SDs and the PIT distance on the probability scale, which only the
     caller knows.
     """
-    plotting.distance(ax, np.array([[0.1], [0.2]]), metric='W1 Distance (reference SDs)')
-    assert ax.get_xlabel() == 'W1 Distance (reference SDs)'
+    plotting.distance(ax, np.array([[0.1], [0.2]]), metric='Relative W1 Distance')
+    assert ax.get_xlabel() == 'Relative W1 Distance'
     assert ax.get_ylabel() == 'ECDF over Datasets'
