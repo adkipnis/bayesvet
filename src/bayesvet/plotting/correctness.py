@@ -33,24 +33,15 @@ def sbc(
     """Draws the ECDF of each parameter's SBC ranks inside its simultaneous bands, as its
     difference from the uniform's ECDF unless `difference=False`.
     """
-    if difference:
-        shift = bands.grid  # (g,)
-        ylabel = 'Δ Uniform ECDF'
-    else:
-        shift = np.zeros_like(bands.grid)  # (g,)
-        ylabel = 'Uniform ECDF'
-    look.draw_lines(ax, bands.grid, bands.ecdf - shift[:, None], names)
     present = np.flatnonzero(~np.all(np.isnan(bands.ecdf), axis=0))
     # parameters of equal counts share one band, so each distinct band is drawn once
     edges = np.concatenate([bands.lower, bands.upper])[:, present]  # (2g, p)
     _, firsts = np.unique(edges, axis=1, return_index=True)
-    for parameter in present[np.sort(firsts)]:
-        lower = bands.lower[:, parameter] - shift  # (g,)
-        upper = bands.upper[:, parameter] - shift  # (g,)
-        ax.fill_between(bands.grid, lower, upper, color='grey', alpha=0.15, linewidth=0)
-    look.draw_diagonal(ax, (0, 1), (0, 0) if difference else (0, 1))
-    ax.set_xlim(-0.02, 1.02)
-    look.style(ax, 'SBC Fractional Rank', ylabel)
+    distinct = present[np.sort(firsts)]
+    distinct_bands = (bands.lower[:, distinct], bands.upper[:, distinct])  # (g, k) each
+    look.draw_ecdf(
+        ax, bands.grid, bands.ecdf, names, difference, 'SBC Fractional Rank', distinct_bands
+    )
     look.annotate(ax, annotations)
 
 

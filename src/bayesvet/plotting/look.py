@@ -8,6 +8,7 @@ draw_lines      draws one line per column, leaving out a column that is NaN ever
 draw_scatter    draws one point set per column pair, leaving out a pair with a NaN
 draw_diagonal   draws the line a calibrated method follows
 style           sets the grid, the spines and the axis labels
+draw_ecdf       draws one ECDF per column against the grid, optionally inside bands
 annotate        writes the caller's scores in a box at the bottom right
 """
 
@@ -119,6 +120,38 @@ def style(ax: Axes, xlabel: str, ylabel: str) -> None:
     ax.spines['right'].set_visible(False)
     ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)
+
+
+def draw_ecdf(
+    ax: Axes,
+    grid: np.ndarray,  # (g,)
+    ecdf: np.ndarray,  # (g, p)
+    names: list[str] | None,
+    difference: bool,
+    xlabel: str,
+    bands: tuple[np.ndarray, np.ndarray] | None = None,  # (g, k) each
+) -> None:
+    """Draws each column's empirical cumulative distribution function (ECDF) against the grid,
+    inside the lower and upper edges of the bands if given, as its difference from the uniform's
+    ECDF unless `difference=False`.
+    """
+    if difference:
+        shift = grid  # (g,)
+        diagonal = (0, 0)
+        ylabel = 'Δ Uniform ECDF'
+    else:
+        shift = np.zeros_like(grid)  # (g,)
+        diagonal = (0, 1)
+        ylabel = 'Uniform ECDF'
+    draw_lines(ax, grid, ecdf - shift[:, None], names)
+    if bands is not None:
+        lower, upper = bands
+        for band in range(lower.shape[1]):
+            edges = (lower[:, band] - shift, upper[:, band] - shift)
+            ax.fill_between(grid, *edges, color='grey', alpha=0.15, linewidth=0)
+    draw_diagonal(ax, (0, 1), diagonal)
+    ax.set_xlim(-0.02, 1.02)
+    style(ax, xlabel, ylabel)
 
 
 def annotate(ax: Axes, annotations: dict[str, float] | None) -> None:
