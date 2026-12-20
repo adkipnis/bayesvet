@@ -1,5 +1,5 @@
-"""The seams of agreement's plots: what `agreement` and `distance` draw on the Axes they are given,
-read back from its point sets, lines and axes.
+"""The seams of agreement's plots: what `location_scale` and `distance` draw on the Axes they are
+given, read back from its point sets, lines and axes.
 """
 
 from __future__ import annotations
@@ -7,21 +7,22 @@ from __future__ import annotations
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.colors import same_color
+from matplotlib.text import Text
 
 from bayesvet import plotting
 
 # =====================================================================================
-# agreement
+# location and scale
 # =====================================================================================
 
 
-def test_agreement_draws_each_parameters_sigma_ratio_against_its_bias(ax: Axes) -> None:
+def test_location_scale_draws_each_parameters_sigma_ratio_against_its_bias(ax: Axes) -> None:
     """Parameter 1 lacks its sigma ratio in dataset 2, so its pair is left out."""
     rng = np.random.default_rng(6)
     bias = rng.normal(size=(3, 2))  # (b, p)
     sigma_ratio = np.exp(rng.normal(size=(3, 2)))  # (b, p)
     sigma_ratio[2, 1] = np.nan
-    plotting.agreement(ax, bias, sigma_ratio)
+    plotting.location_scale(ax, bias, sigma_ratio)
     first, second = ax.collections
     expected = np.column_stack([bias[:, 0], sigma_ratio[:, 0]])
     np.testing.assert_array_equal(first.get_offsets(), expected)
@@ -29,29 +30,33 @@ def test_agreement_draws_each_parameters_sigma_ratio_against_its_bias(ax: Axes) 
     np.testing.assert_array_equal(second.get_offsets(), expected)
 
 
-def test_agreement_draws_the_lines_where_a_candidate_in_agreement_sits(ax: Axes) -> None:
+def test_location_scale_draws_the_lines_where_a_candidate_in_agreement_sits(ax: Axes) -> None:
     """A vertical line at a bias of 0 and a horizontal one at a sigma ratio of 1, each
     across the whole axis, and no diagonal, which would read as recovery.
     """
-    plotting.agreement(ax, np.array([[0.5], [-0.2]]), np.array([[0.8], [1.5]]))
+    plotting.location_scale(ax, np.array([[0.5], [-0.2]]), np.array([[0.8], [1.5]]))
     lines = {(tuple(line.get_xdata()), tuple(line.get_ydata())) for line in ax.get_lines()}
     assert lines == {((0, 0), (0, 1)), ((0, 1), (1, 1))}
 
 
-def test_agreement_puts_the_sigma_ratio_on_a_log_scale_with_its_ticks_in_decimals(
+def _read_tick_labels(labels: list[Text]) -> list[str]:
+    """The texts of the tick labels drawn, without the empty ones."""
+    return [label.get_text() for label in labels if label.get_text()]
+
+
+def test_location_scale_puts_the_sigma_ratio_on_a_log_scale_with_its_ticks_in_decimals(
     ax: Axes,
 ) -> None:
     """A sigma ratio of 1/2 lies as far below 1 as one of 2 lies above it."""
-    plotting.agreement(ax, np.array([[0.0], [0.1]]), np.array([[0.05], [0.3]]))
+    plotting.location_scale(ax, np.array([[0.0], [0.1]]), np.array([[0.05], [0.3]]))
     assert (ax.get_xscale(), ax.get_yscale()) == ('linear', 'log')
     ax.figure.draw_without_rendering()
-    labels = [label.get_text() for label in ax.get_yticklabels() if label.get_text()]
-    assert '0.05' in labels
+    assert '0.05' in _read_tick_labels(ax.get_yticklabels())
 
 
-def test_agreement_names_its_scores_on_its_axes(ax: Axes) -> None:
+def test_location_scale_names_its_scores_on_its_axes(ax: Axes) -> None:
     """A reader never mistakes it for recovery's scatter against the ground truth."""
-    plotting.agreement(ax, np.zeros((2, 1)), np.ones((2, 1)))
+    plotting.location_scale(ax, np.zeros((2, 1)), np.ones((2, 1)))
     assert ax.get_xlabel() == 'Bias'
     assert ax.get_ylabel() == 'Sigma Ratio'
 
@@ -102,8 +107,7 @@ def test_distance_puts_the_distances_on_a_log_scale_with_their_ticks_in_decimals
     plotting.distance(ax, np.array([[0.03], [2.0]]))
     assert ax.get_xscale() == 'log'
     ax.figure.draw_without_rendering()
-    labels = [label.get_text() for label in ax.get_xticklabels() if label.get_text()]
-    assert '0.05' in labels
+    assert '0.05' in _read_tick_labels(ax.get_xticklabels())
 
 
 def test_distance_names_the_metric_given_on_its_x_axis(ax: Axes) -> None:
