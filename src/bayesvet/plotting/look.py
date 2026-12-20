@@ -5,6 +5,7 @@ contents:
 ---------
 PALETTE         the colors of the parameters, by index
 draw_lines      draws one line per column, leaving out a column that is NaN everywhere
+draw_scatter    draws one point set per column pair, leaving out a pair with a NaN
 draw_diagonal   draws the line a calibrated method follows
 style           sets the grid, the spines and the axis labels
 annotate        writes the caller's scores in a box at the bottom right
@@ -66,9 +67,43 @@ def draw_lines(
         values = columns[:, column]  # (k,)
         if np.all(np.isnan(values)):
             continue
-        label = str(column) if names is None else names[column]
-        color = PALETTE[column % len(PALETTE)]
+        label, color = _resolve_column(column, names)
         ax.plot(x, values, label=label, color=color, linewidth=3, alpha=0.85)
+
+
+def draw_scatter(
+    ax: Axes,
+    x: np.ndarray,  # (b, p)
+    y: np.ndarray,  # (b, p)
+    names: list[str] | None,
+) -> None:
+    """Draws column j of y against column j of x in the j-th color, labeled by its name or else
+    by j, with the diagonal across the limits both axes share.
+    A pair with a NaN is left out, and so is a column without a complete pair.
+    """
+    complete = ~np.isnan(x) & ~np.isnan(y)  # (b, p)
+    for column in range(x.shape[1]):
+        rows = complete[:, column]  # (b,)
+        if not rows.any():
+            continue
+        label, color = _resolve_column(column, names)
+        # one path per point would bloat a PDF of many datasets, so the points are rasterized
+        # while the axes and the text stay vector
+        ax.scatter(
+            x[rows, column],
+            y[rows, column],
+            s=70,
+            color=color,
+            alpha=0.25,
+            label=label,
+            rasterized=True,
+        )
+    values = np.concatenate([x[complete], y[complete]])
+    padding = 0.05 * float(values.max() - values.min())
+    limits = (float(values.min()) - padding, float(values.max()) + padding)
+    draw_diagonal(ax, limits, limits)
+    ax.set_xlim(limits)
+    ax.set_ylim(limits)
 
 
 def draw_diagonal(ax: Axes, x: tuple[float, float], y: tuple[float, float]) -> None:
@@ -102,3 +137,14 @@ def annotate(ax: Axes, annotations: dict[str, float] | None) -> None:
         multialignment='center',
         bbox=box,
     )
+
+
+# =====================================================================================
+# shared steps
+# =====================================================================================
+
+
+def _resolve_column(column: int, names: list[str] | None) -> tuple[str, str]:
+    """Returns column j's label, its name or else j, and its color, the j-th of the palette."""
+    label = str(column) if names is None else names[column]
+    return label, PALETTE[column % len(PALETTE)]
