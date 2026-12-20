@@ -118,13 +118,15 @@ def simultaneous_bands(
     """
     grid = _build_grid(s)  # (g,)
     datasets = np.sum(~np.isnan(ranks), axis=0)  # (p,)
-    ecdf = _read_ecdf(ranks, grid) / datasets  # (g, p)
-    gamma = np.empty(len(datasets))  # (p,)
-    lower = np.empty_like(ecdf)  # (g, p)
-    upper = np.empty_like(ecdf)  # (g, p)
+    # a parameter absent from every dataset gets 0 / 0, i.e. no ECDF and no bands
+    with np.errstate(invalid='ignore'):
+        ecdf = _read_ecdf(ranks, grid) / datasets  # (g, p)
+    gamma = np.full(len(datasets), np.nan)  # (p,)
+    lower = np.full_like(ecdf, np.nan)  # (g, p)
+    upper = np.full_like(ecdf, np.nan)  # (g, p)
     # parameters may differ in how many of the b datasets they appear in
     # for every unique count, we need a separate simulation
-    counts = np.unique(datasets).tolist()
+    counts = np.unique(datasets[datasets > 0]).tolist()
     for count in counts:
         columns = datasets == count
         pointwise = _simulate_gamma(count, grid, level, rng)
