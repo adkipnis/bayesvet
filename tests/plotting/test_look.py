@@ -104,6 +104,32 @@ def test_no_annotations_write_no_text(ax: Axes, draw) -> None:
     assert not ax.texts
 
 
+def _read_quarter(ax: Axes) -> str:
+    """The quarter of the Axes that holds the center of the box of scores, as matplotlib names
+    its corners.
+    """
+    ax.figure.draw_without_rendering()
+    (text,) = ax.texts
+    extent = text.get_window_extent().transformed(ax.transAxes.inverted())
+    vertical = 'upper' if extent.y0 + extent.y1 > 1 else 'lower'
+    horizontal = 'right' if extent.x0 + extent.x1 > 1 else 'left'
+    return f'{vertical} {horizontal}'
+
+
+@pytest.mark.parametrize('draw', CELLS)
+def test_the_box_sits_at_the_upper_left_by_default(ax: Axes, draw) -> None:
+    draw(ax, annotations={'error': 0.01})
+    assert _read_quarter(ax) == 'upper left'
+
+
+@pytest.mark.parametrize('corner', ['upper left', 'upper right', 'lower left', 'lower right'])
+@pytest.mark.parametrize('draw', CELLS)
+def test_the_box_sits_in_the_corner_given(ax: Axes, draw, corner: str) -> None:
+    """No corner stays free in every cell, e.g. where a distance's steps run up both sides."""
+    draw(ax, annotations={'error': 0.01}, corner=corner)
+    assert _read_quarter(ax) == corner
+
+
 # =====================================================================================
 # global settings
 # =====================================================================================
