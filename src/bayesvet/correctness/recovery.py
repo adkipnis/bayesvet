@@ -32,7 +32,8 @@ def bias(
     ground_truth: np.ndarray,  # (b, p)
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
-    """The posterior error, averaged across datasets.
+    """The posterior error against the ground truth, averaged across datasets in the parameter's
+    units.
     It is positive for a method that overestimates the ground truth and negative for one that
     underestimates it.
     Errors of opposite sign cancel.
