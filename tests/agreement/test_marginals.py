@@ -1,5 +1,5 @@
-"""The marginals module's seams: the mean difference, the sigma ratio and W1, each on a
-candidate's draws against a reference's draws, and the correlation across datasets.
+"""The marginals module's seams: the mean difference, the sigma ratio, W1 and the PIT distance,
+each on a candidate's draws against a reference's draws, and the correlation across datasets.
 """
 
 from __future__ import annotations
@@ -9,6 +9,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+from hypothesis.extra.numpy import arrays
 from scipy.stats import wasserstein_distance
 
 from bayesvet import utils
@@ -171,13 +174,131 @@ def test_the_sigma_ratio_is_the_scale_of_the_candidate_against_the_reference(
     assert ratio[0] == pytest.approx([expected, expected])
 
 
+# worked by hand: a reference draw's PIT is the share of the candidate's draws below it,
+# a tie counting half, and the distance is twice the area between the PITs'
+# distribution function and the diagonal
+WORKED_PIT_DISTANCES = [
+    pytest.param(
+        [1.0, 2.0, 3.0, 4.0], [2.0, 5.0], 13 / 32, id='a tie: PITs 3/8 and 1, area 9/128 + 17/128'
+    ),
+    pytest.param(
+        [1.0, 2.0, 3.0, 4.0],
+        [1.0, 2.0, 3.0, 4.0],
+        1 / 8,
+        id='equal samples: PITs 1/8, 3/8, 5/8, 7/8, area 1/16, so 1/(2s) and not 0',
+    ),
+    pytest.param([0.0, 1.0], [2.0, 3.0], 1.0, id='disjoint, the reference above: PITs 1, area 1/2'),
+    pytest.param([2.0, 3.0], [0.0, 1.0], 1.0, id='disjoint, the reference below: PITs 0, area 1/2'),
+]
+
+
+@pytest.mark.parametrize(('candidate', 'reference', 'expected'), WORKED_PIT_DISTANCES)
+def test_the_pit_distance_is_twice_the_area_between_the_pits_distribution_and_the_diagonal(
+    candidate: list[float], reference: list[float], expected: float
+) -> None:
+    distance = marginals.pit_distance(
+        np.array(candidate)[None, :, None], np.array(reference)[None, :, None]
+    )
+    assert distance[0] == pytest.approx([expected])
+
+
+@st.composite
+def _samples(draw: st.DrawFn) -> tuple[np.ndarray, np.ndarray]:
+    """A candidate and a reference of one dataset, 1 to 20 whole numbers on 1 to 3 parameters,
+    so ties are common.
+    """
+    p = draw(st.integers(1, 3))
+    values = st.integers(-10, 10).map(float)
+    candidate = draw(arrays(np.float64, (1, draw(st.integers(1, 20)), p), elements=values))
+    reference = draw(arrays(np.float64, (1, draw(st.integers(1, 20)), p), elements=values))
+    return candidate, reference
+
+
+# strictly increasing maps that keep distinct whole numbers apart in floating point
+MONOTONE = st.sampled_from([np.exp, np.cbrt, np.arctan])
+
+
+@given(samples=_samples(), transform=MONOTONE)
+def test_a_monotone_transform_leaves_the_pit_distance_unchanged(
+    samples: tuple[np.ndarray, np.ndarray], transform: np.ufunc
+) -> None:
+    """The PITs depend only on the order of the draws, ties included."""
+    candidate, reference = samples
+    before = marginals.pit_distance(candidate, reference)
+    after = marginals.pit_distance(transform(candidate), transform(reference))
+    np.testing.assert_array_equal(after, before)
+
+
+@st.composite
+def _distinct_samples(draw: st.DrawFn) -> tuple[np.ndarray, np.ndarray]:
+    """A candidate and a reference of one dataset and one parameter, 2 to 40 draws between them,
+    no two equal.
+    """
+    pooled = draw(st.lists(st.integers(-100, 100), min_size=2, max_size=40, unique=True))
+    s = draw(st.integers(1, len(pooled) - 1))
+    draws = np.array(pooled, dtype=float)[None, :, None]  # (1, s + s', 1)
+    return draws[:, :s], draws[:, s:]
+
+
+@given(samples=_distinct_samples())
+def test_the_pit_distance_is_symmetric_in_samples_without_ties(
+    samples: tuple[np.ndarray, np.ndarray],
+) -> None:
+    """Ranking either sample among the other traces one path through the pooled order,
+    so without ties both directions enclose the same area with the diagonal.
+    """
+    candidate, reference = samples
+    forward = marginals.pit_distance(candidate, reference)
+    backward = marginals.pit_distance(reference, candidate)
+    np.testing.assert_allclose(forward, backward, rtol=0, atol=1e-12)
+
+
+def _load_forms_samples() -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """The stored posteriors, one with an absent parameter, and C2ST's samples, whose draws tie,
+    each with the forms experiment's PIT distances (fixtures/pit.py).
+    """
+    stored = np.load(FIXTURES / 'stored.npz')
+    samples = np.load(FIXTURES / 'c2st.npz')
+    pit = np.load(FIXTURES / 'pit.npz')
+    return [
+        (stored['draws'], stored['reference'], pit['posteriors']),
+        (samples['candidate'][None], samples['reference'][None], pit['samples']),
+    ]
+
+
+def test_the_pit_distance_matches_the_forms_experiments_on_each_dataset() -> None:
+    """The forms experiment scored these samples once with its own PIT distance, so its verdicts
+    on the PIT distance hold for this one.
+    """
+    for candidate, reference, expected in _load_forms_samples():
+        distances = marginals.pit_distance(candidate, reference)
+        np.testing.assert_allclose(distances, expected, rtol=1e-12)
+
+
+def test_integer_weights_give_the_pit_distance_of_draws_repeated_that_often() -> None:
+    """A weight of k counts its draw k times, so integer weights pin what unequal weights mean.
+    The draws are rounded to one decimal, so some tie within and across the samples.
+    """
+    rng = np.random.default_rng(24)
+    candidate = rng.normal(size=(2, 9, 2)).round(1)  # (b, s, p)
+    reference = rng.normal(size=(2, 13, 2)).round(1)  # (b, s', p)
+    counts = rng.integers(1, 4, size=(2, 9))  # (b, s)
+    distances = marginals.pit_distance(candidate, reference, counts.astype(float))
+    for dataset in range(2):
+        repeated = np.repeat(candidate[dataset], counts[dataset], axis=0)  # (Σ counts, p)
+        alone = marginals.pit_distance(repeated[None], reference[dataset : dataset + 1])
+        np.testing.assert_allclose(distances[dataset], alone[0], rtol=1e-12)
+
+
 Metric = Callable[..., np.ndarray]
 
-PER_PARAMETER = [
+# the metrics per parameter that divide by the reference's SD, all three since release 0.1.0
+SD_BASED = [
     pytest.param(marginals.mean_difference, id='mean difference'),
     pytest.param(marginals.sigma_ratio, id='sigma ratio'),
     pytest.param(marginals.wasserstein, id='W1'),
 ]
+PER_PARAMETER = [*SD_BASED, pytest.param(marginals.pit_distance, id='PIT distance')]
 MARGINALS = [*PER_PARAMETER, pytest.param(marginals.correlation, id='correlation')]
 
 
@@ -209,11 +330,13 @@ def test_the_metrics_per_parameter_refuse_a_non_finite_draw(
         metric(candidate, reference, weights)
 
 
-@pytest.mark.parametrize('metric', PER_PARAMETER)
+@pytest.mark.parametrize('metric', SD_BASED)
 def test_the_metrics_per_parameter_refuse_a_reference_of_one_draw(
     metric: Metric,
 ) -> None:
-    """One draw leaves no SD with ddof=1, which every metric per parameter divides by."""
+    """One draw leaves no SD with ddof=1, which these metrics divide by.
+    The PIT distance needs none, so it scores one reference draw.
+    """
     with pytest.raises(ValueError, match='leaves no SD'):
         metric(REFERENCE[None], REFERENCE[None, :1])
 
@@ -266,7 +389,7 @@ def test_the_metrics_per_parameter_refuse_invalid_weights(
         metric(candidate, REFERENCE[None], weights)
 
 
-@pytest.mark.parametrize('metric', PER_PARAMETER)
+@pytest.mark.parametrize('metric', SD_BASED)
 def test_the_metrics_per_parameter_return_their_stored_numbers(
     metric: Metric,
 ) -> None:
@@ -386,7 +509,7 @@ def test_the_correlation_returns_its_stored_numbers(suffix: str) -> None:
 
 
 @pytest.mark.parametrize('suffix', WEIGHTINGS)
-@pytest.mark.parametrize('metric', PER_PARAMETER)
+@pytest.mark.parametrize('metric', SD_BASED)
 def test_the_metrics_per_parameter_return_their_stored_numbers_on_the_posteriors(
     metric: Metric, suffix: str
 ) -> None:
