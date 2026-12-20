@@ -35,7 +35,7 @@ def agreement(
     # a sigma ratio of 1/2 lies as far below 1 as one of 2 lies above it
     ax.set_yscale('log')
     look.set_decimal_ticks(ax.yaxis)
-    look.style(ax, 'Bias', 'Sigma Ratio')
+    look.style(ax, 'Relative Bias', 'Sigma Ratio')
     look.annotate(ax, annotations, corner)
 
 
