@@ -36,6 +36,10 @@ Whether a posterior's uncertainty can be trusted, so that the ground truth falls
 **Recovery**:
 How far a posterior's point estimate lies from the ground truth.
 
+**Bias**:
+The signed distance of a posterior mean from what it is scored against. Recovery measures it from the ground truth, averaged over the datasets in the parameter's units, and agreement from the reference's mean, per dataset in reference SDs.
+_Avoid_: mean difference
+
 **Absent parameter**:
 A parameter some datasets do not hold (e.g. a random effect of a model with fewer groups), marked by a NaN ground truth or by a reference that is NaN in every draw, and left out of every statistic across datasets.
 _Avoid_: missing parameter, masked parameter
