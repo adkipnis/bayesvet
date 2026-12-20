@@ -219,3 +219,22 @@ parameter. W1 stays the metric that agreement recommends for a changed shape.
     that reported rank-MAD can move to BayesVet and keep what its scores mean.
   - In the forms experiment, the PIT distance was better than W1 on no change. Thus, agreement's
     docstring still names W1 for every change the PIT distance detects.
+
+## Amendment 2026-12-20: plots of the panels' outputs
+
+- **Decision:**
+  - `bayesvet.plotting` needs matplotlib, which the extra `bayesvet[plotting]` installs. Nothing
+    else in `bayesvet` imports it, so `import bayesvet` runs without matplotlib, and decision 4
+    still lists every required dependency.
+  - Each plot draws the arrays it is given onto one matplotlib `Axes` and computes nothing. The
+    SBC plot draws the `Bands` that `simultaneous_bands` returns.
+  - `bayesvet.summaries` is public. It returns each posterior's mean, SD and central credible
+    interval, weighted or not.
+  - The ECDF of the predictive PITs gets no band, since the PITs of one dataset share one
+    posterior and are dependent.
+- **Why:**
+  - arviz-plots 1.3.2 takes no precomputed bands, and its main removes its own. A (b, p) array
+    also enters it only as an xarray `Dataset` with named dims.
+  - A plot that recomputes from the draws cannot redraw a saved summary, whose draws are gone.
+  - A recovery scatter needs the posterior means, which only a private helper returned.
+  - arviz-plots 1.3.2 deprecates its band on the PIT for the same reason.
