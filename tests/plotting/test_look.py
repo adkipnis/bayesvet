@@ -26,6 +26,16 @@ def _draw_coverage() -> None:
     plotting.coverage(ax, np.tile(LEVELS[:, None], (1, 2)), LEVELS, annotations={'error': 0.0})
 
 
+def _draw_recovery() -> None:
+    _, ax = plt.subplots()
+    plotting.recovery(ax, np.zeros((3, 2)), np.ones((3, 2)), annotations={'bias': 0.1})
+
+
+def _draw_agreement() -> None:
+    _, ax = plt.subplots()
+    plotting.agreement(ax, np.zeros((3, 2)), np.ones((3, 2)), annotations={'r': 0.9})
+
+
 def _draw_comparison() -> None:
     plotting.comparison(['NUTS', 'ADVI'], ['Coverage'])
 
@@ -41,6 +51,8 @@ def _draw_legend() -> None:
     [
         pytest.param(_draw_sbc, id='sbc'),
         pytest.param(_draw_coverage, id='coverage'),
+        pytest.param(_draw_recovery, id='recovery'),
+        pytest.param(_draw_agreement, id='agreement'),
         pytest.param(_draw_comparison, id='comparison'),
         pytest.param(_draw_legend, id='legend'),
     ],
