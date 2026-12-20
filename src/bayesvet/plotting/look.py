@@ -4,8 +4,8 @@ global rcParams, so a caller's other figures keep their look.
 contents:
 ---------
 PALETTE             the colors of the parameters, by index
-LINE                the style of the lines of the parameters
 GUIDE               the style of the lines a calibrated method follows
+Corner              the corners where the box of scores may sit
 draw_lines          draws one line per column, leaving out a column that is NaN everywhere
 draw_steps          draws the ECDF of each column's present values, as steps
 draw_scatter        draws one point set per column pair, leaving out a pair with a NaN
@@ -13,10 +13,12 @@ draw_diagonal       draws the line a calibrated method follows
 style               sets the grid, the spines and the axis labels
 set_decimal_ticks   writes the ticks of a log scale as decimals
 draw_ecdf           draws one ECDF per column against the grid, optionally inside bands
-annotate            writes the caller's scores in a box at the top left
+annotate            writes the caller's scores in a box at the corner given
 """
 
 from __future__ import annotations
+
+from typing import Literal
 
 import numpy as np
 from matplotlib.axes import Axes
@@ -63,11 +65,22 @@ PALETTE = [
 ]
 
 # the lines of the parameters or rows
-LINE = {'linewidth': 3, 'alpha': 0.85}
+_LINE = {'linewidth': 3, 'alpha': 0.85}
 
 # the dashed grey lines a calibrated method follows, or where a candidate in agreement sits,
 # drawn below the parameters
 GUIDE = {'linestyle': '--', 'color': 'grey', 'linewidth': 2, 'alpha': 0.5, 'zorder': 1}
+
+# the corners of an Axes, as matplotlib names them
+Corner = Literal['upper left', 'upper right', 'lower left', 'lower right']
+
+# each corner's point in the Axes' coordinates, and how the box of scores aligns to it
+_CORNERS = {
+    'upper left': (0.05, 0.95, 'left', 'top'),
+    'upper right': (0.95, 0.95, 'right', 'top'),
+    'lower left': (0.05, 0.05, 'left', 'bottom'),
+    'lower right': (0.95, 0.05, 'right', 'bottom'),
+}
 
 
 def draw_lines(
@@ -84,7 +97,7 @@ def draw_lines(
         if np.all(np.isnan(values)):
             continue
         label, color = _resolve_column(column, names)
-        ax.plot(x, values, label=label, color=color, **LINE)
+        ax.plot(x, values, label=label, color=color, **_LINE)
 
 
 def draw_steps(
@@ -101,7 +114,7 @@ def draw_steps(
         if not present.size:
             continue
         label, color = _resolve_column(column, names)
-        ax.ecdf(present, label=label, color=color, **LINE)
+        ax.ecdf(present, label=label, color=color, **_LINE)
 
 
 def draw_scatter(
@@ -189,19 +202,20 @@ def draw_ecdf(
     style(ax, xlabel, ylabel)
 
 
-def annotate(ax: Axes, annotations: dict[str, float] | None) -> None:
-    """Writes one `name = value` line per score in a box at the top left."""
+def annotate(ax: Axes, annotations: dict[str, float] | None, corner: Corner) -> None:
+    """Writes one `name = value` line per score in a box at the corner given."""
     if annotations is None:
         return
+    x, y, horizontal, vertical = _CORNERS[corner]
     lines = [f'{name} = {value:.3f}' for name, value in annotations.items()]
     box = {'boxstyle': _build_box, 'facecolor': (1, 1, 1, 0.7), 'edgecolor': (0, 0, 0, 0.15)}
     ax.text(
-        0.05,
-        0.95,
+        x,
+        y,
         '\n'.join(lines),
         transform=ax.transAxes,
-        horizontalalignment='left',
-        verticalalignment='top',
+        horizontalalignment=horizontal,
+        verticalalignment=vertical,
         multialignment='center',
         bbox=box,
     )
