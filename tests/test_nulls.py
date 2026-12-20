@@ -175,25 +175,30 @@ def test_the_random_split_null_draws_its_splits_before_a_metric_that_shares_its_
     assert _listed(calls) == _listed(alone)
 
 
-def test_the_random_split_null_averages_its_halves_as_the_chain_split_null_does() -> None:
-    """Some of the recorded halves' mean differences lie below 0, so only the average of their
-    absolute sizes, which the chain-split null's hand-worked table pins, gives the null.
+# the metrics whose random-split null averages the absolute sizes of its halves' scores
+RANDOM_SPLIT_METRICS = [
+    pytest.param(
+        agreement.mean_difference,
+        id='mean difference: some halves lie below 0, so only their absolute sizes give the null',
+    ),
+    pytest.param(
+        agreement.pit_distance, id='PIT distance: never negative, so its sizes are its scores'
+    ),
+]
+
+
+@pytest.mark.parametrize('metric', RANDOM_SPLIT_METRICS)
+def test_the_random_split_null_averages_its_halves_as_the_chain_split_null_does(
+    metric: nulls.Metric,
+) -> None:
+    """The chain-split null's hand-worked table pins which metrics fold.
     The metric draws nothing from the generator, so one seed gives the recorded halves.
     """
     reference = np.random.default_rng(7).standard_normal((2, 40, 3))  # (b, s', p)
-    null = nulls.random_split_null(agreement.mean_difference, reference, np.random.default_rng(8))
+    null = nulls.random_split_null(metric, reference, np.random.default_rng(8))
     halves = _record_random_splits(reference, seed=8)
-    scores = np.stack([agreement.mean_difference(*half) for half in halves])  # (3, b, p)
+    scores = np.stack([metric(*half) for half in halves])  # (3, b, p)
     np.testing.assert_allclose(null, np.abs(scores).mean(axis=0), rtol=1e-12)
-
-
-def test_the_random_split_null_averages_the_pit_distance_of_its_halves() -> None:
-    """The PIT distance is never negative, so its null is the plain mean of its halves' scores."""
-    reference = np.random.default_rng(7).standard_normal((2, 40, 3))  # (b, s', p)
-    null = nulls.random_split_null(agreement.pit_distance, reference, np.random.default_rng(8))
-    halves = _record_random_splits(reference, seed=8)
-    scores = np.stack([agreement.pit_distance(*half) for half in halves])  # (3, b, p)
-    np.testing.assert_allclose(null, scores.mean(axis=0), rtol=1e-12)
 
 
 def test_one_generator_seed_gives_one_random_split_null() -> None:
