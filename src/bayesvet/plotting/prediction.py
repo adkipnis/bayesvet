@@ -36,7 +36,7 @@ def pit(
     """
     # no bands, since the PITs of one dataset share one posterior and are dependent
     ecdf = read_ecdf(pit.T, GRID)  # (g, b)
-    look.draw_ecdf(ax, GRID, ecdf, names, difference, 'PIT')
+    look.draw_ecdf(ax, GRID, ecdf, names, difference, 'Fractional Rank')
     look.annotate(ax, annotations)
 
 
@@ -66,12 +66,26 @@ def predictive_check(
     upper = upper[order]
     # a value on its interval's edge counts as inside, as in prediction's coverage
     outside = (observed < lower) | (observed > upper)
-    ax.vlines(positions, lower, upper, color='0.6', linewidth=1.5, label='Interval')
+    # thin bars stay apart at a few hundred datasets, and the misses are drawn larger, above the
+    # values inside, so they stand out
+    ax.vlines(positions, lower, upper, color='0.75', linewidth=0.8, label='Interval')
     ax.scatter(
-        positions[~outside], observed[~outside], s=14, color='black', zorder=3, label='Inside'
+        positions[~outside],
+        observed[~outside],
+        s=6,
+        color='black',
+        linewidths=0,
+        zorder=3,
+        label='Inside',
     )
     ax.scatter(
-        positions[outside], observed[outside], s=14, color='crimson', zorder=3, label='Outside'
+        positions[outside],
+        observed[outside],
+        s=16,
+        color='crimson',
+        linewidths=0,
+        zorder=4,
+        label='Outside',
     )
     look.style(ax, 'Dataset (sorted)', statistic)
     look.annotate(ax, annotations)
