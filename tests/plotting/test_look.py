@@ -42,10 +42,20 @@ def _draw_recovery(ax: Axes, **options) -> None:
 
 
 def _draw_agreement(ax: Axes, **options) -> None:
-    """A candidate equal to its reference."""
-    reference = np.random.default_rng(3).normal(size=(10, 4))  # (b, p)
-    reference[:, 3] = np.nan
-    plotting.agreement(ax, reference, reference, **options)
+    """A candidate in agreement with its reference."""
+    rng = np.random.default_rng(3)
+    mean_difference = rng.normal(scale=0.1, size=(10, 4))  # (b, p)
+    sigma_ratio = np.exp(rng.normal(scale=0.1, size=(10, 4)))  # (b, p)
+    mean_difference[:, 3] = np.nan
+    sigma_ratio[:, 3] = np.nan
+    plotting.agreement(ax, mean_difference, sigma_ratio, **options)
+
+
+def _draw_distance(ax: Axes, **options) -> None:
+    """Without a null, whose line takes its own label, not a name."""
+    distances = np.random.default_rng(5).uniform(0.02, 0.1, size=(10, 4))  # (b, p)
+    distances[:, 3] = np.nan
+    plotting.distance(ax, distances, **options)
 
 
 def _draw_pit(ax: Axes, **options) -> None:
@@ -65,6 +75,7 @@ NAMED = [
     pytest.param(_draw_coverage, id='coverage'),
     pytest.param(_draw_recovery, id='recovery'),
     pytest.param(_draw_agreement, id='agreement'),
+    pytest.param(_draw_distance, id='distance'),
     pytest.param(_draw_pit, id='pit'),
 ]
 
