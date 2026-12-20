@@ -9,13 +9,15 @@ draw_scatter    draws one point set per column pair, leaving out a pair with a N
 draw_diagonal   draws the line a calibrated method follows
 style           sets the grid, the spines and the axis labels
 draw_ecdf       draws one ECDF per column against the grid, optionally inside bands
-annotate        writes the caller's scores in a box at the bottom right
+annotate        writes the caller's scores in a box at the top left
 """
 
 from __future__ import annotations
 
 import numpy as np
 from matplotlib.axes import Axes
+from matplotlib.patches import BoxStyle
+from matplotlib.path import Path
 
 # tab20's colors in their order, extended by 12 at its pastel lightness, so that a parameter
 # keeps one color in every cell of a grid
@@ -79,7 +81,7 @@ def draw_scatter(
     names: list[str] | None,
 ) -> None:
     """Draws column j of y against column j of x in the j-th color, labeled by its name or else
-    by j, with the diagonal across the limits both axes share.
+    by j, with the diagonal across the values of both axes.
     A pair with a NaN is left out, and so is a column without a complete pair.
     """
     complete = ~np.isnan(x) & ~np.isnan(y)  # (b, p)
@@ -93,18 +95,18 @@ def draw_scatter(
         ax.scatter(
             x[rows, column],
             y[rows, column],
-            s=70,
+            s=50,
             color=color,
-            alpha=0.25,
+            alpha=0.4,
+            linewidths=0,
             label=label,
             rasterized=True,
         )
     values = np.concatenate([x[complete], y[complete]])
-    padding = 0.05 * float(values.max() - values.min())
-    limits = (float(values.min()) - padding, float(values.max()) + padding)
-    draw_diagonal(ax, limits, limits)
-    ax.set_xlim(limits)
-    ax.set_ylim(limits)
+    ends = (float(values.min()), float(values.max()))
+    # the diagonal spans the values of both axes, so autoscaling gives both the same limits, also
+    # on a log scale and across the cells of a shared column
+    draw_diagonal(ax, ends, ends)
 
 
 def draw_diagonal(ax: Axes, x: tuple[float, float], y: tuple[float, float]) -> None:
@@ -155,21 +157,30 @@ def draw_ecdf(
 
 
 def annotate(ax: Axes, annotations: dict[str, float] | None) -> None:
-    """Writes one `name = value` line per score in a box at the bottom right."""
+    """Writes one `name = value` line per score in a box at the top left."""
     if annotations is None:
         return
     lines = [f'{name} = {value:.3f}' for name, value in annotations.items()]
-    box = {'boxstyle': 'round', 'facecolor': (1, 1, 1, 0.7), 'edgecolor': (0, 0, 0, 0.15)}
+    box = {'boxstyle': _build_box, 'facecolor': (1, 1, 1, 0.7), 'edgecolor': (0, 0, 0, 0.15)}
     ax.text(
-        0.95,
         0.05,
+        0.95,
         '\n'.join(lines),
         transform=ax.transAxes,
-        horizontalalignment='right',
-        verticalalignment='bottom',
+        horizontalalignment='left',
+        verticalalignment='top',
         multialignment='center',
         bbox=box,
     )
+
+
+def _build_box(x0: float, y0: float, width: float, height: float, mutation_size: float) -> Path:
+    """Returns the round box around the scores, without the room below their last line that the
+    font keeps for descenders, so the digits sit in its vertical center.
+    """
+    # DejaVu Sans keeps about a quarter of its size below the baseline
+    descent = 0.25 * mutation_size
+    return BoxStyle.Round(pad=0.3)(x0, y0 + descent, width, height - descent, mutation_size)
 
 
 # =====================================================================================
