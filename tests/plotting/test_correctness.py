@@ -104,6 +104,43 @@ def test_coverage_draws_predictions_coverage_transposed_one_line_per_dataset(ax:
         np.testing.assert_allclose(points, np.column_stack([LEVELS, shares[dataset]]))
 
 
+def _read_points(ax: Axes) -> dict[str, np.ndarray]:
+    """The (x, y) points of each point set, by its label."""
+    return {points.get_label(): np.asarray(points.get_offsets()) for points in ax.collections}
+
+
+def _build_recovery() -> tuple[np.ndarray, np.ndarray]:
+    """Estimates and ground truths of three parameters in four datasets. Parameter 1 lacks its
+    estimate in dataset 0 and its ground truth in dataset 2, and parameter 2 is absent from every
+    dataset.
+    """
+    rng = np.random.default_rng(4)
+    ground_truth = rng.normal(size=(4, 3))  # (b, p)
+    estimates = ground_truth + rng.normal(scale=0.1, size=(4, 3))  # (b, p)
+    estimates[0, 1] = np.nan
+    ground_truth[2, 1] = np.nan
+    estimates[:, 2] = np.nan
+    ground_truth[:, 2] = np.nan
+    return estimates, ground_truth
+
+
+def test_recovery_draws_each_parameters_complete_pairs_and_leaves_out_the_rest(ax: Axes) -> None:
+    estimates, ground_truth = _build_recovery()
+    plotting.recovery(ax, estimates, ground_truth)
+    points = _read_points(ax)
+    assert list(points) == ['0', '1']
+    expected = np.column_stack([ground_truth[:, 0], estimates[:, 0]])
+    np.testing.assert_array_equal(points['0'], expected)
+    expected = np.column_stack([ground_truth[[1, 3], 1], estimates[[1, 3], 1]])
+    np.testing.assert_array_equal(points['1'], expected)
+
+
+def test_recovery_rasterizes_its_points(ax: Axes) -> None:
+    """One vector path per point would bloat the PDF of a batch of many datasets."""
+    plotting.recovery(ax, *_build_recovery())
+    assert all(points.get_rasterized() for points in ax.collections)
+
+
 def _draw_sbc(ax: Axes, **options) -> None:
     plotting.sbc(ax, _build_bands(), **options)
 
@@ -115,13 +152,25 @@ def _draw_coverage(ax: Axes, **options) -> None:
     plotting.coverage(ax, shares, LEVELS, **options)
 
 
-CELLS = [pytest.param(_draw_sbc, id='sbc'), pytest.param(_draw_coverage, id='coverage')]
+def _draw_recovery(ax: Axes, **options) -> None:
+    """Perfect estimates of four parameters, the last absent, as in `_build_bands`."""
+    ground_truth = np.random.default_rng(5).normal(size=(10, 4))  # (b, p)
+    ground_truth[:, 3] = np.nan
+    plotting.recovery(ax, ground_truth, ground_truth, **options)
+
+
+CELLS = [
+    pytest.param(_draw_sbc, id='sbc'),
+    pytest.param(_draw_coverage, id='coverage'),
+    pytest.param(_draw_recovery, id='recovery'),
+]
 
 
 @pytest.mark.parametrize('draw', CELLS)
-def test_the_names_label_the_lines_of_the_present_parameters(ax: Axes, draw) -> None:
+def test_the_names_label_the_present_parameters(ax: Axes, draw) -> None:
     draw(ax, names=['α', 'β₁', 'β₂', 'σ'])
-    assert list(_read_lines(ax)) == ['α', 'β₁', 'β₂']
+    _, labels = ax.get_legend_handles_labels()
+    assert labels == ['α', 'β₁', 'β₂']
 
 
 @pytest.mark.parametrize('draw', CELLS)
