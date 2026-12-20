@@ -227,14 +227,22 @@ parameter. W1 stays the metric that agreement recommends for a changed shape.
     else in `bayesvet` imports it, so `import bayesvet` runs without matplotlib, and decision 4
     still lists every required dependency.
   - Each plot draws the arrays it is given onto one matplotlib `Axes` and computes no score of its
-    own. The SBC plot draws the `Bands` that `simultaneous_bands` returns.
+    own. The posterior PIT plot draws the `Bands` that `simultaneous_bands` returns.
   - `bayesvet.summaries` is public. It returns each posterior's mean, SD and central credible
     interval, weighted or not.
   - The ECDF of the predictive PITs gets no band, since the PITs of one dataset share one
     posterior and are dependent.
+  - `plotting.marginal` draws one parameter's marginals in one dataset as the ECDFs of the
+    candidate's and the reference's draws, in reference SDs from the reference's mean, and shades
+    the area between them, which is the W1 that agreement returns.
 - **Why:**
   - arviz-plots 1.3.2 takes no precomputed bands, and its main removes its own. A (b, p) array
     also enters it only as an xarray `Dataset` with named dims.
   - A plot that recomputes from the draws cannot redraw a saved summary, whose draws are gone.
   - A recovery scatter needs the posterior means, which only a private helper returned.
   - arviz-plots 1.3.2 deprecates its band on the PIT for the same reason.
+  - A density of the marginals needs a kernel density estimate, but the `kde` of arviz-stats 1.3.3
+    takes no weights, scipy's `gaussian_kde` corrects no boundary, and either needs a bandwidth.
+    The derivative of an ECDF needs a bandwidth too, since it is a spike at each draw until it is
+    smoothed. The ECDFs need none, and the area between them is W1, while the area between two
+    densities is twice their total variation distance.
