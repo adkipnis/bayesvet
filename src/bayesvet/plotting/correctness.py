@@ -83,5 +83,11 @@ def recovery(
     perfect recovery puts on the diagonal.
     """
     look.draw_scatter(ax, ground_truth, estimates, names)
+    complete = ~np.isnan(ground_truth) & ~np.isnan(estimates)  # (b, p)
+    values = np.concatenate([ground_truth[complete], estimates[complete]])
+    ends = (float(values.min()), float(values.max()))
+    # the diagonal spans the values of both axes, so autoscaling gives both the same limits, also
+    # across the cells of a shared column
+    look.draw_diagonal(ax, ends, ends)
     look.style(ax, 'Ground Truth', 'Estimate')
     look.annotate(ax, annotations)
