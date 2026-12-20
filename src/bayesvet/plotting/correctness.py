@@ -1,10 +1,12 @@
-"""correctness.py defines the plots of the calibration's outputs: the empirical cumulative
-distribution function (ECDF) of the simulation-based calibration (SBC) ranks, and the coverage.
+"""correctness.py defines the plots of correctness' outputs: the empirical cumulative
+distribution function (ECDF) of the simulation-based calibration (SBC) ranks, the coverage and
+the estimates against the ground truth.
 
 contents:
 ---------
 sbc        draws the ECDF of each parameter's ranks inside its simultaneous bands
 coverage   draws each parameter's coverage against the levels
+recovery   draws each parameter's estimates against its ground truth
 """
 
 from __future__ import annotations
@@ -73,4 +75,24 @@ def coverage(
     ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
     ax.yaxis.set_major_formatter(PercentFormatter(xmax=1))
     look.style(ax, 'Nominal Coverage', 'Empirical Coverage')
+    look.annotate(ax, annotations)
+
+
+# =====================================================================================
+# recovery
+# =====================================================================================
+
+
+def recovery(
+    ax: Axes,
+    estimates: np.ndarray,  # (b, p)
+    ground_truth: np.ndarray,  # (b, p)
+    names: list[str] | None = None,
+    annotations: dict[str, float] | None = None,
+) -> None:
+    """Draws each parameter's estimates (e.g. posterior means) against its ground truth, which a
+    perfect recovery puts on the diagonal.
+    """
+    look.draw_scatter(ax, ground_truth, estimates, names)
+    look.style(ax, 'Ground Truth', 'Estimate')
     look.annotate(ax, annotations)
