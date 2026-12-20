@@ -29,7 +29,7 @@ _PADDING = 0.1
 
 def comparison(methods: list[str], kinds: list[str]) -> tuple[Figure, np.ndarray]:
     """A figure and its axes (methods, kinds), with the kinds as column titles and the methods
-    as row labels. The caller fills each cell with a cell function, e.g. `sbc`.
+    as row labels. The caller fills each cell with a cell function, e.g. `posterior_pit`.
     """
     figure, axes = plt.subplots(
         len(methods),

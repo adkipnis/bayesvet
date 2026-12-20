@@ -1,9 +1,9 @@
 """Plotting draws the outputs of the panels, each onto one matplotlib Axes."""
 
 from bayesvet.plotting.agreement import distance, location_scale, marginal
-from bayesvet.plotting.correctness import coverage, recovery, sbc
+from bayesvet.plotting.correctness import coverage, posterior_pit, recovery
 from bayesvet.plotting.layout import comparison, legend
-from bayesvet.plotting.prediction import pit, predictive_check
+from bayesvet.plotting.prediction import predictive_check, predictive_pit
 
 __all__ = [
     'comparison',
@@ -12,8 +12,8 @@ __all__ = [
     'legend',
     'location_scale',
     'marginal',
-    'pit',
+    'posterior_pit',
     'predictive_check',
+    'predictive_pit',
     'recovery',
-    'sbc',
 ]

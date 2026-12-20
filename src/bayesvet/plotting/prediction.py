@@ -3,7 +3,7 @@ function (ECDF) of the probability integral transforms (PITs) and the predictive
 
 contents:
 ---------
-pit                draws the ECDF of each row's PITs
+predictive_pit     draws the ECDF of each row's PITs
 predictive_check   draws each dataset's observed statistic against its predictive interval
 """
 
@@ -19,25 +19,25 @@ from bayesvet.utils import read_ecdf
 # probability integral transform
 # =====================================================================================
 
-# the points on which the ECDF of the PITs is read, as `sbc` reads at most 999 grid points, so
+# the points on which the ECDF of the PITs is read, as `posterior_pit` reads at most 999 grid points, so
 # that the line of a pooled batch keeps 999 points in a PDF
 _GRID = np.arange(1, 1000) / 1000  # (g,)
 
 
-def pit(
+def predictive_pit(
     ax: Axes,
     pit: np.ndarray,  # (b, n)
     names: list[str] | None = None,
     annotations: dict[str, float] | None = None,
-    difference: bool = True,
+    delta: bool = True,
     corner: look.Corner = 'upper left',
 ) -> None:
     """Draws the ECDF of each row's PITs (e.g. a dataset's outcomes), as its difference from the
-    uniform's ECDF unless `difference=False`. A caller pools a batch as `pit.reshape(1, -1)`.
+    uniform's ECDF unless `delta=False`. A caller pools a batch as `pit.reshape(1, -1)`.
     """
     # no bands, since the PITs of one dataset share one posterior and are dependent
     ecdf = read_ecdf(pit.T, _GRID)  # (g, b)
-    look.draw_ecdf(ax, _GRID, ecdf, names, difference)
+    look.draw_ecdf(ax, _GRID, ecdf, names, delta)
     look.annotate(ax, annotations, corner)
 
 

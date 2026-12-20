@@ -168,14 +168,14 @@ def draw_ecdf(
     grid: np.ndarray,  # (g,)
     ecdf: np.ndarray,  # (g, p)
     names: list[str] | None,
-    difference: bool,
+    delta: bool,
     bands: tuple[np.ndarray, np.ndarray] | None = None,  # (g, k) each
 ) -> None:
     """Draws each column's empirical cumulative distribution function (ECDF) against the grid of
     fractional ranks, inside the lower and upper edges of the bands if given, as its difference
-    from the uniform's ECDF unless `difference=False`.
+    from the uniform's ECDF unless `delta=False`.
     """
-    if difference:
+    if delta:
         shift = grid  # (g,)
         diagonal = (0, 0)
         ylabel = 'Δ Uniform ECDF'

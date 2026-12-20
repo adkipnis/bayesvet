@@ -1,4 +1,4 @@
-"""The seams of prediction's plots: what `pit` and `predictive_check` draw on the Axes they are
+"""The seams of prediction's plots: what `predictive_pit` and `predictive_check` draw on the Axes they are
 given, read back from its lines and point sets.
 """
 
@@ -27,41 +27,41 @@ def _step(x: np.ndarray, jumps: list[float]) -> np.ndarray:
     return np.sum(x[:, None] >= np.array(jumps), axis=1) / len(jumps)
 
 
-DIFFERENCE = [
+DELTA = [
     pytest.param(True, id='the difference from the uniform'),
     pytest.param(False, id='the ECDF'),
 ]
 
 
-@pytest.mark.parametrize('difference', DIFFERENCE)
-def test_pit_draws_the_ecdf_of_each_row(ax: Axes, difference: bool) -> None:
+@pytest.mark.parametrize('delta', DELTA)
+def test_predictive_pit_draws_the_ecdf_of_each_row(ax: Axes, delta: bool) -> None:
     pit = np.array([[0.25, 0.75, 0.5], [0.9, 0.1, 0.5]])  # (b, n)
-    plotting.pit(ax, pit, difference=difference)
+    plotting.predictive_pit(ax, pit, delta=delta)
     lines = _read_lines(ax)
     assert list(lines) == ['0', '1']
     for points, jumps in zip(lines.values(), [[0.25, 0.5, 0.75], [0.1, 0.5, 0.9]]):
         x = points[:, 0]
-        shift = x if difference else 0
+        shift = x if delta else 0
         np.testing.assert_allclose(points[:, 1], _step(x, jumps) - shift)
 
 
-def test_pit_leaves_out_an_absent_outcome_and_a_row_without_outcomes(ax: Axes) -> None:
+def test_predictive_pit_leaves_out_an_absent_outcome_and_a_row_without_outcomes(ax: Axes) -> None:
     """A padded batch marks an absent outcome by a NaN PIT, so row 0 still reaches 1 over its two
     outcomes and row 1, which holds none, draws no line.
     """
     pit = np.array([[0.25, np.nan, 0.75], [np.nan, np.nan, np.nan]])  # (b, n)
-    plotting.pit(ax, pit, difference=False)
+    plotting.predictive_pit(ax, pit, delta=False)
     lines = _read_lines(ax)
     assert list(lines) == ['0']
     points = lines['0']
     np.testing.assert_allclose(points[:, 1], _step(points[:, 0], [0.25, 0.75]))
 
 
-def test_pit_draws_no_band(ax: Axes) -> None:
+def test_predictive_pit_draws_no_band(ax: Axes) -> None:
     """The PITs of one dataset share one posterior and are dependent, so no band can claim a
     simultaneous level for them.
     """
-    plotting.pit(ax, np.random.default_rng(0).random((2, 30)))
+    plotting.predictive_pit(ax, np.random.default_rng(0).random((2, 30)))
     assert not ax.collections
 
 

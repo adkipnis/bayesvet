@@ -1,12 +1,13 @@
 """correctness.py defines the plots of correctness' outputs: the empirical cumulative
-distribution function (ECDF) of the simulation-based calibration (SBC) ranks, the coverage and
-the estimates against the ground truth.
+distribution function (ECDF) of the ground truth's posterior probability integral transforms
+(PITs), i.e. the simulation-based calibration (SBC) ranks, the coverage and the estimates against
+the ground truth.
 
 contents:
 ---------
-sbc        draws the ECDF of each parameter's ranks inside its simultaneous bands
-coverage   draws each parameter's coverage against the levels
-recovery   draws each parameter's estimates against its ground truth
+posterior_pit   draws the ECDF of each parameter's ranks inside its simultaneous bands
+coverage        draws each parameter's coverage against the levels
+recovery        draws each parameter's estimates against its ground truth
 """
 
 from __future__ import annotations
@@ -23,16 +24,16 @@ from bayesvet.plotting import look
 # =====================================================================================
 
 
-def sbc(
+def posterior_pit(
     ax: Axes,
     bands: Bands,
     names: list[str] | None = None,
     annotations: dict[str, float] | None = None,
-    difference: bool = True,
+    delta: bool = True,
     corner: look.Corner = 'upper left',
 ) -> None:
     """Draws the ECDF of each parameter's SBC ranks inside its simultaneous bands, as its
-    difference from the uniform's ECDF unless `difference=False`.
+    difference from the uniform's ECDF unless `delta=False`.
     """
     present = np.flatnonzero(~np.all(np.isnan(bands.ecdf), axis=0))
     # parameters of equal counts share one band, so each distinct band is drawn once
@@ -40,7 +41,7 @@ def sbc(
     _, firsts = np.unique(edges, axis=1, return_index=True)
     distinct = present[np.sort(firsts)]
     distinct_bands = (bands.lower[:, distinct], bands.upper[:, distinct])  # (g, k) each
-    look.draw_ecdf(ax, bands.grid, bands.ecdf, names, difference, distinct_bands)
+    look.draw_ecdf(ax, bands.grid, bands.ecdf, names, delta, distinct_bands)
     look.annotate(ax, annotations, corner)
 
 

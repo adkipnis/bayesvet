@@ -20,11 +20,11 @@ LEVELS = np.array([0.5, 0.9])  # (l,)
 # each draws four parameters or rows, the last absent from every dataset
 
 
-def _draw_sbc(ax: Axes, **options) -> None:
+def _draw_posterior_pit(ax: Axes, **options) -> None:
     ranks = np.random.default_rng(0).random((20, 4))  # (b, p)
     ranks[:, 3] = np.nan
     bands = correctness.simultaneous_bands(ranks, 99, np.random.default_rng(1))
-    plotting.sbc(ax, bands, **options)
+    plotting.posterior_pit(ax, bands, **options)
 
 
 def _draw_coverage(ax: Axes, **options) -> None:
@@ -64,10 +64,10 @@ def _draw_marginal(ax: Axes, **options) -> None:
     plotting.marginal(ax, rng.normal(size=50), rng.normal(size=50), **options)
 
 
-def _draw_pit(ax: Axes, **options) -> None:
+def _draw_predictive_pit(ax: Axes, **options) -> None:
     pit = np.random.default_rng(4).random((4, 30))  # (b, n)
     pit[3] = np.nan
-    plotting.pit(ax, pit, **options)
+    plotting.predictive_pit(ax, pit, **options)
 
 
 def _draw_predictive_check(ax: Axes, **options) -> None:
@@ -77,12 +77,12 @@ def _draw_predictive_check(ax: Axes, **options) -> None:
 
 
 NAMED = [
-    pytest.param(_draw_sbc, id='sbc'),
+    pytest.param(_draw_posterior_pit, id='posterior_pit'),
     pytest.param(_draw_coverage, id='coverage'),
     pytest.param(_draw_recovery, id='recovery'),
     pytest.param(_draw_location_scale, id='location_scale'),
     pytest.param(_draw_distance, id='distance'),
-    pytest.param(_draw_pit, id='pit'),
+    pytest.param(_draw_predictive_pit, id='predictive_pit'),
 ]
 
 CELLS = NAMED + [

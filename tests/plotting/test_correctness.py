@@ -1,4 +1,4 @@
-"""The seams of correctness's plots: what `sbc`, `coverage` and `recovery` draw on the Axes they
+"""The seams of correctness's plots: what `posterior_pit`, `coverage` and `recovery` draw on the Axes they
 are given, read back from its lines, bands and point sets.
 """
 
@@ -43,35 +43,35 @@ def _read_lines(ax: Axes) -> dict[str, np.ndarray]:
     return lines
 
 
-DIFFERENCE = [
+DELTA = [
     pytest.param(True, id='the difference from the grid'),
     pytest.param(False, id='the ECDF'),
 ]
 
 
-@pytest.mark.parametrize('difference', DIFFERENCE)
-def test_sbc_draws_one_band_per_distinct_count_on_the_edges_of_the_bands(
-    ax: Axes, difference: bool
+@pytest.mark.parametrize('delta', DELTA)
+def test_posterior_pit_draws_one_band_per_distinct_count_on_the_edges_of_the_bands(
+    ax: Axes, delta: bool
 ) -> None:
     """Parameters 0 and 1 share the band of 50 datasets, parameter 2 has the wider band of 30,
     and the absent parameter 3 has none.
     """
     bands = _build_bands()
-    plotting.sbc(ax, bands, difference=difference)
-    shift = bands.grid if difference else np.zeros_like(bands.grid)
+    plotting.posterior_pit(ax, bands, delta=delta)
+    shift = bands.grid if delta else np.zeros_like(bands.grid)
     drawn = _read_edges(ax)
     assert len(drawn) == 2
     np.testing.assert_allclose(drawn[0], _build_edges(bands, 0, shift))
     np.testing.assert_allclose(drawn[1], _build_edges(bands, 2, shift))
 
 
-@pytest.mark.parametrize('difference', DIFFERENCE)
-def test_sbc_draws_the_ecdf_of_each_present_parameter_and_leaves_out_the_absent_one(
-    ax: Axes, difference: bool
+@pytest.mark.parametrize('delta', DELTA)
+def test_posterior_pit_draws_the_ecdf_of_each_present_parameter_and_leaves_out_the_absent_one(
+    ax: Axes, delta: bool
 ) -> None:
     bands = _build_bands()
-    plotting.sbc(ax, bands, difference=difference)
-    shift = bands.grid if difference else np.zeros_like(bands.grid)
+    plotting.posterior_pit(ax, bands, delta=delta)
+    shift = bands.grid if delta else np.zeros_like(bands.grid)
     lines = _read_lines(ax)
     assert list(lines) == ['0', '1', '2']
     for parameter, points in enumerate(lines.values()):
