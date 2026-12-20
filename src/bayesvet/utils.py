@@ -17,6 +17,7 @@ refuse_different_shapes  raises on a candidate and a reference of different data
 mask_absent              sets a score to NaN wherever its parameter or outcome is absent
 sum_present              sums each dataset's scores over its present outcomes
 average_present          averages each dataset's scores over its present outcomes
+read_ecdf                reads the share of each column's values at or below each grid point
 """
 
 from __future__ import annotations
@@ -189,3 +190,29 @@ def average_present(
     """Returns each dataset's mean score over its present outcomes. NaN if none is present."""
     counts = np.count_nonzero(~np.isnan(scores), axis=1)  # (b,)
     return sum_present(scores) / counts  # (b,)
+
+
+# =====================================================================================
+# empirical cumulative distribution function
+# =====================================================================================
+
+
+def read_ecdf(
+    values: np.ndarray,  # (b, p)
+    grid: np.ndarray,  # (g,)
+) -> np.ndarray:
+    """Returns the share of each column's present values at or below each point of the grid,
+    NaN for a column without a present value.
+    """
+    p = values.shape[1]
+    g = len(grid)
+    # np.sort puts NaN last, above every point
+    ordered = np.sort(values, axis=0)  # (b, p)
+    counts = np.empty((g, p))
+    for column in range(p):
+        position = np.searchsorted(ordered[:, column], grid, side='right')
+        counts[:, column] = position
+    present = np.sum(~np.isnan(values), axis=0)  # (p,)
+    # a column without a present value gets 0 / 0, i.e. no ECDF
+    with np.errstate(invalid='ignore'):
+        return counts / present  # (g, p)

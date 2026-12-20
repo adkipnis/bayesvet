@@ -39,7 +39,7 @@ import numpy as np
 from scipy.stats import binom
 
 from bayesvet.summaries import measure_mean
-from bayesvet.utils import find_absent_in_targets, mask_absent, split_chunks
+from bayesvet.utils import find_absent_in_targets, mask_absent, read_ecdf, split_chunks
 
 # the rounding margin, under which a rank on an interval's edge counts as inside
 EDGE_TOLERANCE = 1e-9
@@ -119,9 +119,8 @@ def simultaneous_bands(
     """
     grid = _build_grid(s)  # (g,)
     datasets = np.sum(~np.isnan(ranks), axis=0)  # (p,)
-    # a parameter absent from every dataset gets 0 / 0, i.e. no ECDF and no bands
-    with np.errstate(invalid='ignore'):
-        ecdf = _read_ecdf(ranks, grid) / datasets  # (g, p)
+    # a parameter absent from every dataset gets no ECDF and no bands
+    ecdf = read_ecdf(ranks, grid)  # (g, p)
     gamma = np.full(len(datasets), np.nan)  # (p,)
     lower = np.full_like(ecdf, np.nan)  # (g, p)
     upper = np.full_like(ecdf, np.nan)  # (g, p)
@@ -141,19 +140,6 @@ def _build_grid(s: int) -> np.ndarray:
     """The inner points j/(s + 1) of the ranks' lattice, thinned to at most 999 as in bayesplot."""
     step = s // 1000 + 1
     return np.arange(step, s + 1, step) / (s + 1)  # (g,)
-
-
-def _read_ecdf(ranks: np.ndarray, grid: np.ndarray) -> np.ndarray:
-    """How many of each parameter's ranks lie at or below each point of the grid."""
-    p = ranks.shape[1]
-    g = len(grid)
-    # np.sort puts NaN last, above every point
-    ordered = np.sort(ranks, axis=0)  # (b, p)
-    counts = np.empty((g, p))
-    for parameter in range(p):
-        position = np.searchsorted(ordered[:, parameter], grid, side='right')
-        counts[:, parameter] = position
-    return counts  # (g, p)
 
 
 def _simulate_gamma(count: int, grid: np.ndarray, level: float, rng: np.random.Generator) -> float:
