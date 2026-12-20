@@ -3,13 +3,11 @@ global rcParams, so a caller's other figures keep their look.
 
 contents:
 ---------
-PALETTE             the colors of the parameters, by index
 GUIDE               the style of the lines a calibrated method follows
 Corner              the corners where the box of scores may sit
 draw_lines          draws one line per column, leaving out a column that is NaN everywhere
 draw_steps          draws the ECDF of each column's present values, as steps
 draw_scatter        draws one point set per column pair, leaving out a pair with a NaN
-draw_diagonal       draws the line a calibrated method follows
 style               sets the grid, the spines and the axis labels
 set_decimal_ticks   writes the ticks of a log scale as decimals
 draw_ecdf           draws one ECDF per column against the grid, optionally inside bands
@@ -27,9 +25,9 @@ from matplotlib.patches import BoxStyle
 from matplotlib.path import Path
 from matplotlib.ticker import LogLocator, NullFormatter, StrMethodFormatter
 
-# tab20's colors in their order, extended by 12 at its pastel lightness, so that a parameter
-# keeps one color in every cell of a grid
-PALETTE = [
+# tab10's colors, then tab20's light shades, then 12 more at their pastel lightness, so that
+# a parameter keeps one color in every cell of a grid
+_PALETTE = [
     '#1f77b4',
     '#ff7f0e',
     '#2ca02c',
@@ -89,7 +87,7 @@ def draw_lines(
     columns: np.ndarray,  # (k, p)
     names: list[str] | None,
 ) -> None:
-    """Draws column j against x in the j-th color, labeled by its name or else by j.
+    """Draws column j against x.
     A column that is NaN everywhere belongs to an absent parameter and is left out.
     """
     for column in range(columns.shape[1]):
@@ -105,8 +103,8 @@ def draw_steps(
     columns: np.ndarray,  # (b, p)
     names: list[str] | None,
 ) -> None:
-    """Draws the ECDF of column j's present values in the j-th color, labeled by its name or else
-    by j. A column that is NaN everywhere belongs to an absent parameter and is left out.
+    """Draws the ECDF of column j's present values.
+    A column that is NaN everywhere belongs to an absent parameter and is left out.
     """
     for column in range(columns.shape[1]):
         values = columns[:, column]  # (b,)
@@ -123,8 +121,8 @@ def draw_scatter(
     y: np.ndarray,  # (b, p)
     names: list[str] | None,
 ) -> None:
-    """Draws column j of y against column j of x in the j-th color, labeled by its name or else
-    by j. A pair with a NaN is left out, and so is a column without a complete pair.
+    """Draws column j of y against column j of x.
+    A pair with a NaN is left out, and so is a column without a complete pair.
     """
     complete = ~np.isnan(x) & ~np.isnan(y)  # (b, p)
     for column in range(x.shape[1]):
@@ -144,11 +142,6 @@ def draw_scatter(
             label=label,
             rasterized=True,
         )
-
-
-def draw_diagonal(ax: Axes, x: tuple[float, float], y: tuple[float, float]) -> None:
-    """Draws the line a calibrated method follows, below the lines of the parameters."""
-    ax.plot(x, y, **GUIDE)
 
 
 def style(ax: Axes, xlabel: str, ylabel: str) -> None:
@@ -176,12 +169,11 @@ def draw_ecdf(
     ecdf: np.ndarray,  # (g, p)
     names: list[str] | None,
     difference: bool,
-    xlabel: str,
     bands: tuple[np.ndarray, np.ndarray] | None = None,  # (g, k) each
 ) -> None:
-    """Draws each column's empirical cumulative distribution function (ECDF) against the grid,
-    inside the lower and upper edges of the bands if given, as its difference from the uniform's
-    ECDF unless `difference=False`.
+    """Draws each column's empirical cumulative distribution function (ECDF) against the grid of
+    fractional ranks, inside the lower and upper edges of the bands if given, as its difference
+    from the uniform's ECDF unless `difference=False`.
     """
     if difference:
         shift = grid  # (g,)
@@ -197,9 +189,9 @@ def draw_ecdf(
         for band in range(lower.shape[1]):
             edges = (lower[:, band] - shift, upper[:, band] - shift)
             ax.fill_between(grid, *edges, color='grey', alpha=0.15, linewidth=0)
-    draw_diagonal(ax, (0, 1), diagonal)
+    ax.plot((0, 1), diagonal, **GUIDE)
     ax.set_xlim(-0.02, 1.02)
-    style(ax, xlabel, ylabel)
+    style(ax, 'Fractional Rank', ylabel)
 
 
 def annotate(ax: Axes, annotations: dict[str, float] | None, corner: Corner) -> None:
@@ -238,4 +230,4 @@ def _build_box(x0: float, y0: float, width: float, height: float, mutation_size:
 def _resolve_column(column: int, names: list[str] | None) -> tuple[str, str]:
     """Returns column j's label, its name or else j, and its color, the j-th of the palette."""
     label = str(column) if names is None else names[column]
-    return label, PALETTE[column % len(PALETTE)]
+    return label, _PALETTE[column % len(_PALETTE)]
