@@ -275,6 +275,18 @@ def test_the_bands_count_only_the_datasets_that_hold_the_parameter() -> None:
     np.testing.assert_array_equal(bands.ecdf[:, 0], whole.ecdf[:, 0])
 
 
+@pytest.mark.filterwarnings('error')
+def test_a_parameter_absent_from_every_dataset_gets_nan_bands_without_a_warning() -> None:
+    """A padded batch meets this case, and the other parameter keeps the bands of its own."""
+    ranks = np.random.default_rng(12).integers(0, 100, (30, 2)) / 99  # (b, p)
+    ranks[:, 1] = np.nan
+    bands = calibration.simultaneous_bands(ranks, 99, np.random.default_rng(13))
+    held = calibration.simultaneous_bands(ranks[:, [0]], 99, np.random.default_rng(13))
+    for field in ('ecdf', 'lower', 'upper', 'gamma'):
+        assert np.all(np.isnan(getattr(bands, field)[..., 1]))
+        np.testing.assert_array_equal(getattr(bands, field)[..., 0], getattr(held, field)[..., 0])
+
+
 def _leave_bands(b: int, s: int, rng: np.random.Generator) -> bool:
     """Whether the ECDF of b calibrated ranks from s draws leaves its bands anywhere."""
     ranks = rng.integers(0, s + 1, (b, 1)) / s  # (b, p)
