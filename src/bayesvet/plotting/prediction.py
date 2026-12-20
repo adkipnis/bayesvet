@@ -19,9 +19,9 @@ from bayesvet.utils import read_ecdf
 # probability integral transform
 # =====================================================================================
 
-# the points on which the ECDF of the PITs is read, as `sbc` reads 999 draws, so that the line of
-# a pooled batch keeps 999 points in a PDF
-GRID = np.arange(1, 1000) / 1000  # (g,)
+# the points on which the ECDF of the PITs is read, as `sbc` reads at most 999 grid points, so
+# that the line of a pooled batch keeps 999 points in a PDF
+_GRID = np.arange(1, 1000) / 1000  # (g,)
 
 
 def pit(
@@ -36,8 +36,8 @@ def pit(
     uniform's ECDF unless `difference=False`. A caller pools a batch as `pit.reshape(1, -1)`.
     """
     # no bands, since the PITs of one dataset share one posterior and are dependent
-    ecdf = read_ecdf(pit.T, GRID)  # (g, b)
-    look.draw_ecdf(ax, GRID, ecdf, names, difference, 'Fractional Rank')
+    ecdf = read_ecdf(pit.T, _GRID)  # (g, b)
+    look.draw_ecdf(ax, _GRID, ecdf, names, difference)
     look.annotate(ax, annotations, corner)
 
 
