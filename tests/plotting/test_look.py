@@ -41,14 +41,14 @@ def _draw_recovery(ax: Axes, **options) -> None:
     plotting.recovery(ax, ground_truth, ground_truth, **options)
 
 
-def _draw_agreement(ax: Axes, **options) -> None:
+def _draw_location_scale(ax: Axes, **options) -> None:
     """A candidate in agreement with its reference."""
     rng = np.random.default_rng(3)
     bias = rng.normal(scale=0.1, size=(10, 4))  # (b, p)
     sigma_ratio = np.exp(rng.normal(scale=0.1, size=(10, 4)))  # (b, p)
     bias[:, 3] = np.nan
     sigma_ratio[:, 3] = np.nan
-    plotting.agreement(ax, bias, sigma_ratio, **options)
+    plotting.location_scale(ax, bias, sigma_ratio, **options)
 
 
 def _draw_distance(ax: Axes, **options) -> None:
@@ -74,7 +74,7 @@ NAMED = [
     pytest.param(_draw_sbc, id='sbc'),
     pytest.param(_draw_coverage, id='coverage'),
     pytest.param(_draw_recovery, id='recovery'),
-    pytest.param(_draw_agreement, id='agreement'),
+    pytest.param(_draw_location_scale, id='location_scale'),
     pytest.param(_draw_distance, id='distance'),
     pytest.param(_draw_pit, id='pit'),
 ]
