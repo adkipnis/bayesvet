@@ -199,3 +199,22 @@ importance-sampled candidate by its weights, without resampling it.
   - The split nulls read only the reference, which lets a caller freeze them per problem.
   - With only the upper tail counted, a candidate shifted down by one reference SD had a p-value of
     1.0.
+
+## Amendment 2026-12-20: the PIT distance rejoins agreement
+
+The PIT distance, which the forms experiment dropped (option 5), returns as a fourth metric per
+parameter. W1 stays the metric that agreement recommends for a changed shape.
+
+- **Decision:** `agreement.pit_distance` ranks each reference draw among the candidate's draws,
+  a tie counted half, and returns twice the area between the distribution function of these PITs
+  and the diagonal. It takes the candidate as (b, s, p) with its weights (b, s) and the reference
+  as (b, s', p), and it returns (b, p), as the other metrics per parameter do. A weighted
+  candidate ranks each reference draw by the weight of its draws below it. The nulls take it like
+  any other metric.
+- **Why:**
+  - Rank-MAD, MetaBeta's metric of a posterior's shape against NUTS, ranks the reference's draws
+    among the candidate's in the same way. It then averages the gap between five quantiles of the
+    PITs (0.10 to 0.90) and their levels, while the PIT distance reads all of them. Thus, a study
+    that reported rank-MAD can move to BayesVet and keep what its scores mean.
+  - In the forms experiment, the PIT distance was better than W1 on no change. Thus, agreement's
+    docstring still names W1 for every change the PIT distance detects.
