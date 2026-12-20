@@ -17,7 +17,19 @@ def test_comparison_titles_the_columns_by_kind_and_labels_the_rows_by_method() -
     assert axes.shape == (2, 3)
     assert [ax.get_title() for ax in axes[0]] == KINDS
     assert [ax.get_title() for ax in axes[1]] == ['', '', '']
-    assert [row.get_supylabel() for row in figure.subfigs] == METHODS
+    assert [ax.texts[0].get_text() for ax in axes[:, 0]] == METHODS
+
+
+def test_comparison_shares_the_axes_of_each_column() -> None:
+    """The methods of one column read on one scale, so a small departure never looks as large as
+    a big one.
+    """
+    _, axes = plotting.comparison(METHODS, KINDS)
+    axes[0, 0].plot([0, 1], [0, 1])
+    axes[1, 0].plot([0, 3], [0, 2])
+    assert axes[0, 0].get_xlim() == axes[1, 0].get_xlim()
+    assert axes[0, 0].get_ylim() == axes[1, 0].get_ylim()
+    assert axes[0, 1].get_ylim() != axes[0, 0].get_ylim()
 
 
 def test_legend_holds_each_label_of_the_grid_once() -> None:
