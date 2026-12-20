@@ -19,13 +19,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from bayesvet.utils import (
-    correlate,
-    find_absent_in_targets,
-    mask_absent,
-    measure_mean,
-    measure_moments,
-)
+from bayesvet.summaries import measure_mean, measure_moments
+from bayesvet.utils import correlate, find_absent_in_targets, mask_absent
 
 # =====================================================================================
 # scores across datasets

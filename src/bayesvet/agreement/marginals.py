@@ -31,11 +31,10 @@ from __future__ import annotations
 
 import numpy as np
 
+from bayesvet.summaries import measure_mean, measure_moments
 from bayesvet.utils import (
     correlate,
     find_absent_in_draws,
-    measure_mean,
-    measure_moments,
     normalize_weights,
     refuse_different_shapes,
     split_chunks,

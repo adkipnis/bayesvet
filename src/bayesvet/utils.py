@@ -1,7 +1,6 @@
 """utils.py defines the helpers the panels share.
 
 Each posterior holds s draws and optionally one weight per draw (from importance sampling).
-The mean and standard deviation (SD) take the draws on axis -2 and their weights on axis -1.
 A NaN marks a parameter or outcome absent from a dataset.
 
 contents:
@@ -9,11 +8,10 @@ contents:
 split_chunks             splits datasets, parameters or outcomes into chunks of a fixed size
 normalize_weights        divides each posterior's weights by their sum
 log_normalize_weights    takes the log of each posterior's normalized weights
-measure_mean             averages each posterior's draws
-measure_moments          measures the mean and SD of each posterior's draws
 correlate                returns Pearson's r over the datasets where neither value is NaN
 find_absent_in_targets   finds the absent parameters or outcomes and raises on an infinite one
 find_absent_in_draws     finds the absent parameters, where every draw is NaN
+refuse_non_finite        raises on a present parameter's non-finite sum or mean of draws
 refuse_invalid           raises on a non-finite draw of a present value or an infinite ground truth
 refuse_different_shapes  raises on a candidate and a reference of different datasets or parameters
 mask_absent              sets a score to NaN wherever its parameter or outcome is absent
@@ -22,8 +20,6 @@ average_present          averages each dataset's scores over its present outcome
 """
 
 from __future__ import annotations
-
-import math
 
 import numpy as np
 from scipy.stats import pearsonr
@@ -83,31 +79,6 @@ def log_normalize_weights(
     return np.log(normalized, out=np.full(shape, -np.inf), where=normalized > 0)  # (..., s)
 
 
-def measure_mean(
-    draws: np.ndarray,  # (..., s, p)
-    weights: np.ndarray | None = None,  # (..., s)
-    absent: np.ndarray | bool = False,  # (..., p)
-) -> np.ndarray:
-    """Returns the weighted mean over s draws.
-    Raises if a draw of a parameter that is not `absent` is NaN or infinite.
-    """
-    means, _ = _measure_chunks(draws, weights, absent, spread=False)
-    return means  # (..., p)
-
-
-def measure_moments(
-    draws: np.ndarray,  # (..., s, p)
-    weights: np.ndarray | None = None,  # (..., s)
-    absent: np.ndarray | bool = False,  # (..., p)
-) -> tuple[np.ndarray, np.ndarray]:
-    """Returns the weighted mean and SD over s draws.
-    Raises if a draw of a parameter that is not `absent` is NaN or infinite.
-    """
-    if weights is None and draws.shape[-2] == 1:
-        raise ValueError('each posterior holds one draw, which leaves no SD')
-    return _measure_chunks(draws, weights, absent, spread=True)  # (..., p), (..., p)
-
-
 def correlate(
     estimates: np.ndarray,  # (b, p)
     targets: np.ndarray,  # (b, p)
@@ -160,6 +131,15 @@ def find_absent_in_draws(
     return absent  # (b, p)
 
 
+def refuse_non_finite(
+    values: np.ndarray,  # (..., p)
+    absent: np.ndarray,  # (..., p)
+) -> None:
+    """Raises if a present parameter's sum or mean over its draws is not finite."""
+    if not np.all(np.isfinite(values) | absent):
+        raise ValueError('a draw of a present parameter or outcome is not finite')
+
+
 def refuse_invalid(
     draws: np.ndarray,  # (b, s, p)
     ground_truth: np.ndarray,  # (b, p)
@@ -170,7 +150,7 @@ def refuse_invalid(
     """
     absent = find_absent_in_targets(ground_truth)  # (b, p)
     # a NaN or infinite draw makes its sum NaN or infinite
-    _refuse_non_finite(draws.sum(axis=1), absent)
+    refuse_non_finite(draws.sum(axis=1), absent)
 
 
 def refuse_different_shapes(
@@ -209,65 +189,3 @@ def average_present(
     """Returns each dataset's mean score over its present outcomes. NaN if none is present."""
     counts = np.count_nonzero(~np.isnan(scores), axis=1)  # (b,)
     return sum_present(scores) / counts  # (b,)
-
-
-# =====================================================================================
-# shared steps
-# =====================================================================================
-
-
-def _measure_chunks(
-    draws: np.ndarray,
-    weights: np.ndarray | None,
-    absent: np.ndarray | bool,
-    *,
-    spread: bool,
-) -> tuple[np.ndarray, np.ndarray | None]:
-    """Measures the mean and, if `spread=True`, the SD on chunks of whole datasets.
-    Uses chunking such that the deviations from the mean never take more memory than a chunk.
-    If weights are supplied, the SD divides the weighted sum of squares by 1 - Σw²
-    for normalized w. See https://www.gnu.org/software/gsl/doc/html/statistics.html.
-    """
-    # the total weight Σw is 1 after normalization and s without weights,
-    # so that the mean of a count is an exact k/s
-    if weights is None:
-        weights = np.broadcast_to(1.0, draws.shape[:-1])  # (..., s)
-        total = float(draws.shape[-2])
-    else:
-        weights = normalize_weights(weights, draws.shape[:-1])  # (..., s)
-        total = 1.0
-    means = np.empty(draws.shape[:-2] + draws.shape[-1:])  # (..., p)
-    sds = np.empty(means.shape) if spread else None  # (..., p)
-    absent = np.broadcast_to(absent, means.shape)  # (..., p)
-    # one posterior without a leading axis is one chunk
-    if draws.ndim > 2:
-        chunks = split_chunks(len(draws), math.prod(draws.shape[1:]))
-    else:
-        chunks = [slice(None)]
-    for chunk in chunks:
-        block = draws[chunk]  # (chunk, ..., s, p)
-        block_weights = weights[chunk]  # (chunk, ..., s)
-        sums = np.einsum('...s,...sp->...p', block_weights, block)  # (chunk, ..., p)
-        means[chunk] = sums / total
-        # a NaN or infinite draw makes its mean NaN or infinite, also at a weight of 0
-        _refuse_non_finite(means[chunk], absent[chunk])
-        if not spread:
-            continue
-        # only an absent parameter's infinite draw can have an infinite mean here
-        with np.errstate(invalid='ignore'):
-            deviations = block - means[chunk][..., None, :]  # (chunk, ..., s, p)
-        squares = np.square(deviations, out=deviations)  # (chunk, ..., s, p)
-        sums_of_squares = np.einsum('...s,...sp->...p', block_weights, squares)  # (chunk, ..., p)
-        # Σw - Σw²/Σw is s - 1 without weights, else 1 - Σw²
-        corrections = total - np.sum(block_weights**2, axis=-1) / total  # (chunk, ...)
-        sds[chunk] = np.sqrt(sums_of_squares / corrections[..., None])
-    return means, sds  # (..., p), (..., p) or None
-
-
-def _refuse_non_finite(
-    values: np.ndarray,  # (..., p)
-    absent: np.ndarray,  # (..., p)
-) -> None:
-    """Raises if a present parameter's sum or mean over its draws is not finite."""
-    if not np.all(np.isfinite(values) | absent):
-        raise ValueError('a draw of a present parameter or outcome is not finite')

@@ -38,7 +38,8 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.stats import binom
 
-from bayesvet.utils import find_absent_in_targets, mask_absent, measure_mean, split_chunks
+from bayesvet.summaries import measure_mean
+from bayesvet.utils import find_absent_in_targets, mask_absent, split_chunks
 
 # the rounding margin, under which a rank on an interval's edge counts as inside
 EDGE_TOLERANCE = 1e-9

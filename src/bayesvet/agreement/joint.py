@@ -29,12 +29,8 @@ from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedKFold
 from sklearn.neural_network import MLPClassifier
 
-from bayesvet.utils import (
-    find_absent_in_draws,
-    measure_mean,
-    normalize_weights,
-    refuse_different_shapes,
-)
+from bayesvet.summaries import measure_mean
+from bayesvet.utils import find_absent_in_draws, normalize_weights, refuse_different_shapes
 
 Classifier = Literal['forest', 'mlp']
 
