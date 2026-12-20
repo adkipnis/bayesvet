@@ -15,8 +15,8 @@ The metric that detects each difference best (verdicts in experiments/forms):
 - mean difference: location (as does W1)
 - sigma ratio: spread
 - W1: bulk shape, tails, asymmetry and a stuck chain
-Note that no marginal metric detects broken correlations or curved dependence.
 The probability integral transform (PIT) distance detects no difference better than W1.
+Note that no marginal metric detects broken correlations or curved dependence.
 
 contents:
 ---------
@@ -251,32 +251,36 @@ def pit_distance(
         total = 1.0
     distances = np.full(absent.shape, np.nan)  # (b, p)
     # an absent parameter is never read and keeps its NaN
-    for dataset, parameter in zip(*np.nonzero(~absent)):
+    datasets, parameters = np.nonzero(~absent)  # (pairs,), (pairs,)
+    # searchsorted takes one pair at a time, but runs faster in less memory
+    # than sorting the pooled draws of all pairs at once
+    for dataset, parameter in zip(datasets, parameters):
         candidate_draws = candidate[dataset, :, parameter]  # (s,)
         reference_draws = reference[dataset, :, parameter]  # (s',)
-        # the weight below each candidate draw in sorted order, from 0 to the total
-        order = np.argsort(candidate_draws, kind='stable')  # (s,)
+        order = np.argsort(candidate_draws)  # (s,)
         ordered = candidate_draws[order]  # (s,)
         # NaN sorts last, so the candidate's ends hold any of its non-finite draws
         checked = np.concatenate([ordered[[0, -1]], reference_draws])  # (s' + 2,)
         if not np.all(np.isfinite(checked)):
             raise ValueError('a draw of a present parameter is not finite')
+        # the weight below each candidate draw in sorted order, from 0 to the total
         cumulative = np.concatenate([[0.0], np.cumsum(steps[dataset, order])])  # (s + 1,)
         below = cumulative[np.searchsorted(ordered, reference_draws, side='left')]  # (s',)
         at_or_below = cumulative[np.searchsorted(ordered, reference_draws, side='right')]  # (s',)
-        pits = np.sort((below + at_or_below) / 2 / total)  # (s',)
+        pits = (below + at_or_below) / 2 / total  # (s',)
         distances[dataset, parameter] = _measure_twice_area(pits)
     return distances  # (b, p)
 
 
 def _measure_twice_area(
-    pits: np.ndarray,  # (s',), sorted
+    pits: np.ndarray,  # (s',)
 ) -> float:
     """Twice the area between the PITs' distribution function and the diagonal.
     The function is a staircase, k/s' from the k-th to the (k+1)-th smallest PIT.
     """
-    starts = np.concatenate([[0.0], pits])  # (s' + 1,)
-    ends = np.concatenate([pits, [1.0]])  # (s' + 1,)
+    ordered = np.sort(pits)  # (s',)
+    starts = np.concatenate([[0.0], ordered])  # (s' + 1,)
+    ends = np.concatenate([ordered, [1.0]])  # (s' + 1,)
     heights = np.arange(len(pits) + 1) / len(pits)  # (s' + 1,)
     gaps_at_end = ends - heights  # (s' + 1,)
     gaps_at_start = starts - heights  # (s' + 1,)
