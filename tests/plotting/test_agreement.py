@@ -29,3 +29,13 @@ def test_agreement_names_the_reference_and_the_candidate_on_its_axes(ax: Axes) -
     plotting.agreement(ax, np.zeros((2, 1)), np.ones((2, 1)))
     assert ax.get_xlabel() == 'Reference'
     assert ax.get_ylabel() == 'Candidate'
+
+
+def test_agreement_on_a_log_scale_writes_its_ticks_as_decimals(ax: Axes) -> None:
+    """Posterior SDs span orders of magnitude, where a constant sigma ratio is a parallel offset."""
+    sds = np.array([[0.02], [0.3]])  # (b, p)
+    plotting.agreement(ax, sds / 2, sds, log=True)
+    assert (ax.get_xscale(), ax.get_yscale()) == ('log', 'log')
+    ax.figure.draw_without_rendering()
+    labels = [label.get_text() for label in ax.get_xticklabels() if label.get_text()]
+    assert '0.05' in labels
