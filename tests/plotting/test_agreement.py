@@ -5,11 +5,12 @@ given, read back from its point sets, lines and axes.
 from __future__ import annotations
 
 import numpy as np
+import pytest
 from matplotlib.axes import Axes
 from matplotlib.colors import same_color
 from matplotlib.text import Text
 
-from bayesvet import plotting
+from bayesvet import agreement, plotting
 
 # =====================================================================================
 # location and scale
@@ -117,3 +118,83 @@ def test_distance_names_the_metric_given_on_its_x_axis(ax: Axes) -> None:
     plotting.distance(ax, np.array([[0.1], [0.2]]), metric='W1 Distance')
     assert ax.get_xlabel() == 'W1 Distance'
     assert ax.get_ylabel() == 'ECDF over Datasets'
+
+
+# =====================================================================================
+# marginal
+# =====================================================================================
+
+
+def _measure_shaded_area(ax: Axes) -> float:
+    """The area of the shading, whose edges are horizontal or vertical, summed over the vertical
+    strips between its corners, each covered between alternate horizontal edges.
+    """
+    (shading,) = ax.collections
+    area = 0.0
+    for path in shading.get_paths():
+        starts = path.vertices[:-1]
+        ends = path.vertices[1:]
+        horizontal = starts[:, 1] == ends[:, 1]
+        lefts = np.minimum(starts[:, 0], ends[:, 0])
+        rights = np.maximum(starts[:, 0], ends[:, 0])
+        corners = np.unique(path.vertices[:, 0])
+        for left, right in zip(corners[:-1], corners[1:]):
+            middle = (left + right) / 2
+            spanning = horizontal & (lefts < middle) & (rights > middle)
+            heights = np.sort(starts[spanning, 1])
+            area += (right - left) * np.sum(heights[1::2] - heights[::2])
+    return area
+
+
+@pytest.mark.parametrize(
+    'weights',
+    [
+        pytest.param(None, id='unweighted'),
+        pytest.param(np.random.default_rng(8).exponential(size=40), id='weighted'),
+    ],
+)
+def test_marginal_shades_an_area_equal_to_w1(ax: Axes, weights: np.ndarray | None) -> None:
+    """The x axis reads in reference SDs from the reference's mean, as W1 does, so the area
+    between both ECDFs is the candidate's W1, also where they cross.
+    """
+    rng = np.random.default_rng(7)
+    candidate = rng.normal(0.3, 0.7, size=40)  # (s,)
+    reference = rng.normal(1.0, 2.0, size=30)  # (s',)
+    plotting.marginal(ax, candidate, reference, weights)
+    batched = None if weights is None else weights[None]
+    w1 = agreement.w1_distance(candidate[None, :, None], reference[None, :, None], batched)
+    np.testing.assert_allclose(_measure_shaded_area(ax), w1[0, 0])
+
+
+def test_marginal_draws_both_ecdfs_in_reference_sds_from_the_reference_mean(ax: Axes) -> None:
+    """The reference's draws 2, 4 and 6 have mean 4 and SD 2, so they read -1, 0 and 1, and the
+    candidate's draws 3 and 8 read -0.5 and 2, stepping up by their weights 3/4 and 1/4.
+    """
+    candidate = np.array([3.0, 8.0])  # (s,)
+    reference = np.array([2.0, 4.0, 6.0])  # (s',)
+    plotting.marginal(ax, candidate, reference, np.array([3.0, 1.0]))
+    steps = _read_steps(ax)
+    expected = np.array([[-0.5, 0], [-0.5, 0.75], [2, 1]])
+    np.testing.assert_allclose(steps['Candidate'], expected)
+    expected = np.array([[-1, 0], [-1, 1 / 3], [0, 2 / 3], [1, 1]])
+    np.testing.assert_allclose(steps['Reference'], expected)
+
+
+def test_marginal_draws_the_candidate_in_dark_green_and_the_reference_dashed_in_gold(
+    ax: Axes,
+) -> None:
+    """MetaBeta's colors of the marginals, and a dashed reference keeps the line of a candidate
+    in agreement visible below it.
+    """
+    plotting.marginal(ax, np.array([0.0, 1.0]), np.array([0.5, 1.5]))
+    candidate, reference = ax.get_lines()
+    assert same_color(candidate.get_color(), 'darkgreen')
+    assert same_color(reference.get_color(), 'darkgoldenrod')
+    assert reference.get_linestyle() == '--'
+
+
+def test_marginal_names_the_draws_on_its_axes(ax: Axes) -> None:
+    """A reader never mistakes the ECDF over one dataset's draws for one over the datasets."""
+    plotting.marginal(ax, np.array([0.0, 1.0]), np.array([0.5, 1.5]))
+    assert ax.get_xlabel() == 'Draw'
+    assert ax.get_ylabel() == 'ECDF over Draws'
