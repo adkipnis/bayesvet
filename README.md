@@ -21,7 +21,7 @@ BayesVet is built for efficiently evaluating Bayesian inference methods over man
 
 ## Panels
 
-**Agreement** offers the Wasserstein-1 distance, the mean difference, the sigma ratio, the
+**Agreement** offers the Wasserstein-1 distance (W1), the mean difference, the sigma ratio, the
 probability integral transform (PIT) distance and a classifier two-sample test (C2ST). A null
 from chain splits, random splits or permutations gives each its floor.
 
