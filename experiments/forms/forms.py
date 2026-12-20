@@ -117,8 +117,8 @@ FACTORS: tuple[Axis, ...] = ('inflate', 'deflate')
 # the joint axes reorder the draws within each column, which no metric per parameter can see
 JOINT_AXES: tuple[Axis, ...] = ('permute', 'shrink', 'copula')
 
-# W1 and the PIT distance compete, while the mean difference and the sigma ratio are read beside
-PerParameter = Literal['w1', 'pit', 'mean_difference', 'sigma_ratio']
+# W1 and the PIT distance compete, while the bias and the sigma ratio are read beside
+PerParameter = Literal['w1', 'pit', 'bias', 'sigma_ratio']
 PER_PARAMETER: tuple[PerParameter, ...] = typing.get_args(PerParameter)
 
 # the classifiers of C2ST, each scored by its AUC and its balanced accuracy
@@ -510,8 +510,8 @@ def _score_per_parameter(
             return agreement.w1_distance(candidate, reference)  # (p,)
         case 'pit':
             return pit_distance(candidate, reference)  # (p,)
-        case 'mean_difference':
-            return np.abs(agreement.mean_difference(candidate, reference))  # (p,)
+        case 'bias':
+            return np.abs(agreement.bias(candidate, reference))  # (p,)
         case 'sigma_ratio':
             return np.abs(np.log(agreement.sigma_ratio(candidate, reference)))  # (p,)
 

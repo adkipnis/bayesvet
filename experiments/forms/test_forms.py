@@ -46,13 +46,11 @@ def test_an_axis_has_six_sizes_each_double_the_last(axis: forms.Axis) -> None:
     assert doubled == pytest.approx(sizes[1:])
 
 
-def test_a_shift_moves_the_mean_difference_by_its_size() -> None:
-    """The shift is measured in reference SDs, the unit of the mean difference."""
+def test_a_shift_moves_the_bias_by_its_size() -> None:
+    """The shift is measured in reference SDs, the unit of the bias."""
     candidate, reference = _halves(np.random.default_rng(0))
     shifted = forms.perturb(candidate, reference, 'shift', 0.2, np.random.default_rng(1))
-    moved = agreement.mean_difference(shifted, reference) - agreement.mean_difference(
-        candidate, reference
-    )
+    moved = agreement.bias(shifted, reference) - agreement.bias(candidate, reference)
     assert moved == pytest.approx([0.2, 0.2])
 
 
@@ -265,7 +263,7 @@ def _equal_chains() -> np.ndarray:
 
 # equal halves score 0 by every metric per parameter but the PIT distance,
 # whose floor on equal samples is 1/(2s'), here 1/100, since a half holds 50 draws twice
-EQUAL_HALVES = {'w1': 0.0, 'pit': 0.01, 'mean_difference': 0.0, 'sigma_ratio': 0.0}
+EQUAL_HALVES = {'w1': 0.0, 'pit': 0.01, 'bias': 0.0, 'sigma_ratio': 0.0}
 
 
 def test_four_equal_chains_score_their_floor_at_the_null_by_every_metric_per_parameter() -> None:
@@ -277,11 +275,11 @@ def test_four_equal_chains_score_their_floor_at_the_null_by_every_metric_per_par
 
 
 # a sample against its own copy moved by 0.2 reference SDs scores 0.2 by W1
-# and by the absolute mean difference, and against its copy scaled by 1.1 either way,
+# and by the absolute bias, and against its copy scaled by 1.1 either way,
 # log 1.1 = 0.0953 by the absolute log sigma ratio
 SIZED_SCORES = [
     pytest.param('w1', 'shift', 0.2, 0.2, id='W1 of a shift'),
-    pytest.param('mean_difference', 'shift', 0.2, 0.2, id='the mean difference of a shift'),
+    pytest.param('bias', 'shift', 0.2, 0.2, id='the bias of a shift'),
     pytest.param('sigma_ratio', 'inflate', 1.1, 0.0953, id='the sigma ratio of an inflation'),
     pytest.param('sigma_ratio', 'deflate', 1.1, 0.0953, id='the sigma ratio of a deflation'),
 ]
