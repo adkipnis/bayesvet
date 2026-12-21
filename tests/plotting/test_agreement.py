@@ -117,7 +117,7 @@ def test_distance_names_the_metric_given_on_its_x_axis(ax: Axes) -> None:
     """
     plotting.distance(ax, np.array([[0.1], [0.2]]), metric='W1 Distance')
     assert ax.get_xlabel() == 'W1 Distance'
-    assert ax.get_ylabel() == 'ECDF over Datasets'
+    assert ax.get_ylabel() == 'ECDF'
 
 
 # =====================================================================================
@@ -196,5 +196,5 @@ def test_marginal_draws_the_candidate_in_dark_green_and_the_reference_dashed_in_
 def test_marginal_names_the_draws_on_its_axes(ax: Axes) -> None:
     """A reader never mistakes the ECDF over one dataset's draws for one over the datasets."""
     plotting.marginal(ax, np.array([0.0, 1.0]), np.array([0.5, 1.5]))
-    assert ax.get_xlabel() == 'Draw'
+    assert ax.get_xlabel() == 'Standardized Draw'
     assert ax.get_ylabel() == 'ECDF over Draws'
