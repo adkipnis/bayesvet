@@ -139,6 +139,18 @@ def test_the_box_sits_in_the_corner_given(ax: Axes, draw, corner: str) -> None:
     assert _read_quarter(ax) == corner
 
 
+@pytest.mark.parametrize(
+    'draw',
+    [pytest.param(_draw_distance, id='distance'), pytest.param(_draw_marginal, id='marginal')],
+)
+def test_an_ecdf_leaves_a_margin_beyond_0_and_1(ax: Axes, draw) -> None:
+    """matplotlib's ecdf pins the y-axis to [0, 1], unlike the axes of every other cell."""
+    draw(ax)
+    bottom, top = ax.get_ylim()
+    assert bottom < 0
+    assert top > 1
+
+
 # =====================================================================================
 # global settings
 # =====================================================================================
