@@ -67,8 +67,8 @@ def _wrap_bias(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
 
 # one dataset of four chains of one draw at 0, 1, 2 and 4, split {0, 1} against {2, 4},
 # {0, 2} against {1, 4} and {0, 4} against {1, 2}, worked by hand: biases -5/(2√2),
-# -1/√2 and 1/√2, sigma ratios 1/2, 2/3 and 4, W1s 5/(2√2), 1/√2 and 3/√2, PIT distances 1, 1/2
-# and 1/2, grand mean gaps -5/2, -3/2 and 1/2
+# -1/√2 and 1/√2, sigma ratios 1/2, 2/3 and 4, W1s 5/(2√2), 1/√2 and 3/√2, PIT distances 1/2,
+# 1/4 and 1/4, grand mean gaps -5/2, -3/2 and 1/2
 HAND_CHAINS = np.array([[[[0.0]], [[1.0]], [[2.0]], [[4.0]]]])  # (b, 4, s, p)
 
 CHAIN_SPLIT_NULLS = [
@@ -83,7 +83,7 @@ CHAIN_SPLIT_NULLS = [
         id='sigma ratio: by its absolute logarithm, though two ratios lie below 1',
     ),
     pytest.param(agreement.w1_distance, 13 / (6 * np.sqrt(2)), id='W1: as it is'),
-    pytest.param(agreement.pit_distance, 2 / 3, id='PIT distance: as it is'),
+    pytest.param(agreement.pit_distance, 1 / 3, id='PIT distance: as it is'),
     pytest.param(
         _wrap_bias,
         -5 / (6 * np.sqrt(2)),

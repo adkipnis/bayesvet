@@ -1,5 +1,6 @@
 """pit.py stores the PIT distances that the forms experiment's `pit_distance` scores on the stored
-posteriors and on C2ST's stored samples, which agreement.pit_distance must return too.
+posteriors and on C2ST's stored samples, which agreement.pit_distance must return halved, since
+the forms experiment's PIT distance is twice the area.
 
 It runs once, from the repository root at commit 757f312:
     uv run --group experiments python tests/fixtures/pit.py

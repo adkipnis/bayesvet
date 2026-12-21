@@ -175,28 +175,32 @@ def test_the_sigma_ratio_is_the_scale_of_the_candidate_against_the_reference(
 
 
 # worked by hand: a reference draw's PIT is the share of the candidate's draws below it,
-# a tie counting half, and the distance is twice the area between the PITs'
-# distribution function and the diagonal
+# a tie counting half, and the distance is the area between the PITs' distribution
+# function and the diagonal
 WORKED_PIT_DISTANCES = [
     pytest.param(
-        [1.0, 2.0, 3.0, 4.0], [2.0, 5.0], 13 / 32, id='a tie: PITs 3/8 and 1, area 9/128 + 17/128'
+        [1.0, 2.0, 3.0, 4.0], [2.0, 5.0], 13 / 64, id='a tie: PITs 3/8 and 1, area 9/128 + 17/128'
     ),
     pytest.param(
         [1.0, 2.0, 3.0, 4.0],
         [1.0, 2.0, 3.0, 4.0],
-        1 / 8,
-        id='equal samples: PITs 1/8, 3/8, 5/8, 7/8, area 1/16, so 1/(2s) and not 0',
+        1 / 16,
+        id='equal samples: PITs 1/8, 3/8, 5/8, 7/8, area 1/16, so 1/(4s) and not 0',
     ),
-    pytest.param([0.0, 1.0], [2.0, 3.0], 1.0, id='disjoint, the reference above: PITs 1, area 1/2'),
-    pytest.param([2.0, 3.0], [0.0, 1.0], 1.0, id='disjoint, the reference below: PITs 0, area 1/2'),
     pytest.param(
-        [1.0, 2.0, 3.0, 4.0], [2.0], 17 / 32, id='one reference draw: PIT 3/8, area 9/128 + 25/128'
+        [0.0, 1.0], [2.0, 3.0], 1 / 2, id='disjoint, the reference above: PITs 1, area 1/2'
+    ),
+    pytest.param(
+        [2.0, 3.0], [0.0, 1.0], 1 / 2, id='disjoint, the reference below: PITs 0, area 1/2'
+    ),
+    pytest.param(
+        [1.0, 2.0, 3.0, 4.0], [2.0], 17 / 64, id='one reference draw: PIT 3/8, area 9/128 + 25/128'
     ),
 ]
 
 
 @pytest.mark.parametrize(('candidate', 'reference', 'expected'), WORKED_PIT_DISTANCES)
-def test_the_pit_distance_is_twice_the_area_between_the_pits_distribution_and_the_diagonal(
+def test_the_pit_distance_is_the_area_between_the_pits_distribution_and_the_diagonal(
     candidate: list[float], reference: list[float], expected: float
 ) -> None:
     distance = marginals.pit_distance(
@@ -272,10 +276,11 @@ def _load_forms_samples() -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
 def test_the_pit_distance_matches_the_forms_experiments_on_each_dataset() -> None:
     """The forms experiment scored these samples once with its own PIT distance, so its verdicts
     on the PIT distance hold for this one.
+    Its PIT distance is twice the area, a factor that scales each score and its null alike.
     """
-    for candidate, reference, expected in _load_forms_samples():
+    for candidate, reference, twice in _load_forms_samples():
         distances = marginals.pit_distance(candidate, reference)
-        np.testing.assert_allclose(distances, expected, rtol=1e-12)
+        np.testing.assert_allclose(distances, twice / 2, rtol=1e-12)
 
 
 def test_integer_weights_give_the_pit_distance_of_draws_repeated_that_often() -> None:

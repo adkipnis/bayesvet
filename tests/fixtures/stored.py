@@ -11,6 +11,8 @@ with and without weights, and their random-split nulls, whose keys start with `a
 and C2ST with each classifier on the first datasets.
 Release 0.6.0 scored the PIT distance as releases 0.1.0 and 0.5.0 scored the other metrics per
 parameter.
+Release 0.7.0 halved the PIT distance's numbers, since it no longer doubles the area, and kept
+its p-values.
 
 It runs once, from the repository root at the latest release commit:
     uv run python tests/fixtures/stored.py
