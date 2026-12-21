@@ -174,16 +174,16 @@ def draw_ecdf(
 ) -> None:
     """Draws each column's empirical cumulative distribution function (ECDF) against the grid of
     fractional ranks, inside the lower and upper edges of the bands if given, as its difference
-    from the uniform's ECDF unless `delta=False`.
+    from the uniform's CDF unless `delta=False`.
     """
     if delta:
         shift = grid  # (g,)
         diagonal = (0, 0)
-        ylabel = 'Δ Uniform ECDF'
+        ylabel = 'Δ ECDF'
     else:
         shift = np.zeros_like(grid)  # (g,)
         diagonal = (0, 1)
-        ylabel = 'Uniform ECDF'
+        ylabel = 'ECDF'
     draw_lines(ax, grid, ecdf - shift[:, None], names)
     if bands is not None:
         lower, upper = bands

@@ -33,7 +33,7 @@ def posterior_pit(
     corner: look.Corner = 'upper left',
 ) -> None:
     """Draws the ECDF of each parameter's SBC ranks inside its simultaneous bands, as its
-    difference from the uniform's ECDF unless `delta=False`.
+    difference from the uniform's CDF unless `delta=False`.
     """
     present = np.flatnonzero(~np.all(np.isnan(bands.ecdf), axis=0))
     # parameters of equal counts share one band, so each distinct band is drawn once

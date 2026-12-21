@@ -33,7 +33,7 @@ def predictive_pit(
     corner: look.Corner = 'upper left',
 ) -> None:
     """Draws the ECDF of each row's PITs (e.g. a dataset's outcomes), as its difference from the
-    uniform's ECDF unless `delta=False`. A caller pools a batch as `pit.reshape(1, -1)`.
+    uniform's CDF unless `delta=False`. A caller pools a batch as `pit.reshape(1, -1)`.
     """
     # no bands, since the PITs of one dataset share one posterior and are dependent
     ecdf = read_ecdf(pit.T, _GRID)  # (g, b)
