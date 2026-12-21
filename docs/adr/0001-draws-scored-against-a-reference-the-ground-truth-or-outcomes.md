@@ -246,3 +246,18 @@ parameter. W1 stays the metric that agreement recommends for a changed shape.
     The derivative of an ECDF needs a bandwidth too, since it is a spike at each draw until it is
     smoothed. The ECDFs need none, and the area between them is W1, while the area between two
     densities is twice their total variation distance.
+
+## Amendment 2026-12-21: the PIT distance is the area itself
+
+The PIT distance drops the factor of 2 that the amendment of 2026-12-20 gave it.
+
+- **Decision:** `agreement.pit_distance` returns the area between the distribution function of the
+  PITs and the diagonal, which lies between 0 and 1/2. Release 0.7.0 thus halves the PIT distance
+  and its nulls, while its p-values stay. The forms experiment keeps its own PIT distance, twice
+  the area, since a factor scales each score and its null alike and leaves its verdicts.
+- **Why:**
+  - Rank-MAD averages the gap between the PITs' quantiles and their levels at five levels, and
+    the area averages that gap over all levels. Twice the area read about twice as large as
+    rank-MAD, so a study that moved from rank-MAD lost what its scores mean.
+  - In the limit, the area is the gap between both distribution functions averaged over the
+    draws of both samples, while W1 integrates the same gap along the parameter.
