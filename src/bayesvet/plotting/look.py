@@ -9,7 +9,7 @@ Corner              the corners where the box of scores may sit
 draw_lines          draws one line per column, leaving out a column that is NaN everywhere
 draw_steps          draws the ECDF of each column's present values, as steps
 draw_scatter        draws one point set per column pair, leaving out a pair with a NaN
-style               sets the grid, the spines and the axis labels
+style               sets the grid, the spines, the margins and the axis labels
 set_decimal_ticks   writes the ticks of a log scale as decimals
 draw_ecdf           draws one ECDF per column against the grid, optionally inside bands
 annotate            writes the caller's scores in a box at the corner given
@@ -146,9 +146,15 @@ def draw_scatter(
 
 
 def style(ax: Axes, xlabel: str, ylabel: str) -> None:
-    """Sets a grid behind the data, hides the top and right spines and labels the axes."""
+    """Sets a grid behind the data, hides the top and right spines, leaves a margin around the data
+    and labels the axes.
+    """
     ax.grid(True, alpha=0.8)
     ax.set_axisbelow(True)
+    # ax.ecdf pins the y-axis to [0, 1], so the limits are read again with a margin that keeps
+    # its first and last steps off the frame
+    ax.use_sticky_edges = False
+    ax.autoscale_view()
     ax.spines['top'].set_visible(False)
     ax.spines['right'].set_visible(False)
     ax.set_xlabel(xlabel)
