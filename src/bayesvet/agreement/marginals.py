@@ -246,16 +246,16 @@ def pit_distance(
     It measures how unevenly the reference's draws fall across the candidate's quantiles.
     Unlike W1, it is bounded and unchanged by a monotone transform of the parameter.
     Near 0 for equal marginals, grows with any difference between them (e.g. in location,
-    spread or shape) up to 1 for disjoint samples, however far apart.
-    Note that it equals the absolute Cliff's delta for a pure shift (Cliff, 1993).
+    spread or shape) up to 1/2 for disjoint samples, however far apart.
+    Note that it equals half the absolute Cliff's delta for a pure shift (Cliff, 1993).
 
-    The PIT distance is twice the area between the ECDF of the PITs and the diagonal.
-    PIT distance = 2∫_0^1 |H(u) - u| du, with H the empirical CDF of the PITs.
+    The PIT distance is the area between the ECDF of the PITs and the diagonal.
+    PIT distance = ∫_0^1 |H(u) - u| du, with H the empirical CDF of the PITs.
     The PIT of a reference draw is the share of the candidate's draws below it
     (a tie is counted half). The candidate is optionally weighted if weights are passed.
-    In the limit, PIT distance = ∫|F_c(x) - F_r(x)| d(F_c + F_r)(x), with F_{c,r} the marginals'
-    distribution functions (i.e. the gap W1 integrates along the parameter, here integrated
-    along the probability of both samples).
+    In the limit, PIT distance = 1/2 ∫|F_c(x) - F_r(x)| d(F_c + F_r)(x), with F_{c,r} the
+    marginals' distribution functions (i.e. the gap W1 integrates along the parameter, here
+    averaged over the probability of both samples).
     """
     refuse_different_shapes(candidate, reference)
     present = ~find_absent_in_draws(reference)  # (b, p)
@@ -289,19 +289,18 @@ def pit_distance(
         below = cumulative[i_below]  # (s',)
         at_or_below = cumulative[i_at_or_below]  # (s',)
         pits = (below + at_or_below) / 2 / total  # (s',)
-        distances[dataset, parameter] = _measure_twice_area(pits)
+        distances[dataset, parameter] = _measure_area(pits)
     return distances  # (b, p)
 
 
-def _measure_twice_area(
+def _measure_area(
     pits: np.ndarray,  # (s',)
 ) -> float:
-    """Returns the PIT distance as twice the area between the ECDF of the PITs and the diagonal,
-    to normalize its range to [0, 1].
+    """Returns the PIT distance as the area between the ECDF of the PITs and the diagonal.
 
     The ECDF of s' PITs is a staircase with height k/s' from the k-th to the (k+1)-th sorted PIT.
-    On a step of height c from a to b, the double area between the step and the diagonal is
-    ∫_a^b 2|u - c| du = (b - c)|b - c| - (a - c)|a - c|.
+    On a step of height c from a to b, the area between the step and the diagonal is
+    ∫_a^b |u - c| du = ((b - c)|b - c| - (a - c)|a - c|)/2.
     Thus, the area reduces to a sum over the steps.
     """
     # partition [0, 1] at the sorted PITs into the steps of the ECDF
@@ -310,11 +309,11 @@ def _measure_twice_area(
     starts = np.concatenate([[0.0], ordered])  # (s' + 1,)
     ends = np.concatenate([ordered, [1.0]])  # (s' + 1,)
     heights = np.arange(s_reference + 1) / s_reference
-    # finally, get twice the area between each step and the diagonal
+    # finally, get the area between each step and the diagonal
     gaps_at_end = ends - heights  # (s' + 1,)
     gaps_at_start = starts - heights  # (s' + 1,)
-    twice_areas = gaps_at_end * np.abs(gaps_at_end) - gaps_at_start * np.abs(gaps_at_start)
-    return float(twice_areas.sum())
+    areas = (gaps_at_end * np.abs(gaps_at_end) - gaps_at_start * np.abs(gaps_at_start)) / 2
+    return float(areas.sum())
 
 
 # =====================================================================================
