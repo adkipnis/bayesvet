@@ -70,7 +70,7 @@ def distance(
     # a candidate in agreement and one far off differ by orders of magnitude
     ax.set_xscale('log')
     look.set_decimal_ticks(ax.xaxis)
-    look.style(ax, metric, 'ECDF over Datasets')
+    look.style(ax, metric, 'ECDF')
     look.annotate(ax, annotations, corner)
 
 
@@ -110,7 +110,7 @@ def marginal(
         candidate_scaled, weights=candidate_steps, color='darkgreen', label='Candidate', **look.LINE
     )
     ax.ecdf(reference_scaled, color='darkgoldenrod', linestyle='--', label='Reference', **look.LINE)
-    look.style(ax, 'Draw', 'ECDF over Draws')
+    look.style(ax, 'Standardized Draw', 'ECDF over Draws')
     look.annotate(ax, annotations, corner)
 
 
