@@ -188,6 +188,12 @@ def test_each_form_from_scores_leaves_the_rcparams_unchanged(ax: Axes, draw) -> 
     assert dict(matplotlib.rcParams) == before
 
 
+def test_marginal_leaves_the_rcparams_unchanged(ax: Axes) -> None:
+    before = dict(matplotlib.rcParams)
+    _draw_marginal(ax)
+    assert dict(matplotlib.rcParams) == before
+
+
 def _draw_comparison() -> None:
     plotting.comparison(['NUTS', 'ADVI'], ['Coverage'])
 
