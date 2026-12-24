@@ -120,14 +120,14 @@ def _measure_chunks(
         block = draws[chunk]  # (chunk, ..., s, p)
         block_weights = weights[chunk]  # (chunk, ..., s)
         sums = np.einsum('...s,...sp->...p', block_weights, block)  # (chunk, ..., p)
-        means[chunk] = sums / total
+        block_means = sums / total  # (chunk, ..., p)
         # a NaN or infinite draw makes its mean NaN or infinite, also at a weight of 0
-        refuse_non_finite(means[chunk], absent[chunk])
+        refuse_non_finite(block_means, absent[chunk])
+        # an absent parameter's NaN mean also makes its SD NaN
+        means[chunk] = np.where(absent[chunk], np.nan, block_means)
         if not spread:
             continue
-        # only an absent parameter's infinite draw can have an infinite mean here
-        with np.errstate(invalid='ignore'):
-            deviations = block - means[chunk][..., None, :]  # (chunk, ..., s, p)
+        deviations = block - means[chunk][..., None, :]  # (chunk, ..., s, p)
         squares = np.square(deviations, out=deviations)  # (chunk, ..., s, p)
         sums_of_squares = np.einsum('...s,...sp->...p', block_weights, squares)  # (chunk, ..., p)
         # Σw - Σw²/Σw is s - 1 without weights, else 1 - Σw²
