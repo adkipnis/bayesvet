@@ -1,7 +1,7 @@
-"""The seams of correctness's plots: what `posterior_pit`, `coverage` and `recovery` draw on the Axes they
-are given, read back from its lines, bands and point sets.
-Each wrapper draws what the notebook's loop draws through the plot, weighted or not, and an
-absent value as if it were left out.
+"""The seams of correctness's plots: what each `_from_scores` form draws on the Axes it is given,
+read back from its lines, bands and point sets.
+Each plot draws the panel's scores of the draws through its `_from_scores` form, weighted or not,
+and an absent value as if it were left out.
 """
 
 from __future__ import annotations
@@ -54,14 +54,14 @@ DELTA = [
 
 
 @pytest.mark.parametrize('delta', DELTA)
-def test_posterior_pit_draws_one_band_per_distinct_count_on_the_edges_of_the_bands(
+def test_posterior_pit_from_scores_draws_one_band_per_distinct_count_on_the_edges_of_the_bands(
     ax: Axes, delta: bool
 ) -> None:
     """Parameters 0 and 1 share the band of 50 datasets, parameter 2 has the wider band of 30,
     and the absent parameter 3 has none.
     """
     bands = _build_bands()
-    plotting.posterior_pit(ax, bands, delta=delta)
+    plotting.posterior_pit_from_scores(ax, bands, delta=delta)
     shift = bands.grid if delta else np.zeros_like(bands.grid)
     drawn = _read_edges(ax)
     assert len(drawn) == 2
@@ -70,11 +70,11 @@ def test_posterior_pit_draws_one_band_per_distinct_count_on_the_edges_of_the_ban
 
 
 @pytest.mark.parametrize('delta', DELTA)
-def test_posterior_pit_draws_the_ecdf_of_each_present_parameter_and_leaves_out_the_absent_one(
+def test_posterior_pit_from_scores_draws_the_ecdf_of_each_present_parameter(
     ax: Axes, delta: bool
 ) -> None:
     bands = _build_bands()
-    plotting.posterior_pit(ax, bands, delta=delta)
+    plotting.posterior_pit_from_scores(ax, bands, delta=delta)
     shift = bands.grid if delta else np.zeros_like(bands.grid)
     lines = _read_lines(ax)
     assert list(lines) == ['0', '1', '2']
@@ -86,22 +86,24 @@ def test_posterior_pit_draws_the_ecdf_of_each_present_parameter_and_leaves_out_t
 LEVELS = np.array([0.5, 0.8, 0.9, 0.95])  # (l,)
 
 
-def test_coverage_draws_each_present_parameter_against_the_levels(ax: Axes) -> None:
+def test_coverage_from_scores_draws_each_present_parameter_against_the_levels(ax: Axes) -> None:
     ranks = np.random.default_rng(2).random((40, 3))  # (b, p)
     ranks[:, 1] = np.nan
     shares = correctness.coverage(ranks, LEVELS)  # (l, p)
-    plotting.coverage(ax, shares, LEVELS)
+    plotting.coverage_from_scores(ax, shares, LEVELS)
     lines = _read_lines(ax)
     assert list(lines) == ['0', '2']
     np.testing.assert_allclose(lines['0'], np.column_stack([LEVELS, shares[:, 0]]))
     np.testing.assert_allclose(lines['2'], np.column_stack([LEVELS, shares[:, 2]]))
 
 
-def test_coverage_draws_predictions_coverage_transposed_one_line_per_dataset(ax: Axes) -> None:
+def test_coverage_from_scores_draws_predictions_coverage_transposed_one_line_per_dataset(
+    ax: Axes,
+) -> None:
     """Prediction reads coverage per dataset off its outcomes' PITs, so a line is a dataset."""
     pit = np.random.default_rng(3).random((3, 25))  # (b, n)
     shares = prediction.coverage(pit, LEVELS)  # (b, l)
-    plotting.coverage(ax, shares.T, LEVELS)
+    plotting.coverage_from_scores(ax, shares.T, LEVELS)
     lines = _read_lines(ax)
     assert list(lines) == ['0', '1', '2']
     for dataset, points in enumerate(lines.values()):
@@ -128,9 +130,11 @@ def _build_recovery() -> tuple[np.ndarray, np.ndarray]:
     return estimates, ground_truth
 
 
-def test_recovery_draws_each_parameters_complete_pairs_and_leaves_out_the_rest(ax: Axes) -> None:
+def test_recovery_from_scores_draws_each_parameters_complete_pairs_and_leaves_out_the_rest(
+    ax: Axes,
+) -> None:
     estimates, ground_truth = _build_recovery()
-    plotting.recovery(ax, estimates, ground_truth)
+    plotting.recovery_from_scores(ax, estimates, ground_truth)
     points = _read_points(ax)
     assert list(points) == ['0', '1']
     expected = np.column_stack([ground_truth[:, 0], estimates[:, 0]])
@@ -139,9 +143,9 @@ def test_recovery_draws_each_parameters_complete_pairs_and_leaves_out_the_rest(a
     np.testing.assert_array_equal(points['1'], expected)
 
 
-def test_recovery_rasterizes_its_points(ax: Axes) -> None:
+def test_recovery_from_scores_rasterizes_its_points(ax: Axes) -> None:
     """One vector path per point would bloat the PDF of a batch of many datasets."""
-    plotting.recovery(ax, *_build_recovery())
+    plotting.recovery_from_scores(ax, *_build_recovery())
     assert all(points.get_rasterized() for points in ax.collections)
 
 
@@ -160,33 +164,33 @@ WEIGHTS = [
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
-def test_plot_recovery_draws_what_the_notebook_draws_through_the_cell(
+def test_recovery_draws_its_scores_through_recovery_from_scores(
     ax: Axes,
     expected_ax: Axes,
     assert_same_drawing: Callable[[Axes, Axes], None],
     weights: np.ndarray | None,
 ) -> None:
     draws, ground_truth = _build_posteriors()
-    plotting.plot_recovery(ax, draws, ground_truth, weights)
+    plotting.recovery(ax, draws, ground_truth, weights)
     annotations = {
         'bias': float(np.mean(correctness.bias(draws, ground_truth, weights))),
         'NRMSE': float(np.mean(correctness.nrmse(draws, ground_truth, weights))),
         'r': float(np.mean(correctness.correlation(draws, ground_truth, weights))),
     }
     means = summaries.measure_mean(draws, weights)  # (b, p)
-    plotting.recovery(expected_ax, means, ground_truth, annotations=annotations)
+    plotting.recovery_from_scores(expected_ax, means, ground_truth, annotations=annotations)
     assert_same_drawing(ax, expected_ax)
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
-def test_plot_coverage_draws_what_the_notebook_draws_through_the_cell(
+def test_coverage_draws_its_scores_through_coverage_from_scores(
     ax: Axes,
     expected_ax: Axes,
     assert_same_drawing: Callable[[Axes, Axes], None],
     weights: np.ndarray | None,
 ) -> None:
     draws, ground_truth = _build_posteriors()
-    plotting.plot_coverage(ax, draws, ground_truth, weights)
+    plotting.coverage(ax, draws, ground_truth, weights)
     ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
     annotations = {
         'ECE': float(np.mean(correctness.coverage_error(ranks))),
@@ -194,33 +198,33 @@ def test_plot_coverage_draws_what_the_notebook_draws_through_the_cell(
     }
     levels = correctness.REPORTED_LEVELS  # (l,)
     shares = correctness.coverage(ranks, levels)  # (l, p)
-    plotting.coverage(expected_ax, shares, levels, annotations=annotations)
+    plotting.coverage_from_scores(expected_ax, shares, levels, annotations=annotations)
     assert_same_drawing(ax, expected_ax)
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
-def test_plot_posterior_pit_draws_what_the_notebook_draws_through_the_cell(
+def test_posterior_pit_draws_its_scores_through_posterior_pit_from_scores(
     ax: Axes,
     expected_ax: Axes,
     assert_same_drawing: Callable[[Axes, Axes], None],
     weights: np.ndarray | None,
 ) -> None:
     draws, ground_truth = _build_posteriors()
-    plotting.plot_posterior_pit(ax, draws, ground_truth, np.random.default_rng(12), weights)
+    plotting.posterior_pit(ax, draws, ground_truth, np.random.default_rng(12), weights)
     ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
     bands = correctness.simultaneous_bands(ranks, 40, np.random.default_rng(12))
-    plotting.posterior_pit(expected_ax, bands)
+    plotting.posterior_pit_from_scores(expected_ax, bands)
     assert_same_drawing(ax, expected_ax)
 
 
 @pytest.mark.parametrize(
     'plot',
     [
-        pytest.param(plotting.plot_recovery, id='recovery'),
-        pytest.param(plotting.plot_coverage, id='coverage'),
+        pytest.param(plotting.recovery, id='recovery'),
+        pytest.param(plotting.coverage, id='coverage'),
     ],
 )
-def test_a_wrapper_draws_a_parameter_absent_from_every_dataset_as_if_it_were_left_out(
+def test_a_plot_draws_a_parameter_absent_from_every_dataset_as_if_it_were_left_out(
     ax: Axes,
     expected_ax: Axes,
     assert_same_drawing: Callable[[Axes, Axes], None],

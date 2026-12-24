@@ -1,18 +1,18 @@
 """correctness.py defines the plots of correctness's outputs: the ranks of simulation-based
-calibration (SBC), their coverage, and the estimates against the ground truth. Each plot draws the
-scores it is given, and its wrapper scores the draws first.
+calibration (SBC), their coverage, and the estimates against the ground truth. Each plot scores
+the draws first, and its `_from_scores` form draws the scores it is given.
 
 Each rank is the posterior probability integral transform (PIT) of the ground truth, and the plot
 of the ranks draws their empirical cumulative distribution function (ECDF).
 
 contents:
 ---------
-posterior_pit        draws the ECDF of each parameter's ranks inside its simultaneous bands
-plot_posterior_pit   scores and draws the ECDF of each parameter's ranks inside its 95% bands
-coverage             draws each parameter's coverage against the levels
-plot_coverage        scores and draws each parameter's coverage at the reported levels
-recovery             draws each parameter's estimates against its ground truth
-plot_recovery        scores and draws each parameter's posterior means against its ground truth
+posterior_pit_from_scores   draws the ECDF of each parameter's ranks inside its simultaneous bands
+posterior_pit               scores and draws the ECDF of each parameter's ranks inside its 95% bands
+coverage_from_scores        draws each parameter's coverage against the levels
+coverage                    scores and draws each parameter's coverage at the reported levels
+recovery_from_scores        draws each parameter's estimates against its ground truth
+recovery                    scores and draws each parameter's means against its ground truth
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from bayesvet.utils import find_absent_in_targets
 # =====================================================================================
 
 
-def posterior_pit(
+def posterior_pit_from_scores(
     ax: Axes,
     bands: correctness.Bands,
     names: list[str] | None = None,
@@ -51,7 +51,7 @@ def posterior_pit(
     look.annotate(ax, annotations, corner)
 
 
-def plot_posterior_pit(
+def posterior_pit(
     ax: Axes,
     draws: np.ndarray,  # (b, s, p)
     ground_truth: np.ndarray,  # (b, p)
@@ -62,7 +62,7 @@ def plot_posterior_pit(
     """Draws the ECDF of each parameter's SBC ranks inside its 95% simultaneous bands."""
     ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
     bands = correctness.simultaneous_bands(ranks, draws.shape[1], rng)
-    posterior_pit(ax, bands, names)
+    posterior_pit_from_scores(ax, bands, names)
 
 
 # =====================================================================================
@@ -70,7 +70,7 @@ def plot_posterior_pit(
 # =====================================================================================
 
 
-def coverage(
+def coverage_from_scores(
     ax: Axes,
     shares: np.ndarray,  # (l, p)
     levels: np.ndarray,  # (l,)
@@ -90,7 +90,7 @@ def coverage(
     look.annotate(ax, annotations, corner)
 
 
-def plot_coverage(
+def coverage(
     ax: Axes,
     draws: np.ndarray,  # (b, s, p)
     ground_truth: np.ndarray,  # (b, p)
@@ -106,7 +106,7 @@ def plot_coverage(
         'EACE': float(np.nanmean(correctness.absolute_coverage_error(ranks))),
     }
     levels = correctness.REPORTED_LEVELS  # (l,)
-    coverage(ax, correctness.coverage(ranks, levels), levels, names, annotations)
+    coverage_from_scores(ax, correctness.coverage(ranks, levels), levels, names, annotations)
 
 
 # =====================================================================================
@@ -114,7 +114,7 @@ def plot_coverage(
 # =====================================================================================
 
 
-def recovery(
+def recovery_from_scores(
     ax: Axes,
     estimates: np.ndarray,  # (b, p)
     ground_truth: np.ndarray,  # (b, p)
@@ -136,7 +136,7 @@ def recovery(
     look.annotate(ax, annotations, corner)
 
 
-def plot_recovery(
+def recovery(
     ax: Axes,
     draws: np.ndarray,  # (b, s, p)
     ground_truth: np.ndarray,  # (b, p)
@@ -154,4 +154,4 @@ def plot_recovery(
     }
     absent = find_absent_in_targets(ground_truth)  # (b, p)
     means = summaries.measure_mean(draws, weights, absent)  # (b, p)
-    recovery(ax, means, ground_truth, names, annotations)
+    recovery_from_scores(ax, means, ground_truth, names, annotations)

@@ -1,14 +1,15 @@
 """prediction.py defines the plots of prediction's outputs: the empirical cumulative distribution
 function (ECDF) of the probability integral transforms (PITs), their coverage and the predictive
-checks. Each plot draws the scores it is given, and its wrapper scores the replications first.
+checks. Each plot scores the replications first, and its `_from_scores` form draws the scores it
+is given.
 
 contents:
 ---------
-predictive_pit             draws the ECDF of each row's PITs
-plot_predictive_pit        scores and draws the PITs of all outcomes pooled
-plot_predictive_coverage   scores and draws the coverage of all outcomes pooled
-predictive_check           draws each dataset's observed statistic against its predictive interval
-plot_predictive_check      scores and draws each dataset's statistic against its interval
+predictive_pit_from_scores     draws the ECDF of each row's PITs
+predictive_pit                 scores and draws the PITs of all outcomes pooled
+predictive_coverage            scores and draws the coverage of all outcomes pooled
+predictive_check_from_scores   draws each dataset's statistic against its predictive interval
+predictive_check               scores and draws each dataset's statistic against its interval
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from matplotlib.axes import Axes
 
 from bayesvet import correctness, prediction, summaries
 from bayesvet.plotting import look
-from bayesvet.plotting.correctness import coverage
+from bayesvet.plotting.correctness import coverage_from_scores
 from bayesvet.utils import compute_ecdf, find_absent_in_targets
 
 # =====================================================================================
@@ -33,7 +34,7 @@ _GRID = np.arange(1, 1000) / 1000  # (g,)
 _POOLED = 'all outcomes'
 
 
-def predictive_pit(
+def predictive_pit_from_scores(
     ax: Axes,
     pit: np.ndarray,  # (b, n)
     names: list[str] | None = None,
@@ -50,7 +51,7 @@ def predictive_pit(
     look.annotate(ax, annotations, corner)
 
 
-def plot_predictive_pit(
+def predictive_pit(
     ax: Axes,
     replications: np.ndarray,  # (b, s, n)
     outcomes: np.ndarray,  # (b, n)
@@ -58,10 +59,10 @@ def plot_predictive_pit(
     weights: np.ndarray | None = None,  # (b, s)
 ) -> None:
     """Draws the ECDF of the PITs of all outcomes pooled over the datasets."""
-    predictive_pit(ax, _pool_pit(replications, outcomes, rng, weights), [_POOLED])
+    predictive_pit_from_scores(ax, _pool_pit(replications, outcomes, rng, weights), [_POOLED])
 
 
-def plot_predictive_coverage(
+def predictive_coverage(
     ax: Axes,
     replications: np.ndarray,  # (b, s, n)
     outcomes: np.ndarray,  # (b, n)
@@ -78,7 +79,7 @@ def plot_predictive_coverage(
     }
     levels = correctness.REPORTED_LEVELS  # (l,)
     shares = prediction.coverage(pooled, levels)  # (1, l)
-    coverage(ax, shares.T, levels, [_POOLED], annotations)
+    coverage_from_scores(ax, shares.T, levels, [_POOLED], annotations)
 
 
 # =====================================================================================
@@ -86,7 +87,7 @@ def plot_predictive_coverage(
 # =====================================================================================
 
 
-def predictive_check(
+def predictive_check_from_scores(
     ax: Axes,
     observed: np.ndarray,  # (b,)
     lower: np.ndarray,  # (b,)
@@ -133,7 +134,7 @@ def predictive_check(
     look.annotate(ax, annotations, corner)
 
 
-def plot_predictive_check(
+def predictive_check(
     ax: Axes,
     replicated: np.ndarray,  # (b, s), a statistic of each replication
     observed: np.ndarray,  # (b,), the statistic of the outcomes
@@ -146,7 +147,7 @@ def plot_predictive_check(
     # the scores take a statistic as the last axis
     replicated_statistics = replicated[..., None]  # (b, s, 1)
     observed_statistics = observed[:, None]  # (b, 1)
-    # a dataset without its statistic is NaN, which the cell and the scores leave out
+    # a dataset without its statistic is NaN, which the drawing and the scores leave out
     absent = find_absent_in_targets(observed_statistics)  # (b, 1)
     lower, upper = summaries.measure_intervals(replicated_statistics, 0.95, weights, absent)
     outside = (observed < lower[:, 0]) | (observed > upper[:, 0])  # (b,)
@@ -155,7 +156,7 @@ def plot_predictive_check(
         'outside': float(np.mean(outside[~absent[:, 0]])),
         'p-value': float(np.nanmean(p_values)),
     }
-    predictive_check(ax, observed, lower[:, 0], upper[:, 0], statistic, annotations)
+    predictive_check_from_scores(ax, observed, lower[:, 0], upper[:, 0], statistic, annotations)
 
 
 # =====================================================================================

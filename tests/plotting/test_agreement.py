@@ -1,7 +1,7 @@
-"""The seams of agreement's plots: what `location_scale` and `distance` draw on the Axes they are
-given, read back from its point sets, lines and axes.
-Each wrapper draws what the notebook's loop draws through the plot, weighted or not, and an
-absent value as if it were left out.
+"""The seams of agreement's plots: what each `_from_scores` form and `marginal` draw on the Axes
+they are given, read back from its point sets, lines and axes.
+Each plot draws the panel's scores of the draws through its `_from_scores` form, weighted or not,
+and an absent value as if it were left out.
 """
 
 from __future__ import annotations
@@ -55,13 +55,13 @@ def _hold_no_dataset() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
 
 
 def _plot_w1_distance(ax: Axes, candidate: np.ndarray, reference: np.ndarray) -> None:
-    plotting.plot_w1_distance(ax, candidate, reference, np.random.default_rng(23))
+    plotting.w1_distance(ax, candidate, reference, np.random.default_rng(23))
 
 
 @pytest.mark.parametrize(
     'plot',
     [
-        pytest.param(plotting.plot_location_scale, id='location and scale'),
+        pytest.param(plotting.location_scale, id='location and scale'),
         pytest.param(_plot_w1_distance, id='W1 distance'),
     ],
 )
@@ -72,7 +72,7 @@ def _plot_w1_distance(ax: Axes, candidate: np.ndarray, reference: np.ndarray) ->
         pytest.param(_hold_no_dataset, id='absent from every dataset'),
     ],
 )
-def test_a_wrapper_draws_an_absent_parameter_as_if_it_were_left_out(
+def test_a_plot_draws_an_absent_parameter_as_if_it_were_left_out(
     ax: Axes,
     expected_ax: Axes,
     assert_same_drawing: Callable[[Axes, Axes], None],
@@ -93,13 +93,15 @@ def test_a_wrapper_draws_an_absent_parameter_as_if_it_were_left_out(
 # =====================================================================================
 
 
-def test_location_scale_draws_each_parameters_sigma_ratio_against_its_bias(ax: Axes) -> None:
+def test_location_scale_from_scores_draws_each_parameters_sigma_ratio_against_its_bias(
+    ax: Axes,
+) -> None:
     """Parameter 1 lacks its sigma ratio in dataset 2, so its pair is left out."""
     rng = np.random.default_rng(6)
     bias = rng.normal(size=(3, 2))  # (b, p)
     sigma_ratio = np.exp(rng.normal(size=(3, 2)))  # (b, p)
     sigma_ratio[2, 1] = np.nan
-    plotting.location_scale(ax, bias, sigma_ratio)
+    plotting.location_scale_from_scores(ax, bias, sigma_ratio)
     first, second = ax.collections
     expected = np.column_stack([bias[:, 0], sigma_ratio[:, 0]])
     np.testing.assert_array_equal(first.get_offsets(), expected)
@@ -107,11 +109,13 @@ def test_location_scale_draws_each_parameters_sigma_ratio_against_its_bias(ax: A
     np.testing.assert_array_equal(second.get_offsets(), expected)
 
 
-def test_location_scale_draws_the_lines_where_a_candidate_in_agreement_sits(ax: Axes) -> None:
+def test_location_scale_from_scores_draws_the_lines_where_a_candidate_in_agreement_sits(
+    ax: Axes,
+) -> None:
     """A vertical line at a bias of 0 and a horizontal one at a sigma ratio of 1, each
     across the whole axis, and no diagonal, which would read as recovery.
     """
-    plotting.location_scale(ax, np.array([[0.5], [-0.2]]), np.array([[0.8], [1.5]]))
+    plotting.location_scale_from_scores(ax, np.array([[0.5], [-0.2]]), np.array([[0.8], [1.5]]))
     lines = {(tuple(line.get_xdata()), tuple(line.get_ydata())) for line in ax.get_lines()}
     assert lines == {((0, 0), (0, 1)), ((0, 1), (1, 1))}
 
@@ -121,39 +125,39 @@ def _read_tick_labels(labels: list[Text]) -> list[str]:
     return [label.get_text() for label in labels if label.get_text()]
 
 
-def test_location_scale_puts_the_sigma_ratio_on_a_log_scale_with_its_ticks_in_decimals(
+def test_location_scale_from_scores_puts_the_sigma_ratio_on_a_log_scale_with_its_ticks_in_decimals(
     ax: Axes,
 ) -> None:
     """A sigma ratio of 1/2 lies as far below 1 as one of 2 lies above it."""
-    plotting.location_scale(ax, np.array([[0.0], [0.1]]), np.array([[0.05], [0.3]]))
+    plotting.location_scale_from_scores(ax, np.array([[0.0], [0.1]]), np.array([[0.05], [0.3]]))
     assert (ax.get_xscale(), ax.get_yscale()) == ('linear', 'log')
     ax.figure.draw_without_rendering()
     assert '0.05' in _read_tick_labels(ax.get_yticklabels())
 
 
-def test_location_scale_names_its_scores_on_its_axes(ax: Axes) -> None:
+def test_location_scale_from_scores_names_its_scores_on_its_axes(ax: Axes) -> None:
     """A reader never mistakes it for recovery's scatter against the ground truth."""
-    plotting.location_scale(ax, np.zeros((2, 1)), np.ones((2, 1)))
+    plotting.location_scale_from_scores(ax, np.zeros((2, 1)), np.ones((2, 1)))
     assert ax.get_xlabel() == 'Bias'
     assert ax.get_ylabel() == 'Sigma Ratio'
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
-def test_plot_location_scale_draws_what_the_notebook_draws_through_the_cell(
+def test_location_scale_draws_its_scores_through_location_scale_from_scores(
     ax: Axes,
     expected_ax: Axes,
     assert_same_drawing: Callable[[Axes, Axes], None],
     weights: np.ndarray | None,
 ) -> None:
     candidate, reference = _build_samples()
-    plotting.plot_location_scale(ax, candidate, reference, weights)
+    plotting.location_scale(ax, candidate, reference, weights)
     bias = agreement.bias(candidate, reference, weights)  # (b, p)
     sigma_ratio = agreement.sigma_ratio(candidate, reference, weights)  # (b, p)
     annotations = {
         'bias': float(np.mean(np.median(bias, axis=0))),
         'sigma ratio': float(np.mean(np.median(sigma_ratio, axis=0))),
     }
-    plotting.location_scale(expected_ax, bias, sigma_ratio, annotations=annotations)
+    plotting.location_scale_from_scores(expected_ax, bias, sigma_ratio, annotations=annotations)
     assert_same_drawing(ax, expected_ax)
 
 
@@ -171,12 +175,12 @@ def _read_steps(ax: Axes) -> dict[str, np.ndarray]:
     return steps
 
 
-def test_distance_draws_the_ecdf_of_each_present_parameter(ax: Axes) -> None:
+def test_distance_from_scores_draws_the_ecdf_of_each_present_parameter(ax: Axes) -> None:
     """Parameter 1 lacks its distance in dataset 2, which its ECDF leaves out, and the absent
     parameter 2 draws no line.
     """
     distances = np.array([[0.3, 0.2, np.nan], [0.1, 0.5, np.nan], [0.2, np.nan, np.nan]])  # (b, p)
-    plotting.distance(ax, distances)
+    plotting.distance_from_scores(ax, distances)
     steps = _read_steps(ax)
     assert list(steps) == ['0', '1']
     expected = np.array([[0.1, 0], [0.1, 1 / 3], [0.2, 2 / 3], [0.3, 1]])
@@ -185,51 +189,53 @@ def test_distance_draws_the_ecdf_of_each_present_parameter(ax: Axes) -> None:
     np.testing.assert_allclose(steps['1'], expected)
 
 
-def test_distance_draws_the_null_pooled_over_the_present_parameters_in_grey(ax: Axes) -> None:
+def test_distance_from_scores_draws_the_null_pooled_over_the_present_parameters_in_grey(
+    ax: Axes,
+) -> None:
     """One line of the null stays apart from the parameters' colors, and parameter 2 is absent."""
     distances = np.array([[0.5, 0.6, np.nan], [0.7, 0.8, np.nan]])  # (b, p)
     null = np.array([[0.4, 0.1, np.nan], [0.2, 0.3, np.nan]])  # (b, p)
-    plotting.distance(ax, distances, null)
+    plotting.distance_from_scores(ax, distances, null)
     expected = np.array([[0.1, 0], [0.1, 0.25], [0.2, 0.5], [0.3, 0.75], [0.4, 1]])
     np.testing.assert_allclose(_read_steps(ax)['Null'], expected)
     (line,) = [line for line in ax.get_lines() if line.get_label() == 'Null']
     assert same_color(line.get_color(), 'grey')
 
 
-def test_distance_puts_the_distances_on_a_log_scale_with_their_ticks_in_decimals(
+def test_distance_from_scores_puts_the_distances_on_a_log_scale_with_their_ticks_in_decimals(
     ax: Axes,
 ) -> None:
     """A candidate in agreement and one far off differ by orders of magnitude."""
-    plotting.distance(ax, np.array([[0.03], [2.0]]))
+    plotting.distance_from_scores(ax, np.array([[0.03], [2.0]]))
     assert ax.get_xscale() == 'log'
     ax.figure.draw_without_rendering()
     assert '0.05' in _read_tick_labels(ax.get_xticklabels())
 
 
-def test_distance_names_the_metric_given_on_its_x_axis(ax: Axes) -> None:
+def test_distance_from_scores_names_the_metric_given_on_its_x_axis(ax: Axes) -> None:
     """W1 reads in reference SDs and the PIT distance on the probability scale, which only the
     caller knows.
     """
-    plotting.distance(ax, np.array([[0.1], [0.2]]), metric='W1 Distance')
+    plotting.distance_from_scores(ax, np.array([[0.1], [0.2]]), metric='W1 Distance')
     assert ax.get_xlabel() == 'W1 Distance'
     assert ax.get_ylabel() == 'ECDF'
 
 
-def test_plot_w1_distance_draws_an_unweighted_candidate_beside_its_permutation_null(
+def test_w1_distance_draws_an_unweighted_candidate_beside_its_permutation_null(
     ax: Axes, expected_ax: Axes, assert_same_drawing: Callable[[Axes, Axes], None]
 ) -> None:
     """The notebook draws one permutation's scores, like the distances one per dataset and
     parameter.
     """
     candidate, reference = _build_samples()
-    plotting.plot_w1_distance(ax, candidate, reference, np.random.default_rng(22))
+    plotting.w1_distance(ax, candidate, reference, np.random.default_rng(22))
     rng = np.random.default_rng(22)
     w1 = nulls.permutation_null(agreement.w1_distance, candidate, reference, rng)
     annotations = {
         'W1': float(np.mean(np.median(w1.statistic, axis=0))),
         'p-value': float(np.mean(w1.p_value)),
     }
-    plotting.distance(
+    plotting.distance_from_scores(
         expected_ax,
         w1.statistic,
         w1.null[0],
@@ -240,7 +246,7 @@ def test_plot_w1_distance_draws_an_unweighted_candidate_beside_its_permutation_n
     assert_same_drawing(ax, expected_ax)
 
 
-def test_plot_w1_distance_draws_a_weighted_candidate_beside_the_random_split_null(
+def test_w1_distance_draws_a_weighted_candidate_beside_the_random_split_null(
     ax: Axes, expected_ax: Axes, assert_same_drawing: Callable[[Axes, Axes], None]
 ) -> None:
     """A weighted candidate's draws are not exchangeable with the reference's, so the floor comes
@@ -248,12 +254,12 @@ def test_plot_w1_distance_draws_a_weighted_candidate_beside_the_random_split_nul
     """
     candidate, reference = _build_samples()
     weights = np.random.default_rng(21).exponential(size=(30, 40))  # (b, s)
-    plotting.plot_w1_distance(ax, candidate, reference, np.random.default_rng(22), weights)
+    plotting.w1_distance(ax, candidate, reference, np.random.default_rng(22), weights)
     w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
     rng = np.random.default_rng(22)
     null = nulls.random_split_null(agreement.w1_distance, reference, rng)  # (b, p)
     annotations = {'W1': float(np.mean(np.median(w1, axis=0)))}
-    plotting.distance(
+    plotting.distance_from_scores(
         expected_ax,
         w1,
         null,
@@ -345,25 +351,16 @@ def test_marginal_names_the_draws_on_its_axes(ax: Axes) -> None:
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
-def test_plot_marginal_draws_what_the_notebook_draws_through_the_cell(
-    ax: Axes,
-    expected_ax: Axes,
-    assert_same_drawing: Callable[[Axes, Axes], None],
-    weights: np.ndarray | None,
+def test_marginal_writes_the_scores_that_a_batch_gives_its_dataset_and_parameter(
+    ax: Axes, weights: np.ndarray | None
 ) -> None:
-    """The notebook scores every dataset and parameter, then reads parameter 1 of dataset 4."""
+    """A batch scores every dataset and parameter, and the marginal of parameter 1 in dataset 4
+    writes the same scores.
+    """
     candidate, reference = _build_samples()
     dataset_weights = None if weights is None else weights[4]  # (s,)
-    plotting.plot_marginal(ax, candidate[4, :, 1], reference[4, :, 1], dataset_weights)
+    plotting.marginal(ax, candidate[4, :, 1], reference[4, :, 1], dataset_weights)
     w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
     pit_distance = agreement.pit_distance(candidate, reference, weights)  # (b, p)
-    annotations = {'W1': float(w1[4, 1]), 'PIT Δ': float(pit_distance[4, 1])}
-    plotting.marginal(
-        expected_ax,
-        candidate[4, :, 1],
-        reference[4, :, 1],
-        dataset_weights,
-        annotations,
-        corner='lower right',
-    )
-    assert_same_drawing(ax, expected_ax)
+    (box,) = ax.texts
+    assert box.get_text() == f'W1 = {w1[4, 1]:.3f}\nPIT Δ = {pit_distance[4, 1]:.3f}'

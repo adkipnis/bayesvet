@@ -2,7 +2,7 @@
 
 The cells of a column share their axes, so the methods read on one scale. The grid is laid out
 compressed, which closes the gaps that square cells leave between rows, and each method's name
-stands left of the y label of its row's first cell, so the cell functions may label their own
+stands left of the y label of its row's first cell, so the plots may label their own
 axes without overwriting it.
 
 contents:
@@ -29,7 +29,7 @@ _PADDING = 0.1
 
 def comparison(methods: list[str], kinds: list[str]) -> tuple[Figure, np.ndarray]:
     """A figure and its axes (methods, kinds), with the kinds as column titles and the methods
-    as row labels. The caller fills each cell with a cell function, e.g. `posterior_pit`.
+    as row labels. The caller fills each cell with a plot, e.g. `posterior_pit`.
     """
     figure, axes = plt.subplots(
         len(methods),

@@ -3,48 +3,46 @@ Axes each.
 """
 
 from bayesvet.plotting.agreement import (
-    distance,
+    distance_from_scores,
     location_scale,
+    location_scale_from_scores,
     marginal,
-    plot_location_scale,
-    plot_marginal,
-    plot_w1_distance,
+    w1_distance,
 )
 from bayesvet.plotting.correctness import (
     coverage,
-    plot_coverage,
-    plot_posterior_pit,
-    plot_recovery,
+    coverage_from_scores,
     posterior_pit,
+    posterior_pit_from_scores,
     recovery,
+    recovery_from_scores,
 )
 from bayesvet.plotting.layout import comparison, legend
 from bayesvet.plotting.prediction import (
-    plot_predictive_check,
-    plot_predictive_coverage,
-    plot_predictive_pit,
     predictive_check,
+    predictive_check_from_scores,
+    predictive_coverage,
     predictive_pit,
+    predictive_pit_from_scores,
 )
 
 __all__ = [
     'comparison',
     'coverage',
-    'distance',
+    'coverage_from_scores',
+    'distance_from_scores',
     'legend',
     'location_scale',
+    'location_scale_from_scores',
     'marginal',
-    'plot_coverage',
-    'plot_location_scale',
-    'plot_marginal',
-    'plot_posterior_pit',
-    'plot_predictive_check',
-    'plot_predictive_coverage',
-    'plot_predictive_pit',
-    'plot_recovery',
-    'plot_w1_distance',
     'posterior_pit',
+    'posterior_pit_from_scores',
     'predictive_check',
+    'predictive_check_from_scores',
+    'predictive_coverage',
     'predictive_pit',
+    'predictive_pit_from_scores',
     'recovery',
+    'recovery_from_scores',
+    'w1_distance',
 ]

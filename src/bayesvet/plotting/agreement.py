@@ -1,15 +1,15 @@
 """agreement.py defines the plots of agreement's outputs: each parameter's bias and sigma ratio,
 the empirical cumulative distribution function (ECDF) of its distances, and its marginals in one
-dataset. Each plot draws the scores it is given, and its wrapper scores the draws first.
+dataset. Each plot scores the draws first, and its `_from_scores` form draws the scores it is
+given. The marginals have none, since they draw the draws themselves.
 
 contents:
 ---------
-location_scale        draws each parameter's sigma ratio against its bias
-plot_location_scale   scores and draws each parameter's sigma ratio against its bias
-distance              draws the ECDF of each parameter's distances, beside their null
-plot_w1_distance      scores and draws the ECDF of each parameter's W1, beside its null
-marginal              draws the ECDFs of one parameter's draws in one dataset, shading the area
-plot_marginal         scores and draws one parameter's marginals in one dataset
+location_scale_from_scores   draws each parameter's sigma ratio against its bias
+location_scale               scores and draws each parameter's sigma ratio against its bias
+distance_from_scores         draws the ECDF of each parameter's distances, beside their null
+w1_distance                  scores and draws the ECDF of each parameter's W1, beside its null
+marginal                     scores and draws the ECDFs of one parameter's draws in one dataset
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from bayesvet.utils import normalize_weights
 # =====================================================================================
 
 
-def location_scale(
+def location_scale_from_scores(
     ax: Axes,
     bias: np.ndarray,  # (b, p)
     sigma_ratio: np.ndarray,  # (b, p)
@@ -46,7 +46,7 @@ def location_scale(
     look.annotate(ax, annotations, corner)
 
 
-def plot_location_scale(
+def location_scale(
     ax: Axes,
     candidate: np.ndarray,  # (b, s, p)
     reference: np.ndarray,  # (b, s', p)
@@ -62,7 +62,7 @@ def plot_location_scale(
         'bias': _average_medians(bias),
         'sigma ratio': _average_medians(sigma_ratio),
     }
-    location_scale(ax, bias, sigma_ratio, names, annotations)
+    location_scale_from_scores(ax, bias, sigma_ratio, names, annotations)
 
 
 # =====================================================================================
@@ -70,7 +70,7 @@ def plot_location_scale(
 # =====================================================================================
 
 
-def distance(
+def distance_from_scores(
     ax: Axes,
     distances: np.ndarray,  # (b, p)
     null: np.ndarray | None = None,  # (b, p)
@@ -96,7 +96,7 @@ def distance(
     look.annotate(ax, annotations, corner)
 
 
-def plot_w1_distance(
+def w1_distance(
     ax: Axes,
     candidate: np.ndarray,  # (b, s, p)
     reference: np.ndarray,  # (b, s', p)
@@ -124,7 +124,9 @@ def plot_w1_distance(
         w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
         null = nulls.random_split_null(agreement.w1_distance, reference, rng)  # (b, p)
         annotations = {'W1': _average_medians(w1)}
-    distance(ax, w1, null, names, annotations, metric='W1 Distance', corner='lower right')
+    distance_from_scores(
+        ax, w1, null, names, annotations, metric='W1 Distance', corner='lower right'
+    )
 
 
 # =====================================================================================
@@ -137,12 +139,31 @@ def marginal(
     candidate: np.ndarray,  # (s,)
     reference: np.ndarray,  # (s',)
     weights: np.ndarray | None = None,  # (s,)
-    annotations: dict[str, float] | None = None,
-    corner: look.Corner = 'upper left',
 ) -> None:
     """Draws the ECDFs of one parameter's draws in one dataset, the candidate's weighted if given,
-    and shades the area between them, which is the candidate's Wasserstein-1 distance (W1).
+    and shades the area between them, which is the candidate's Wasserstein-1 distance (W1). Its box
+    holds the W1 and the PIT distance.
     """
+    # the scores take a batch of one dataset and one parameter
+    batched_candidate = candidate[None, :, None]  # (1, s, 1)
+    batched_reference = reference[None, :, None]  # (1, s', 1)
+    batched_weights = None if weights is None else weights[None]  # (1, s)
+    w1 = agreement.w1_distance(batched_candidate, batched_reference, batched_weights)  # (1, 1)
+    pit_distance = agreement.pit_distance(
+        batched_candidate, batched_reference, batched_weights
+    )  # (1, 1)
+    annotations = {'W1': float(w1[0, 0]), 'PIT Δ': float(pit_distance[0, 0])}
+    _draw_marginal(ax, candidate, reference, weights)
+    look.annotate(ax, annotations, 'lower right')
+
+
+def _draw_marginal(
+    ax: Axes,
+    candidate: np.ndarray,  # (s,)
+    reference: np.ndarray,  # (s',)
+    weights: np.ndarray | None,  # (s,)
+) -> None:
+    """Draws both ECDFs and the area between them, without the box of scores."""
     # the draws read in reference SDs from the reference's mean, as bias and W1 read them
     means, sds = summaries.measure_moments(reference[:, None])  # (1,), (1,)
     candidate_scaled = (candidate - means) / sds  # (s,)
@@ -164,7 +185,6 @@ def marginal(
     )
     ax.ecdf(reference_scaled, color='darkgoldenrod', linestyle='--', label='Reference', **look.LINE)
     look.style_axes(ax, 'Standardized Draw', 'ECDF over Draws')
-    look.annotate(ax, annotations, corner)
 
 
 def _compute_ecdf(
@@ -179,27 +199,6 @@ def _compute_ecdf(
     heights = np.concatenate([[0.0], np.cumsum(steps[order])])  # (s + 1,)
     positions = np.searchsorted(draws[order], grid, side='right')  # (g,)
     return heights[positions]  # (g,)
-
-
-def plot_marginal(
-    ax: Axes,
-    candidate: np.ndarray,  # (s,)
-    reference: np.ndarray,  # (s',)
-    weights: np.ndarray | None = None,  # (s,)
-) -> None:
-    """Draws the ECDFs of one parameter's draws in one dataset, with the candidate's W1 and PIT
-    distance.
-    """
-    # the scores take a batch of one dataset and one parameter
-    batched_candidate = candidate[None, :, None]  # (1, s, 1)
-    batched_reference = reference[None, :, None]  # (1, s', 1)
-    batched_weights = None if weights is None else weights[None]  # (1, s)
-    w1 = agreement.w1_distance(batched_candidate, batched_reference, batched_weights)  # (1, 1)
-    pit_distance = agreement.pit_distance(
-        batched_candidate, batched_reference, batched_weights
-    )  # (1, 1)
-    annotations = {'W1': float(w1[0, 0]), 'PIT Δ': float(pit_distance[0, 0])}
-    marginal(ax, candidate, reference, weights, annotations, corner='lower right')
 
 
 # =====================================================================================

@@ -50,8 +50,8 @@ Three rules keep the scores trustworthy:
 - **Written from scratch:** sbi, BayesFlow and metabeta's `evaluation` are read for ideas and never
   copied, and a function they inspired says so in a comment.
 - **Arrays in, numbers out, and plots of them:** `src/` knows no model, likelihood, prior or pass
-  mark, and imports none of the packages that use BayesVet. A plot draws the arrays it is given and
-  computes no score of its own, and its wrapper scores the draws first.
+  mark, and imports none of the packages that use BayesVet. A plot's `_from_scores` form draws the
+  arrays it is given and computes no score of its own, and the plot itself scores the draws first.
 
 ## License
 
