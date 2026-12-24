@@ -358,9 +358,10 @@ Each module owns one part of the scores, and its docstring states the decisions 
 ### Arrays and tensors
 
 - **Shape letters:** beside the shared letters, `c` counts a reference's chains and `s'` its
-  draws, `g` the points of the bands' grid, `l` the levels of the intervals, `u` the levels where
-  W1's quantile functions step, `r` the simulations and `t` the statistics of a predictive check
-  (the test quantities T(y) of Gelman et al., 2013).
+  draws, `g` the points of a line's grid (e.g. the bands' grid), `e` the distinct bands of a plot,
+  `l` the levels of the intervals, `u` the levels where W1's quantile functions step, `r` the
+  simulations and `t` the statistics of a predictive check (the test quantities T(y) of Gelman et
+  al., 2013).
 - **Input shapes:** commented on the line of each array parameter of a public function, one
   parameter per line.
 

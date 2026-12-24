@@ -92,15 +92,15 @@ _CORNERS = {
 
 def draw_lines(
     ax: Axes,
-    x: np.ndarray,  # (k,)
-    columns: np.ndarray,  # (k, p)
+    x: np.ndarray,  # (g,)
+    columns: np.ndarray,  # (g, p)
     names: list[str] | None,
 ) -> None:
     """Draws each column against x. A column that is NaN everywhere belongs to an absent
     parameter and is left out.
     """
     for column in range(columns.shape[1]):
-        values = columns[:, column]  # (k,)
+        values = columns[:, column]  # (g,)
         if np.all(np.isnan(values)):
             continue
         label, color = _resolve_column(column, names)
@@ -184,7 +184,7 @@ def draw_ecdf(
     ecdf: np.ndarray,  # (g, p)
     names: list[str] | None,
     delta: bool,
-    bands: tuple[np.ndarray, np.ndarray] | None = None,  # (g, k) each
+    bands: tuple[np.ndarray, np.ndarray] | None = None,  # (g, e) each
 ) -> None:
     """Draws each column's ECDF against the grid of fractional ranks, inside the lower and upper
     edges of the bands if given, as its difference from the uniform's CDF if `delta`.

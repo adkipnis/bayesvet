@@ -45,7 +45,7 @@ def posterior_pit(
     edges = np.concatenate([bands.lower, bands.upper])[:, present]  # (2g, p)
     _, firsts = np.unique(edges, axis=1, return_index=True)
     distinct = present[np.sort(firsts)]
-    distinct_bands = (bands.lower[:, distinct], bands.upper[:, distinct])  # (g, k) each
+    distinct_bands = (bands.lower[:, distinct], bands.upper[:, distinct])  # (g, e) each
     look.draw_ecdf(ax, bands.grid, bands.ecdf, names, delta, distinct_bands)
     look.annotate(ax, annotations, corner)
 
