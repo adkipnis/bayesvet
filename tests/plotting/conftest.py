@@ -37,11 +37,12 @@ def expected_ax() -> Axes:
 
 def _read_plot(ax: Axes) -> tuple[list[str], list[np.ndarray]]:
     """Everything plotted on an Axes: its axis labels and scales, its texts and the label of each
-    line and collection, then each line's points and each collection's points and paths.
+    line and collection, then each text's position, each line's points and each collection's
+    points and paths.
     """
     words = [ax.get_xlabel(), ax.get_ylabel(), ax.get_xscale(), ax.get_yscale()]
     words += [text.get_text() for text in ax.texts]
-    arrays = []
+    arrays = [np.asarray(text.get_position()) for text in ax.texts]
     for line in ax.get_lines():
         words += [line.get_label()]
         arrays += [line.get_xydata()]

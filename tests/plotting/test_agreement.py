@@ -7,6 +7,7 @@ or not, and an absent value as if it were left out.
 from __future__ import annotations
 
 from collections.abc import Callable
+from itertools import pairwise
 
 import numpy as np
 import pytest
@@ -15,6 +16,20 @@ from matplotlib.colors import same_color
 from matplotlib.text import Text
 
 from bayesvet import agreement, nulls, plotting
+
+
+def _read_steps(ax: Axes) -> dict[str, np.ndarray]:
+    """The (x, y) corners of each labeled step line, by its label."""
+    steps = {}
+    for line in ax.get_lines():
+        assert line.get_drawstyle() == 'steps-post'
+        steps[line.get_label()] = line.get_xydata()
+    return steps
+
+
+def _read_tick_labels(labels: list[Text]) -> list[str]:
+    """The texts of the rendered tick labels, without the empty ones."""
+    return [label.get_text() for label in labels if label.get_text()]
 
 
 def _build_samples() -> tuple[np.ndarray, np.ndarray]:
@@ -33,63 +48,11 @@ WEIGHTS = [
 ]
 
 
-def _hold_some_datasets() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """One parameter absent from datasets 0 to 9 of a padded batch, with both samples NaN there,
-    and the datasets that hold it alone.
-    """
-    candidate, reference = _build_samples()
-    candidate = candidate[..., :1]  # (b, s, 1)
-    reference = reference[..., :1]  # (b, s', 1)
-    padding = np.arange(30)[:, None, None] < 10  # (b, 1, 1)
-    padded_candidate = np.where(padding, np.nan, candidate)  # (b, s, 1)
-    padded_reference = np.where(padding, np.nan, reference)  # (b, s', 1)
-    return padded_candidate, padded_reference, candidate[10:], reference[10:]
-
-
-def _hold_no_dataset() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """A fourth parameter absent from every dataset, and the three others alone."""
-    candidate, reference = _build_samples()
-    padded_candidate = np.concatenate([candidate, np.full((30, 40, 1), np.nan)], axis=2)
-    padded_reference = np.concatenate([reference, np.full((30, 50, 1), np.nan)], axis=2)
-    return padded_candidate, padded_reference, candidate, reference
-
-
-def _plot_w1_distance(ax: Axes, candidate: np.ndarray, reference: np.ndarray) -> None:
-    plotting.w1_distance(ax, candidate, reference, np.random.default_rng(23))
-
-
-@pytest.mark.parametrize(
-    'plot',
-    [
-        pytest.param(plotting.location_scale, id='location and scale'),
-        pytest.param(_plot_w1_distance, id='W1 distance'),
-    ],
-)
-@pytest.mark.parametrize(
-    'build',
-    [
-        pytest.param(_hold_some_datasets, id='absent from some datasets'),
-        pytest.param(_hold_no_dataset, id='absent from every dataset'),
-    ],
-)
-def test_a_plot_visualizes_an_absent_parameter_as_if_it_were_left_out(
-    ax: Axes,
-    expected_ax: Axes,
-    assert_same_plot: Callable[[Axes, Axes], None],
-    plot: Callable[[Axes, np.ndarray, np.ndarray], None],
-    build: Callable[[], tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
-) -> None:
-    """A padded batch marks a parameter a dataset lacks by a reference that is NaN in every draw,
-    and the medians over the datasets and their average over the parameters leave it out.
-    """
-    padded_candidate, padded_reference, candidate, reference = build()
-    plot(ax, padded_candidate, padded_reference)
-    plot(expected_ax, candidate, reference)
-    assert_same_plot(ax, expected_ax)
+NAMES = ['α', 'β', 'σ']
 
 
 # =====================================================================================
-# location and scale
+# bias and sigma ratio
 # =====================================================================================
 
 
@@ -120,11 +83,6 @@ def test_location_scale_from_scores_plots_the_lines_where_a_candidate_in_agreeme
     assert lines == {((0, 0), (0, 1)), ((0, 1), (1, 1))}
 
 
-def _read_tick_labels(labels: list[Text]) -> list[str]:
-    """The texts of the rendered tick labels, without the empty ones."""
-    return [label.get_text() for label in labels if label.get_text()]
-
-
 def test_location_scale_from_scores_puts_the_sigma_ratio_on_a_log_scale_with_its_ticks_in_decimals(
     ax: Axes,
 ) -> None:
@@ -150,29 +108,20 @@ def test_location_scale_plots_its_scores_through_location_scale_from_scores(
     weights: np.ndarray | None,
 ) -> None:
     candidate, reference = _build_samples()
-    plotting.location_scale(ax, candidate, reference, weights)
+    plotting.location_scale(ax, candidate, reference, weights, NAMES)
     bias = agreement.bias(candidate, reference, weights)  # (b, p)
     sigma_ratio = agreement.sigma_ratio(candidate, reference, weights)  # (b, p)
     annotations = {
         'bias': float(np.mean(np.median(bias, axis=0))),
         'sigma ratio': float(np.mean(np.median(sigma_ratio, axis=0))),
     }
-    plotting.location_scale_from_scores(expected_ax, bias, sigma_ratio, annotations=annotations)
+    plotting.location_scale_from_scores(expected_ax, bias, sigma_ratio, NAMES, annotations)
     assert_same_plot(ax, expected_ax)
 
 
 # =====================================================================================
-# distance
+# distances
 # =====================================================================================
-
-
-def _read_steps(ax: Axes) -> dict[str, np.ndarray]:
-    """The (x, y) corners of each labeled step line, by its label."""
-    steps = {}
-    for line in ax.get_lines():
-        assert line.get_drawstyle() == 'steps-post'
-        steps[line.get_label()] = line.get_xydata()
-    return steps
 
 
 def test_distance_from_scores_plots_the_ecdf_of_each_present_parameter(ax: Axes) -> None:
@@ -224,11 +173,11 @@ def test_distance_from_scores_names_the_metric_given_on_its_x_axis(ax: Axes) -> 
 def test_w1_distance_plots_an_unweighted_candidate_beside_its_permutation_null(
     ax: Axes, expected_ax: Axes, assert_same_plot: Callable[[Axes, Axes], None]
 ) -> None:
-    """The notebook plots one permutation's scores, like the distances one per dataset and
-    parameter.
+    """The null is one permutation's scores, one per dataset and parameter like the distances,
+    and the box sits in the lower right.
     """
     candidate, reference = _build_samples()
-    plotting.w1_distance(ax, candidate, reference, np.random.default_rng(22))
+    plotting.w1_distance(ax, candidate, reference, np.random.default_rng(22), names=NAMES)
     rng = np.random.default_rng(22)
     w1 = nulls.permutation_null(agreement.w1_distance, candidate, reference, rng)
     annotations = {
@@ -239,7 +188,8 @@ def test_w1_distance_plots_an_unweighted_candidate_beside_its_permutation_null(
         expected_ax,
         w1.statistic,
         w1.null[0],
-        annotations=annotations,
+        NAMES,
+        annotations,
         metric='W1 Distance',
         corner='lower right',
     )
@@ -254,7 +204,7 @@ def test_w1_distance_plots_a_weighted_candidate_beside_the_random_split_null(
     """
     candidate, reference = _build_samples()
     weights = np.random.default_rng(21).exponential(size=(30, 40))  # (b, s)
-    plotting.w1_distance(ax, candidate, reference, np.random.default_rng(22), weights)
+    plotting.w1_distance(ax, candidate, reference, np.random.default_rng(22), weights, NAMES)
     w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
     rng = np.random.default_rng(22)
     null = nulls.random_split_null(agreement.w1_distance, reference, rng)  # (b, p)
@@ -263,7 +213,8 @@ def test_w1_distance_plots_a_weighted_candidate_beside_the_random_split_null(
         expected_ax,
         w1,
         null,
-        annotations=annotations,
+        NAMES,
+        annotations,
         metric='W1 Distance',
         corner='lower right',
     )
@@ -271,7 +222,7 @@ def test_w1_distance_plots_a_weighted_candidate_beside_the_random_split_null(
 
 
 # =====================================================================================
-# marginal
+# marginals
 # =====================================================================================
 
 
@@ -288,7 +239,7 @@ def _measure_shaded_area(ax: Axes) -> float:
         lefts = np.minimum(starts[:, 0], ends[:, 0])
         rights = np.maximum(starts[:, 0], ends[:, 0])
         corners = np.unique(path.vertices[:, 0])
-        for left, right in zip(corners[:-1], corners[1:]):
+        for left, right in pairwise(corners):
             middle = (left + right) / 2
             spanning = horizontal & (lefts < middle) & (rights > middle)
             heights = np.sort(starts[spanning, 1])
@@ -355,7 +306,7 @@ def test_marginal_writes_the_scores_that_a_batch_gives_its_dataset_and_parameter
     ax: Axes, weights: np.ndarray | None
 ) -> None:
     """A batch scores every dataset and parameter, and the marginal of parameter 1 in dataset 4
-    writes the same scores.
+    writes the same scores in the lower right, which both rising ECDFs leave free.
     """
     candidate, reference = _build_samples()
     dataset_weights = None if weights is None else weights[4]  # (s,)
@@ -364,3 +315,66 @@ def test_marginal_writes_the_scores_that_a_batch_gives_its_dataset_and_parameter
     pit_distance = agreement.pit_distance(candidate, reference, weights)  # (b, p)
     (box,) = ax.texts
     assert box.get_text() == f'W1 = {w1[4, 1]:.3f}\nPIT Δ = {pit_distance[4, 1]:.3f}'
+    x, y = box.get_position()
+    assert x > 0.5
+    assert y < 0.5
+
+
+# =====================================================================================
+# every plot
+# =====================================================================================
+
+
+def _hold_some_datasets() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """One parameter absent from datasets 0 to 9 of a padded batch, with both samples NaN there,
+    and the datasets that hold it alone.
+    """
+    candidate, reference = _build_samples()
+    candidate = candidate[..., :1]  # (b, s, 1)
+    reference = reference[..., :1]  # (b, s', 1)
+    padding = np.arange(30)[:, None, None] < 10  # (b, 1, 1)
+    padded_candidate = np.where(padding, np.nan, candidate)  # (b, s, 1)
+    padded_reference = np.where(padding, np.nan, reference)  # (b, s', 1)
+    return padded_candidate, padded_reference, candidate[10:], reference[10:]
+
+
+def _hold_no_dataset() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """A fourth parameter absent from every dataset, and the three others alone."""
+    candidate, reference = _build_samples()
+    padded_candidate = np.concatenate([candidate, np.full((30, 40, 1), np.nan)], axis=2)
+    padded_reference = np.concatenate([reference, np.full((30, 50, 1), np.nan)], axis=2)
+    return padded_candidate, padded_reference, candidate, reference
+
+
+def _plot_w1_distance(ax: Axes, candidate: np.ndarray, reference: np.ndarray) -> None:
+    plotting.w1_distance(ax, candidate, reference, np.random.default_rng(23))
+
+
+@pytest.mark.parametrize(
+    'plot',
+    [
+        pytest.param(plotting.location_scale, id='location and scale'),
+        pytest.param(_plot_w1_distance, id='W1 distance'),
+    ],
+)
+@pytest.mark.parametrize(
+    'build',
+    [
+        pytest.param(_hold_some_datasets, id='absent from some datasets'),
+        pytest.param(_hold_no_dataset, id='absent from every dataset'),
+    ],
+)
+def test_a_plot_visualizes_an_absent_parameter_as_if_it_were_left_out(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_plot: Callable[[Axes, Axes], None],
+    plot: Callable[[Axes, np.ndarray, np.ndarray], None],
+    build: Callable[[], tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
+) -> None:
+    """A padded batch marks a parameter a dataset lacks by a reference that is NaN in every draw,
+    and the medians over the datasets and their average over the parameters leave it out.
+    """
+    padded_candidate, padded_reference, candidate, reference = build()
+    plot(ax, padded_candidate, padded_reference)
+    plot(expected_ax, candidate, reference)
+    assert_same_plot(ax, expected_ax)
