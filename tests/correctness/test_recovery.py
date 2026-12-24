@@ -164,6 +164,28 @@ def test_an_absent_parameter_scores_nan_and_the_other_datasets_score_as_without_
     np.testing.assert_allclose(scores[:, :2], metric(draws, ground_truth)[:, :2])
 
 
+@pytest.mark.filterwarnings('error')
+@pytest.mark.parametrize(
+    'value',
+    [
+        pytest.param(0.0, id='a prior variance of 0, as a zero-padded array holds it'),
+        pytest.param(-1.0, id='a negative prior variance'),
+        pytest.param(np.inf, id='an infinite prior variance'),
+    ],
+)
+def test_an_absent_parameter_gets_a_nan_contraction_whatever_its_prior_variance(
+    value: float, absent: tuple[np.ndarray, np.ndarray]
+) -> None:
+    """A padded batch may hold any prior variance for an absent parameter, which the contraction
+    neither refuses nor divides into a number.
+    """
+    draws, ground_truth = absent
+    prior_variances = np.ones((5, 3))  # (b, p)
+    prior_variances[1, 2] = value
+    contractions = recovery.contraction(draws, ground_truth, prior_variances)
+    assert np.isnan(contractions[1, 2])
+
+
 @pytest.mark.parametrize(
     'value',
     [
