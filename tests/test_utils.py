@@ -1,9 +1,12 @@
-"""The utils module's seams: the draws it refuses and the absent parameters it finds in draws."""
+"""The utils module's seams: the draws it refuses, the absent parameters it finds in draws and
+the ECDF it computes.
+"""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
+from scipy import stats
 
 from bayesvet import utils
 
@@ -25,14 +28,11 @@ def test_a_non_finite_draw_of_a_present_parameter_raises(value: float) -> None:
         utils.refuse_invalid(draws, ground_truth)
 
 
-DRAWS = np.random.default_rng(1).standard_normal((5, 20, 3))  # (b, s, p)
-
-
 def test_chunks_of_shortlisted_parameters_find_the_absent_ones(monkeypatch) -> None:
     """Chunks of 1 of the 3 parameters whose first draw is NaN mark absent only the two whose every
     draw is NaN.
     """
-    draws = DRAWS.copy()
+    draws = np.random.default_rng(1).standard_normal((5, 20, 3))  # (b, s, p)
     draws[0, :, 1] = np.nan
     draws[3, :, 2] = np.nan
     draws[4, 0, 0] = np.nan
@@ -41,3 +41,25 @@ def test_chunks_of_shortlisted_parameters_find_the_absent_ones(monkeypatch) -> N
     expected[0, 1] = True
     expected[3, 2] = True
     np.testing.assert_array_equal(utils.find_absent_in_draws(draws), expected)
+
+
+def _scipy_ecdf(
+    values: np.ndarray,  # (b, p)
+    grid: np.ndarray,  # (g,)
+) -> np.ndarray:
+    """SciPy's ECDF of each column's present values."""
+    columns = []
+    for column in values.T:
+        present = column[~np.isnan(column)]
+        columns += [stats.ecdf(present).cdf.evaluate(grid)]
+    return np.stack(columns, axis=1)  # (g, p)
+
+
+def test_each_column_of_the_ecdf_matches_scipy() -> None:
+    """The values sit on the grid's points, where no other test puts them, so the match pins
+    that a value counts at its own point.
+    """
+    values = np.random.default_rng(2).integers(0, 5, (8, 3)) / 4  # (b, p)
+    values[[1, 4], 1] = np.nan
+    grid = np.arange(5) / 4  # (g,)
+    np.testing.assert_allclose(utils.compute_ecdf(values, grid), _scipy_ecdf(values, grid))
