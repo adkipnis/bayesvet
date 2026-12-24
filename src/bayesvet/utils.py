@@ -1,4 +1,4 @@
-"""utils.py defines the helpers the panels share.
+"""utils.py defines the helpers the panels and the plots share.
 
 Each posterior holds s draws and optionally one weight per draw (from importance sampling).
 A NaN marks a parameter or outcome absent from a dataset.
@@ -12,7 +12,7 @@ correlate                returns Pearson's r over the datasets where neither val
 find_absent_in_targets   finds the absent parameters or outcomes and raises on an infinite one
 find_absent_in_draws     finds the absent parameters, where every draw is NaN
 refuse_non_finite        raises on a present parameter's non-finite sum or mean of draws
-refuse_invalid           raises on a non-finite draw of a present value or an infinite ground truth
+refuse_invalid           raises on a non-finite draw of a present value or an infinite target
 refuse_different_shapes  raises on a candidate and a reference of different datasets or parameters
 mask_absent              sets a score to NaN wherever its parameter or outcome is absent
 sum_present              sums each dataset's scores over its present outcomes
@@ -37,7 +37,7 @@ CHUNK_VALUES = 2**20
 
 def split_chunks(count: int, size: int) -> list[slice]:
     """Returns the slices that split `count` datasets, parameters or outcomes of `size` values
-    each into chunks of at most `CHUNK_VALUES` values.
+    each into chunks of at most `CHUNK_VALUES` values, or of one item if it alone holds more.
     """
     chunk = max(1, CHUNK_VALUES // max(1, size))
     slices = []
@@ -80,12 +80,17 @@ def log_normalize_weights(
     return np.log(normalized, out=np.full(shape, -np.inf), where=normalized > 0)  # (..., s)
 
 
+# =====================================================================================
+# correlation across datasets
+# =====================================================================================
+
+
 def correlate(
     estimates: np.ndarray,  # (b, p)
     targets: np.ndarray,  # (b, p)
 ) -> np.ndarray:
-    """Pearson's r of the estimates and the targets (over the datasets where neither is NaN).
-    NaN for a parameter in fewer than 2 such datasets.
+    """Returns Pearson's r of the estimates and the targets over the datasets where neither is
+    NaN, NaN for a parameter in fewer than 2 such datasets.
     """
     present = ~np.isnan(estimates) & ~np.isnan(targets)  # (b, p)
     correlations = np.full(estimates.shape[1], np.nan)  # (p,)
@@ -143,13 +148,12 @@ def refuse_non_finite(
 
 def refuse_invalid(
     draws: np.ndarray,  # (b, s, p)
-    ground_truth: np.ndarray,  # (b, p)
+    targets: np.ndarray,  # (b, p)
 ) -> None:
-    """Raises if a parameter is present in `ground_truth` but NaN or infinite in `draws`.
-    Raises if a parameter in `ground_truth` is infinite. The draws of an absent parameter
-    are skipped.
+    """Raises if a parameter or outcome is present in `targets` but NaN or infinite in `draws`.
+    Raises if a target is infinite. The draws of an absent parameter or outcome are skipped.
     """
-    absent = find_absent_in_targets(ground_truth)  # (b, p)
+    absent = find_absent_in_targets(targets)  # (b, p)
     # a NaN or infinite draw makes its sum NaN or infinite
     refuse_non_finite(draws.sum(axis=1), absent)
 
@@ -169,10 +173,10 @@ def refuse_different_shapes(
 
 def mask_absent(
     scores: np.ndarray,  # (b, p)
-    ground_truth: np.ndarray,  # (b, p)
+    targets: np.ndarray,  # (b, p)
 ) -> np.ndarray:
     """Returns scores with NaN for absent parameters or outcomes."""
-    return np.where(np.isnan(ground_truth), np.nan, scores)  # (b, p)
+    return np.where(np.isnan(targets), np.nan, scores)  # (b, p)
 
 
 def sum_present(
@@ -208,11 +212,10 @@ def read_ecdf(
     g = len(grid)
     # np.sort puts NaN last, above every point
     ordered = np.sort(values, axis=0)  # (b, p)
-    counts = np.empty((g, p))
+    positions = np.empty((g, p))
     for column in range(p):
-        position = np.searchsorted(ordered[:, column], grid, side='right')
-        counts[:, column] = position
-    present = np.sum(~np.isnan(values), axis=0)  # (p,)
+        positions[:, column] = np.searchsorted(ordered[:, column], grid, side='right')
+    counts = np.count_nonzero(~np.isnan(values), axis=0)  # (p,)
     # a column without a present value gets 0 / 0, i.e. no ECDF
     with np.errstate(invalid='ignore'):
-        return counts / present  # (g, p)
+        return positions / counts  # (g, p)
