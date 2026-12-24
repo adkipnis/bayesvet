@@ -10,6 +10,11 @@ through its own cumulative distribution function (CDF) is uniformly distributed.
 The fractional rank r_i of dataset i is exactly the empirical CDF (ECDF) of its posterior
 evaluated at the ground truth.
 
+Posterior SBC checks calibration conditional on one observed dataset instead: it draws the ground
+truth from the method's posterior given that dataset, simulates new data from it and fits the
+observed and the new data together (Säilynoja et al., 2025). The ranks and bands below serve it
+unchanged.
+
 Coverage counts how often the ground truth falls inside the posterior's central x% credible
 interval (CI). For example, the ground truth should be inside the 90% CI in 90% of the datasets.
 Note that SBC already answers the question of coverage: the ground truth lies inside the central
