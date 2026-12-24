@@ -15,6 +15,11 @@ from bayesvet.correctness import calibration
 
 FIXTURES = Path(__file__).parent.parent / 'fixtures'
 
+
+# =====================================================================================
+# fractional ranks
+# =====================================================================================
+
 # four draws of two parameters in one dataset, each ground truth tied with one draw
 DRAWS = np.array([[[0.0, 0.0], [1.0, 1.0], [2.0, 2.0], [3.0, 3.0]]])  # (b, s, p)
 GROUND_TRUTH = np.array([[2.0, 3.0]])  # (b, p)
@@ -105,6 +110,139 @@ def test_the_ranks_refuse_a_non_finite_draw_of_weight_0_in_a_later_chunk(
     monkeypatch.setattr(utils, 'CHUNK_VALUES', 120)
     with pytest.raises(ValueError, match='not finite'):
         calibration.fractional_ranks(draws, ground_truth, weights)
+
+
+def test_an_absent_parameter_ranks_nan_and_the_other_datasets_rank_as_without_it(
+    posteriors: tuple[np.ndarray, np.ndarray], absent: tuple[np.ndarray, np.ndarray]
+) -> None:
+    draws, ground_truth = posteriors
+    ranks = calibration.fractional_ranks(*absent)
+    held = [0, 2, 3, 4]
+    assert np.isnan(ranks[1, 2])
+    without = calibration.fractional_ranks(draws[held], ground_truth[held])
+    whole = calibration.fractional_ranks(draws, ground_truth)
+    np.testing.assert_allclose(ranks[held, 2], without[:, 2])
+    np.testing.assert_allclose(ranks[:, :2], whole[:, :2])
+
+
+def test_invalid_inputs_raise(
+    spoiled: tuple[tuple[np.ndarray, np.ndarray, np.ndarray], str],
+) -> None:
+    inputs, message = spoiled
+    with pytest.raises(ValueError, match=message):
+        calibration.fractional_ranks(*inputs)
+
+
+# =====================================================================================
+# simultaneous bands
+# =====================================================================================
+
+
+@pytest.mark.parametrize(
+    ('s', 'expected'),
+    [
+        pytest.param(3, np.array([1, 2, 3]) / 4, id='every inner point of the lattice j/4'),
+        pytest.param(999, np.arange(1, 1000) / 1000, id='999 inner points, all kept'),
+        pytest.param(1000, np.arange(2, 1001, 2) / 1001, id='1,000 inner points, every 2nd kept'),
+        pytest.param(1999, np.arange(1, 1000) / 1000, id='1,999 inner points, every 2nd kept'),
+    ],
+)
+def test_the_grid_is_the_lattice_of_the_ranks_thinned_to_at_most_999_points(
+    s: int, expected: np.ndarray
+) -> None:
+    ranks = np.array([[0.0], [1.0]])  # (b, p)
+    bands = calibration.simultaneous_bands(ranks, s, np.random.default_rng(0))
+    np.testing.assert_allclose(bands.grid, expected)
+
+
+def test_the_ecdf_is_the_share_of_ranks_at_or_below_each_point_of_the_grid() -> None:
+    """Ranks from s = 3 draws, read at 1/4, 2/4 and 3/4."""
+    ranks = np.array([[0.0, 2 / 3], [1 / 3, 2 / 3], [1 / 3, 1.0], [1.0, 1.0]])  # (b, p)
+    bands = calibration.simultaneous_bands(ranks, 3, np.random.default_rng(0))
+    np.testing.assert_allclose(bands.ecdf, [[0.25, 0.0], [0.75, 0.0], [0.75, 0.5]])
+
+
+def test_one_seed_gives_one_bands() -> None:
+    ranks = np.random.default_rng(6).random((40, 3))  # (b, p)
+    first = calibration.simultaneous_bands(ranks, 99, np.random.default_rng(7))
+    second = calibration.simultaneous_bands(ranks, 99, np.random.default_rng(7))
+    for field in fields(calibration.Bands):
+        np.testing.assert_array_equal(getattr(first, field.name), getattr(second, field.name))
+
+
+def _read_bayesplot_gammas() -> list:
+    """bayesplot's exact γ per count of ranks, draws behind each rank and level."""
+    stored = np.load(FIXTURES / 'gamma.npz')
+    cases = zip(stored['count'], stored['s'], stored['level'], stored['gamma'])
+    return [
+        pytest.param(int(count), int(s), float(level), float(gamma), id=f'b={count} s={s} {level}')
+        for count, s, level, gamma in cases
+    ]
+
+
+@pytest.mark.parametrize(('count', 's', 'level', 'expected'), _read_bayesplot_gammas())
+def test_gamma_lies_near_bayesplots(count: int, s: int, level: float, expected: float) -> None:
+    """A coarse check that the simulation computes bayesplot's γ, since γ spreads over seeds:
+    at b = 1,000, s = 999 and level 0.99 its SD over 50 seeds is 0.26 of its mean,
+    and the test allows 3 of those.
+    The bands' level test below checks what the spread does to the bands.
+    """
+    ranks = np.full((count, 1), 0.5)  # (b, p)
+    bands = calibration.simultaneous_bands(ranks, s, np.random.default_rng(8), level)
+    assert bands.gamma == pytest.approx([expected], rel=0.78)
+
+
+def test_the_bands_count_only_the_datasets_that_hold_the_parameter() -> None:
+    """The smaller count is simulated first, so it draws what a seed alone would draw."""
+    ranks = np.random.default_rng(9).integers(0, 100, (30, 2)) / 99  # (b, p)
+    ranks[:10, 1] = np.nan
+    bands = calibration.simultaneous_bands(ranks, 99, np.random.default_rng(10))
+    held = calibration.simultaneous_bands(ranks[10:, [1]], 99, np.random.default_rng(10))
+    for field in ('ecdf', 'lower', 'upper', 'gamma'):
+        np.testing.assert_array_equal(getattr(bands, field)[..., 1], getattr(held, field)[..., 0])
+    whole = calibration.simultaneous_bands(ranks[:, [0]], 99, np.random.default_rng(10))
+    np.testing.assert_array_equal(bands.ecdf[:, 0], whole.ecdf[:, 0])
+
+
+@pytest.mark.filterwarnings('error')
+def test_the_bands_of_a_parameter_absent_from_every_dataset_are_nan_without_a_warning() -> None:
+    """A padded batch meets this case, and the other parameter keeps the bands of its own."""
+    ranks = np.random.default_rng(12).integers(0, 100, (30, 2)) / 99  # (b, p)
+    ranks[:, 1] = np.nan
+    bands = calibration.simultaneous_bands(ranks, 99, np.random.default_rng(13))
+    held = calibration.simultaneous_bands(ranks[:, [0]], 99, np.random.default_rng(13))
+    for field in ('ecdf', 'lower', 'upper', 'gamma'):
+        assert np.all(np.isnan(getattr(bands, field)[..., 1]))
+        np.testing.assert_array_equal(getattr(bands, field)[..., 0], getattr(held, field)[..., 0])
+
+
+def _leave_bands(b: int, s: int, rng: np.random.Generator) -> bool:
+    """Whether the ECDF of b calibrated ranks from s draws leaves its bands anywhere."""
+    ranks = rng.integers(0, s + 1, (b, 1)) / s  # (b, p)
+    bands = calibration.simultaneous_bands(ranks, s, rng)
+    return bool(np.any((bands.ecdf < bands.lower) | (bands.upper < bands.ecdf)))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ('b', 's'),
+    [
+        pytest.param(50, 99, id='b below s'),
+        pytest.param(1000, 19, id='b far above s, where bands for continuous values fail'),
+    ],
+)
+def test_calibrated_ranks_leave_the_bands_in_about_1_minus_level_of_seeds(b: int, s: int) -> None:
+    """Over 400 seeds the share has a binomial SD of 0.011 around 0.05,
+    and the test allows 3 of those.
+    """
+    generators = np.random.default_rng(11).spawn(400)
+    share = np.mean([_leave_bands(b, s, rng) for rng in generators])
+    assert share == pytest.approx(0.05, abs=0.0327)
+
+
+# =====================================================================================
+# coverage
+# =====================================================================================
 
 
 def _measure_interval_coverage(
@@ -209,127 +347,9 @@ def test_the_coverage_errors_match_their_values_worked_by_hand(
     assert calibration.absolute_coverage_error(ranks) == pytest.approx([absolute])
 
 
-@pytest.mark.parametrize(
-    ('s', 'expected'),
-    [
-        pytest.param(3, np.array([1, 2, 3]) / 4, id='every inner point of the lattice j/4'),
-        pytest.param(999, np.arange(1, 1000) / 1000, id='999 inner points, all kept'),
-        pytest.param(1000, np.arange(2, 1001, 2) / 1001, id='1,000 inner points, every 2nd kept'),
-        pytest.param(1999, np.arange(1, 1000) / 1000, id='1,999 inner points, every 2nd kept'),
-    ],
-)
-def test_the_grid_is_the_lattice_of_the_ranks_thinned_to_at_most_999_points(
-    s: int, expected: np.ndarray
-) -> None:
-    ranks = np.array([[0.0], [1.0]])  # (b, p)
-    bands = calibration.simultaneous_bands(ranks, s, np.random.default_rng(0))
-    np.testing.assert_allclose(bands.grid, expected)
-
-
-def test_the_ecdf_is_the_share_of_ranks_at_or_below_each_point_of_the_grid() -> None:
-    """Ranks from s = 3 draws, read at 1/4, 2/4 and 3/4."""
-    ranks = np.array([[0.0, 2 / 3], [1 / 3, 2 / 3], [1 / 3, 1.0], [1.0, 1.0]])  # (b, p)
-    bands = calibration.simultaneous_bands(ranks, 3, np.random.default_rng(0))
-    np.testing.assert_allclose(bands.ecdf, [[0.25, 0.0], [0.75, 0.0], [0.75, 0.5]])
-
-
-def test_one_seed_gives_one_bands() -> None:
-    ranks = np.random.default_rng(6).random((40, 3))  # (b, p)
-    first = calibration.simultaneous_bands(ranks, 99, np.random.default_rng(7))
-    second = calibration.simultaneous_bands(ranks, 99, np.random.default_rng(7))
-    for field in fields(calibration.Bands):
-        np.testing.assert_array_equal(getattr(first, field.name), getattr(second, field.name))
-
-
-def _read_bayesplot_gammas() -> list:
-    """bayesplot's exact γ per count of ranks, draws behind each rank and level."""
-    stored = np.load(FIXTURES / 'gamma.npz')
-    cases = zip(stored['count'], stored['s'], stored['level'], stored['gamma'])
-    return [
-        pytest.param(int(count), int(s), float(level), float(gamma), id=f'b={count} s={s} {level}')
-        for count, s, level, gamma in cases
-    ]
-
-
-@pytest.mark.parametrize(('count', 's', 'level', 'expected'), _read_bayesplot_gammas())
-def test_gamma_lies_near_bayesplots(count: int, s: int, level: float, expected: float) -> None:
-    """A coarse check that the simulation computes bayesplot's γ, since γ spreads over seeds:
-    at b = 1,000, s = 999 and level 0.99 its SD over 50 seeds is 0.26 of its mean,
-    and the test allows 3 of those.
-    The bands' level test below checks what the spread does to the bands.
-    """
-    ranks = np.full((count, 1), 0.5)  # (b, p)
-    bands = calibration.simultaneous_bands(ranks, s, np.random.default_rng(8), level)
-    assert bands.gamma == pytest.approx([expected], rel=0.78)
-
-
-def test_the_bands_count_only_the_datasets_that_hold_the_parameter() -> None:
-    """The smaller count is simulated first, so it draws what a seed alone would draw."""
-    ranks = np.random.default_rng(9).integers(0, 100, (30, 2)) / 99  # (b, p)
-    ranks[:10, 1] = np.nan
-    bands = calibration.simultaneous_bands(ranks, 99, np.random.default_rng(10))
-    held = calibration.simultaneous_bands(ranks[10:, [1]], 99, np.random.default_rng(10))
-    for field in ('ecdf', 'lower', 'upper', 'gamma'):
-        np.testing.assert_array_equal(getattr(bands, field)[..., 1], getattr(held, field)[..., 0])
-    whole = calibration.simultaneous_bands(ranks[:, [0]], 99, np.random.default_rng(10))
-    np.testing.assert_array_equal(bands.ecdf[:, 0], whole.ecdf[:, 0])
-
-
-@pytest.mark.filterwarnings('error')
-def test_a_parameter_absent_from_every_dataset_gets_nan_bands_without_a_warning() -> None:
-    """A padded batch meets this case, and the other parameter keeps the bands of its own."""
-    ranks = np.random.default_rng(12).integers(0, 100, (30, 2)) / 99  # (b, p)
-    ranks[:, 1] = np.nan
-    bands = calibration.simultaneous_bands(ranks, 99, np.random.default_rng(13))
-    held = calibration.simultaneous_bands(ranks[:, [0]], 99, np.random.default_rng(13))
-    for field in ('ecdf', 'lower', 'upper', 'gamma'):
-        assert np.all(np.isnan(getattr(bands, field)[..., 1]))
-        np.testing.assert_array_equal(getattr(bands, field)[..., 0], getattr(held, field)[..., 0])
-
-
-def _leave_bands(b: int, s: int, rng: np.random.Generator) -> bool:
-    """Whether the ECDF of b calibrated ranks from s draws leaves its bands anywhere."""
-    ranks = rng.integers(0, s + 1, (b, 1)) / s  # (b, p)
-    bands = calibration.simultaneous_bands(ranks, s, rng)
-    return bool(np.any((bands.ecdf < bands.lower) | (bands.upper < bands.ecdf)))
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize(
-    ('b', 's'),
-    [
-        pytest.param(50, 99, id='b below s'),
-        pytest.param(1000, 19, id='b far above s, where bands for continuous values fail'),
-    ],
-)
-def test_calibrated_ranks_leave_the_bands_in_about_1_minus_level_of_seeds(b: int, s: int) -> None:
-    """Over 400 seeds the share has a binomial SD of 0.011 around 0.05,
-    and the test allows 3 of those.
-    """
-    generators = np.random.default_rng(11).spawn(400)
-    share = np.mean([_leave_bands(b, s, rng) for rng in generators])
-    assert share == pytest.approx(0.05, abs=0.0327)
-
-
-def test_an_absent_parameter_ranks_nan_and_the_other_datasets_rank_as_without_it(
-    posteriors: tuple[np.ndarray, np.ndarray], absent: tuple[np.ndarray, np.ndarray]
-) -> None:
-    draws, ground_truth = posteriors
-    ranks = calibration.fractional_ranks(*absent)
-    held = [0, 2, 3, 4]
-    assert np.isnan(ranks[1, 2])
-    without = calibration.fractional_ranks(draws[held], ground_truth[held])
-    whole = calibration.fractional_ranks(draws, ground_truth)
-    np.testing.assert_allclose(ranks[held, 2], without[:, 2])
-    np.testing.assert_allclose(ranks[:, :2], whole[:, :2])
-
-
-def test_invalid_inputs_raise(
-    spoiled: tuple[tuple[np.ndarray, np.ndarray, np.ndarray], str],
-) -> None:
-    inputs, message = spoiled
-    with pytest.raises(ValueError, match=message):
-        calibration.fractional_ranks(*inputs)
+# =====================================================================================
+# stored numbers
+# =====================================================================================
 
 
 @pytest.mark.parametrize(
