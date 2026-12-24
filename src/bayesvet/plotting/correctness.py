@@ -8,7 +8,7 @@ of the ranks draws their empirical cumulative distribution function (ECDF).
 contents:
 ---------
 posterior_pit_from_scores   draws the ECDF of each parameter's ranks inside its simultaneous bands
-posterior_pit               scores and draws the ECDF of each parameter's ranks inside its 95% bands
+posterior_pit               scores and draws the ECDF of each parameter's ranks inside its bands
 coverage_from_scores        draws each parameter's coverage against the levels
 coverage                    scores and draws each parameter's coverage at the reported levels
 recovery_from_scores        draws each parameter's estimates against its ground truth
@@ -38,7 +38,7 @@ def posterior_pit_from_scores(
     delta: bool = True,
     corner: look.Corner = 'upper left',
 ) -> None:
-    """Draws the ECDF of each parameter's SBC ranks inside its simultaneous bands, as its
+    """Draws the ECDF of each parameter's SBC ranks inside its simultaneous bands. Shows the
     difference from the CDF of the uniform distribution unless `delta=False`.
     """
     present = np.flatnonzero(~np.all(np.isnan(bands.ecdf), axis=0))
@@ -58,10 +58,13 @@ def posterior_pit(
     rng: np.random.Generator,
     weights: np.ndarray | None = None,  # (b, s)
     names: list[str] | None = None,
+    level: float = 0.95,
 ) -> None:
-    """Draws the ECDF of each parameter's SBC ranks inside its 95% simultaneous bands."""
+    """Draws the ECDF of each parameter's SBC ranks inside its simultaneous bands at the given
+    `level`.
+    """
     ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
-    bands = correctness.simultaneous_bands(ranks, draws.shape[1], rng)
+    bands = correctness.simultaneous_bands(ranks, draws.shape[1], rng, level)
     posterior_pit_from_scores(ax, bands, names)
 
 
