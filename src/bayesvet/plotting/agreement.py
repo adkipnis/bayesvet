@@ -1,12 +1,15 @@
 """agreement.py defines the plots of agreement's outputs: each parameter's bias and sigma ratio,
 the empirical cumulative distribution function (ECDF) of its distances, and its marginals in one
-dataset.
+dataset. Each plot draws the scores it is given, and its wrapper scores the draws first.
 
 contents:
 ---------
-location_scale   draws each parameter's sigma ratio against its bias
-distance         draws the ECDF of each parameter's distances over the datasets, beside their null
-marginal         draws the ECDFs of one parameter's draws in one dataset, shading the area between
+location_scale        draws each parameter's sigma ratio against its bias
+plot_location_scale   scores and draws each parameter's sigma ratio against its bias
+distance              draws the ECDF of each parameter's distances, beside their null
+plot_w1_distance      scores and draws the ECDF of each parameter's W1, beside its null
+marginal              draws the ECDFs of one parameter's draws in one dataset, shading the area
+plot_marginal         scores and draws one parameter's marginals in one dataset
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ from __future__ import annotations
 import numpy as np
 from matplotlib.axes import Axes
 
-from bayesvet import summaries
+from bayesvet import agreement, nulls, summaries
 from bayesvet.plotting import look
 from bayesvet.utils import normalize_weights
 
@@ -41,6 +44,25 @@ def location_scale(
     look.set_decimal_ticks(ax.yaxis)
     look.style(ax, 'Bias', 'Sigma Ratio')
     look.annotate(ax, annotations, corner)
+
+
+def plot_location_scale(
+    ax: Axes,
+    candidate: np.ndarray,  # (b, s, p)
+    reference: np.ndarray,  # (b, s', p)
+    weights: np.ndarray | None = None,  # (b, s), of the candidate's draws
+    names: list[str] | None = None,
+) -> None:
+    """Draws each parameter's sigma ratio against its bias, with both medians over the datasets
+    averaged over the parameters.
+    """
+    bias = agreement.bias(candidate, reference, weights)  # (b, p)
+    sigma_ratio = agreement.sigma_ratio(candidate, reference, weights)  # (b, p)
+    annotations = {
+        'bias': _average_medians(bias),
+        'sigma ratio': _average_medians(sigma_ratio),
+    }
+    location_scale(ax, bias, sigma_ratio, names, annotations)
 
 
 # =====================================================================================
@@ -72,6 +94,37 @@ def distance(
     look.set_decimal_ticks(ax.xaxis)
     look.style(ax, metric, 'ECDF')
     look.annotate(ax, annotations, corner)
+
+
+def plot_w1_distance(
+    ax: Axes,
+    candidate: np.ndarray,  # (b, s, p)
+    reference: np.ndarray,  # (b, s', p)
+    rng: np.random.Generator,
+    weights: np.ndarray | None = None,  # (b, s), of the candidate's draws
+    names: list[str] | None = None,
+) -> None:
+    """Draws the ECDF of each parameter's Wasserstein-1 distance (W1) over the datasets beside its
+    null, with the median W1 over the datasets averaged over the parameters.
+    An unweighted candidate is drawn beside its permutation null, with the mean p-value.
+    A weighted candidate's draws are not exchangeable with the reference's, so it is drawn beside
+    the random-split null of the reference, which has no p-value.
+    """
+    if weights is None:
+        comparison = nulls.permutation_null(agreement.w1_distance, candidate, reference, rng)
+        w1 = comparison.statistic  # (b, p)
+        # one permutation's scores, like the distances one per dataset and parameter
+        null = comparison.null[0]  # (b, p)
+        # an absent parameter's p-value is NaN, and the mean leaves it out
+        annotations = {
+            'W1': _average_medians(w1),
+            'p-value': float(np.nanmean(comparison.p_value)),
+        }
+    else:
+        w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
+        null = nulls.random_split_null(agreement.w1_distance, reference, rng)  # (b, p)
+        annotations = {'W1': _average_medians(w1)}
+    distance(ax, w1, null, names, annotations, metric='W1 Distance', corner='lower right')
 
 
 # =====================================================================================
@@ -126,3 +179,41 @@ def _read_ecdf(
     heights = np.concatenate([[0.0], np.cumsum(steps[order])])  # (s + 1,)
     positions = np.searchsorted(draws[order], grid, side='right')  # (g,)
     return heights[positions]  # (g,)
+
+
+def plot_marginal(
+    ax: Axes,
+    candidate: np.ndarray,  # (s,)
+    reference: np.ndarray,  # (s',)
+    weights: np.ndarray | None = None,  # (s,)
+) -> None:
+    """Draws the ECDFs of one parameter's draws in one dataset, with the candidate's W1 and PIT
+    distance.
+    """
+    # the scores take a batch of one dataset and one parameter
+    batched_candidate = candidate[None, :, None]  # (1, s, 1)
+    batched_reference = reference[None, :, None]  # (1, s', 1)
+    batched_weights = None if weights is None else weights[None]  # (1, s)
+    w1 = agreement.w1_distance(batched_candidate, batched_reference, batched_weights)  # (1, 1)
+    pit_distance = agreement.pit_distance(
+        batched_candidate, batched_reference, batched_weights
+    )  # (1, 1)
+    annotations = {'W1': float(w1[0, 0]), 'PIT Δ': float(pit_distance[0, 0])}
+    marginal(ax, candidate, reference, weights, annotations, corner='lower right')
+
+
+# =====================================================================================
+# shared steps
+# =====================================================================================
+
+
+def _average_medians(
+    scores: np.ndarray,  # (b, p)
+) -> float:
+    """The median of each parameter's scores over the datasets that hold it, averaged over the
+    parameters that any dataset holds.
+    """
+    # numpy warns on the median of a parameter that no dataset holds
+    held = ~np.all(np.isnan(scores), axis=0)  # (p,)
+    medians = np.nanmedian(scores[:, held], axis=0)  # one per held parameter
+    return float(np.mean(medians))
