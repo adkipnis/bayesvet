@@ -3,11 +3,11 @@ and its central credible interval, weighted or not.
 
 Each posterior holds s draws and optionally one weight per draw (from importance sampling).
 The summaries take the draws on axis -2 and their weights on axis -1.
-A NaN marks a parameter absent from a dataset.
+An `absent` parameter's draws are not refused, and its summaries are NaN.
 
 contents:
 ---------
-measure_mean        averages each posterior's draws
+measure_mean        measures the mean of each posterior's draws
 measure_moments     measures the mean and SD of each posterior's draws
 measure_intervals   measures the central credible interval of each posterior's draws
 """
@@ -58,17 +58,15 @@ def measure_intervals(
     absent: np.ndarray | bool = False,  # (..., p)
 ) -> tuple[np.ndarray, np.ndarray]:
     """Returns the lower and upper edge of each posterior's central credible interval, which
-    holds the middle share `level` of its weight, NaN for a parameter that is `absent`.
+    holds the middle share `level` of its weight.
     Raises if a draw of a parameter that is not `absent` is NaN or infinite.
 
     Each edge is the smallest draw whose cumulative weight reaches (1 - level)/2 or
     (1 + level)/2, the quantile of the inverted cumulative distribution function (CDF).
     """
-    # numpy weighs only the inverted CDF's quantiles, which take a draw and never interpolate,
-    # so equal weights give the unweighted edges, unless an edge falls exactly on a step of the
-    # cumulative weights, whose rounding may then pick the next draw
     if weights is not None:
         normalized = normalize_weights(weights, draws.shape[:-1])  # (..., s)
+        # numpy takes weights in the shape of the draws
         weights = np.broadcast_to(normalized[..., None], draws.shape)  # (..., s, p)
     lower = np.empty(draws.shape[:-2] + draws.shape[-1:])  # (..., p)
     upper = np.empty(lower.shape)  # (..., p)
@@ -78,6 +76,9 @@ def measure_intervals(
         # a NaN or infinite draw makes its sum NaN or infinite, also at a weight of 0
         refuse_non_finite(block.sum(axis=-2), absent[chunk])
         block_weights = None if weights is None else weights[chunk]
+        # numpy weighs only the quantiles of the inverted CDF, which pick a draw and never
+        # interpolate. Thus, equal weights give the unweighted edges. An edge exactly on a step of
+        # the cumulative weights is the exception, since rounding may then pick the next draw.
         edges = array_stats.eti(
             block, level, axis=-2, method='inverted_cdf', weights=block_weights
         )  # (chunk, ..., p, 2)
