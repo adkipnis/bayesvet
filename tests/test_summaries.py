@@ -9,6 +9,10 @@ import pytest
 
 from bayesvet import summaries, utils
 
+# =====================================================================================
+# moments
+# =====================================================================================
+
 
 @pytest.mark.parametrize(
     'weights',
@@ -74,22 +78,8 @@ def test_weights_that_lack_a_leading_axis_of_the_draws_raise() -> None:
         summaries.measure_mean(draws, weights)
 
 
-def test_draws_of_groups_give_the_sds_of_their_reshape_to_one_posterior_per_group() -> None:
-    """The mean and SD read the draws on axis -2, so (b, m, s, p) draws of m groups per dataset
-    need no reshape to (b × m, s, p).
-    """
-    rng = np.random.default_rng(0)
-    draws = rng.standard_normal((2, 3, 20, 2))  # (b, m, s, p)
-    weights = rng.random((2, 3, 20))  # (b, m, s)
-    _, sds = summaries.measure_moments(draws, weights)  # (b, m, p)
-    _, flat = summaries.measure_moments(
-        draws.reshape(6, 20, 2), weights.reshape(6, 20)
-    )  # (b × m, p)
-    np.testing.assert_array_equal(sds, flat.reshape(2, 3, 2))
-
-
 # =====================================================================================
-# chunks
+# every summary
 # =====================================================================================
 
 DRAWS = np.random.default_rng(1).standard_normal((5, 20, 3))  # (b, s, p)
@@ -110,6 +100,29 @@ SUMMARIES = [
 ]
 
 
+def _split_summaries(
+    result: np.ndarray | tuple[np.ndarray, np.ndarray],
+) -> tuple[np.ndarray, ...]:
+    """The one or two arrays a summary returns."""
+    return result if isinstance(result, tuple) else (result,)
+
+
+@pytest.mark.parametrize('measure', SUMMARIES)
+def test_draws_of_groups_give_the_summaries_of_their_reshape_to_one_posterior_per_group(
+    measure,
+) -> None:
+    """The summaries read the draws on axis -2, so (b, m, s, p) draws of m groups per dataset
+    need no reshape to (b × m, s, p).
+    """
+    rng = np.random.default_rng(0)
+    draws = rng.standard_normal((2, 3, 20, 2))  # (b, m, s, p)
+    weights = rng.random((2, 3, 20))  # (b, m, s)
+    grouped = _split_summaries(measure(draws, weights))  # (b, m, p) each
+    flat = _split_summaries(measure(draws.reshape(6, 20, 2), weights.reshape(6, 20)))
+    for summary, reshaped in zip(grouped, flat, strict=True):
+        np.testing.assert_array_equal(summary, reshaped.reshape(2, 3, 2))
+
+
 @pytest.mark.parametrize('measure', SUMMARIES)
 @pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
 def test_a_non_finite_draw_in_a_later_chunk_raises(monkeypatch, measure, value: float) -> None:
@@ -121,25 +134,20 @@ def test_a_non_finite_draw_in_a_later_chunk_raises(monkeypatch, measure, value: 
         measure(draws, WEIGHTS)
 
 
-@pytest.mark.parametrize(
-    'measure',
-    [
-        pytest.param(summaries.measure_moments, id='the mean and SD'),
-        pytest.param(_measure_interval_90, id='the interval'),
-    ],
-)
+@pytest.mark.parametrize('measure', SUMMARIES)
 @pytest.mark.parametrize(
     'weights', [pytest.param(None, id='unweighted'), pytest.param(WEIGHTS, id='weighted')]
 )
 def test_chunks_of_datasets_give_the_summaries_of_one_chunk(monkeypatch, measure, weights) -> None:
     """Chunks of 2 of the 5 datasets give each posterior the summaries it gets as one chunk."""
-    whole = measure(DRAWS, weights)
+    whole = _split_summaries(measure(DRAWS, weights))
     monkeypatch.setattr(utils, 'CHUNK_VALUES', 120)
-    chunked = measure(DRAWS, weights)
-    np.testing.assert_array_equal(chunked[0], whole[0])
-    np.testing.assert_array_equal(chunked[1], whole[1])
+    chunked = _split_summaries(measure(DRAWS, weights))
+    for summary, expected in zip(chunked, whole, strict=True):
+        np.testing.assert_array_equal(summary, expected)
 
 
+@pytest.mark.parametrize('measure', SUMMARIES)
 @pytest.mark.parametrize(
     'shape',
     [
@@ -147,28 +155,23 @@ def test_chunks_of_datasets_give_the_summaries_of_one_chunk(monkeypatch, measure
         pytest.param((5, 20, 0), id='datasets of no values split into chunks'),
     ],
 )
-def test_an_empty_batch_gives_empty_moments(shape) -> None:
-    """A batch of no datasets or no parameters gives empty moments, as in 0.3.0, not an error."""
-    means, sds = summaries.measure_moments(np.zeros(shape))
-    assert means.shape == sds.shape == shape[:1] + shape[2:]
+def test_an_empty_batch_gives_empty_summaries(measure, shape) -> None:
+    """A batch of no datasets or no parameters gives empty summaries, not an error, as the moments
+    did in 0.3.0.
+    """
+    for summary in _split_summaries(measure(np.zeros(shape))):
+        assert summary.shape == shape[:1] + shape[2:]
 
 
 @pytest.mark.parametrize('measure', SUMMARIES)
 def test_a_nan_draw_of_weight_0_raises(measure) -> None:
-    """A weight of 0 drops its draw from the moments, but its NaN still marks a failed sampler."""
+    """A weight of 0 drops its draw from the summaries, but its NaN still marks a failed sampler."""
     draws = DRAWS.copy()
     draws[2, 7, 1] = np.nan
     weights = WEIGHTS.copy()
     weights[2, 7] = 0.0
     with pytest.raises(ValueError, match='not finite'):
         measure(draws, weights)
-
-
-def _split_summaries(
-    result: np.ndarray | tuple[np.ndarray, np.ndarray],
-) -> tuple[np.ndarray, ...]:
-    """The one or two arrays a summary returns."""
-    return result if isinstance(result, tuple) else (result,)
 
 
 @pytest.mark.filterwarnings('error::RuntimeWarning')
