@@ -1,9 +1,9 @@
 """summaries.py defines the summaries of each posterior: its mean, its standard deviation (SD)
-and its central credible interval, weighted or not.
+and its central credible interval, each optionally weighted.
 
-Each posterior holds s draws and optionally one weight per draw (from importance sampling).
-The summaries take the draws on axis -2 and their weights on axis -1.
-An `absent` parameter's draws are not refused, and its summaries are NaN.
+Each posterior holds s draws and optionally one weight per draw (e.g. from importance sampling).
+The summary functions take the draws on axis -2 of `draws` and on axis -1 of `weights`.
+An `absent` parameter's draws are not refused, but its summaries are NaN.
 
 contents:
 ---------
@@ -32,7 +32,7 @@ def measure_mean(
     absent: np.ndarray | bool = False,  # (..., p)
 ) -> np.ndarray:
     """Returns the weighted mean over s draws.
-    Raises if a draw of a parameter that is not `absent` is NaN or infinite.
+    Raises if a draw of a present parameter is NaN or infinite.
     """
     means, _ = _measure_chunks(draws, weights, absent, spread=False)
     return means  # (..., p)
@@ -44,7 +44,7 @@ def measure_moments(
     absent: np.ndarray | bool = False,  # (..., p)
 ) -> tuple[np.ndarray, np.ndarray]:
     """Returns the weighted mean and SD over s draws.
-    Raises if a draw of a parameter that is not `absent` is NaN or infinite.
+    Raises if a draw of a present parameter is NaN or infinite.
     """
     if weights is None and draws.shape[-2] == 1:
         raise ValueError('each posterior holds one draw, which leaves no SD')
@@ -58,27 +58,23 @@ def measure_intervals(
     absent: np.ndarray | bool = False,  # (..., p)
 ) -> tuple[np.ndarray, np.ndarray]:
     """Returns the lower and upper edge of each posterior's central credible interval, which
-    holds the middle share `level` of its weight.
-    Raises if a draw of a parameter that is not `absent` is NaN or infinite.
+    holds the middle share `level` of its draws (or of their weight, if weighted).
+    Raises if a draw of a present parameter is NaN or infinite.
 
-    Each edge is the smallest draw whose cumulative weight reaches (1 - level)/2 or
-    (1 + level)/2, the quantile of the inverted cumulative distribution function (CDF).
+    Each interval edge is the smallest draw whose cumulative weight reaches (1 - level)/2 or
+    (1 + level)/2, i.e. the quantile of the inverted cumulative distribution function (CDF).
     """
     if weights is not None:
         normalized = normalize_weights(weights, draws.shape[:-1])  # (..., s)
-        # numpy takes weights in the shape of the draws
         weights = np.broadcast_to(normalized[..., None], draws.shape)  # (..., s, p)
     lower = np.empty(draws.shape[:-2] + draws.shape[-1:])  # (..., p)
     upper = np.empty(lower.shape)  # (..., p)
     absent = np.broadcast_to(absent, lower.shape)  # (..., p)
     for chunk in _split_datasets(draws):
         block = draws[chunk]  # (chunk, ..., s, p)
-        # a NaN or infinite draw makes its sum NaN or infinite, also at a weight of 0
         refuse_non_finite(block.sum(axis=-2), absent[chunk])
         block_weights = None if weights is None else weights[chunk]
-        # numpy weighs only the quantiles of the inverted CDF, which pick a draw and never
-        # interpolate. Thus, equal weights give the unweighted edges. An edge exactly on a step of
-        # the cumulative weights is the exception, since rounding may then pick the next draw.
+        # numpy offers weights only for the inverted CDF
         edges = array_stats.eti(
             block, level, axis=-2, method='inverted_cdf', weights=block_weights
         )  # (chunk, ..., p, 2)
@@ -141,7 +137,8 @@ def _split_datasets(
     draws: np.ndarray,  # (..., s, p)
 ) -> list[slice]:
     """Returns the slices that split the draws into chunks of whole datasets."""
-    # one posterior without a leading axis is one chunk
-    if draws.ndim == 2:
+    if draws.ndim == 2:  # single, unbatched posterior
         return [slice(None)]
-    return split_chunks(len(draws), math.prod(draws.shape[1:]))
+    count = len(draws)
+    size = math.prod(draws.shape[1:])
+    return split_chunks(count, size)
