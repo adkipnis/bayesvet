@@ -1,6 +1,6 @@
 """correctness.py defines the plots of correctness' outputs: the empirical cumulative
 distribution function (ECDF) of the ground truth's posterior probability integral transforms
-(PITs), i.e. the simulation-based calibration (SBC) ranks, the coverage and the estimates against
+(PITs), i.e. the simulation-based calibration (SBC) ranks, the coverage, and the estimates against
 the ground truth. Each plot draws the scores it is given, and its wrapper scores the draws first.
 
 contents:
