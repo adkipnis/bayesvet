@@ -129,7 +129,7 @@ def predictive_check(
         zorder=4,
         label='Outside',
     )
-    look.style(ax, 'Dataset (sorted)', statistic)
+    look.style_axes(ax, 'Dataset (sorted)', statistic)
     look.annotate(ax, annotations, corner)
 
 

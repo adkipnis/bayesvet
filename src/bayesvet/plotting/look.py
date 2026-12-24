@@ -1,18 +1,20 @@
-"""look.py defines how every plot draws, set on its own Axes and never through matplotlib's
-global rcParams, so a caller's other figures keep their look.
+"""look.py defines aesthetic conventions for BayesVet's plots.
+
+Unlike a matplotlib style sheet, which changes the global rcParams, these conventions apply only
+to the Axes a plot draws on. This way, a caller's other figures keep their look.
 
 contents:
 ---------
-LINE                the style of the lines of the parameters, the rows or the marginals
-GUIDE               the style of the lines a calibrated method follows
+LINE                the line style of scores and draws
+GUIDE               the line style of an ideal method
 Corner              the corners where the box of scores may sit
-draw_lines          draws one line per column, leaving out a column that is NaN everywhere
-draw_steps          draws the ECDF of each column's present values, as steps
-draw_scatter        draws one point set per column pair, leaving out a pair with a NaN
-style               sets the grid, the spines, the margins and the axis labels
+draw_lines          draws each column against x as a line
+draw_steps          draws the ECDF of each column as steps
+draw_scatter        draws each column of y against that of x as points
+style_axes          sets the grid, the spines, the margins and the axis labels
 set_decimal_ticks   writes the ticks of a log scale as decimals
-draw_ecdf           draws one ECDF per column against the grid, optionally inside bands
-annotate            writes the caller's scores in a box at the corner given
+draw_ecdf           draws each column's ECDF against the fractional ranks (optionally inside bands)
+annotate            writes the caller's scores in a box in the specified corner
 """
 
 from __future__ import annotations
@@ -30,8 +32,7 @@ from matplotlib.ticker import LogLocator, NullFormatter, StrMethodFormatter
 # colors, line styles and corners
 # =====================================================================================
 
-# tab10's colors, then tab20's light shades, then 12 more at their pastel lightness, so that
-# a parameter keeps one color in every cell of a grid
+# tab10's colors, then tab20's light shades, then 12 more pastels of the same lightness
 _PALETTE = [
     '#1f77b4',
     '#ff7f0e',
@@ -67,17 +68,17 @@ _PALETTE = [
     '#90d0a3',
 ]
 
-# the lines of the parameters, the rows or the marginals
+# the lines of the scores and the draws (e.g. one per parameter)
 LINE = {'linewidth': 3, 'alpha': 0.85}
 
-# the dashed grey lines a calibrated method follows, or where a candidate in agreement sits,
-# drawn below the parameters
+# the dashed grey lines of an ideal method (e.g. the diagonal of perfect coverage), drawn below
+# the scores
 GUIDE = {'linestyle': '--', 'color': 'grey', 'linewidth': 2, 'alpha': 0.5, 'zorder': 1}
 
 # the corners of an Axes, as matplotlib names them
 Corner = Literal['upper left', 'upper right', 'lower left', 'lower right']
 
-# each corner's point in the Axes' coordinates, and how the box of scores aligns to it
+# the anchor of each corner in Axes coordinates, and how the box of scores aligns to it
 _CORNERS = {
     'upper left': (0.05, 0.95, 'left', 'top'),
     'upper right': (0.95, 0.95, 'right', 'top'),
@@ -96,14 +97,14 @@ def draw_lines(
     columns: np.ndarray,  # (g, p)
     names: list[str] | None,
 ) -> None:
-    """Draws each column against x. A column that is NaN everywhere belongs to an absent
-    parameter and is left out.
+    """Draws each column against `x`. A column that is NaN everywhere (e.g. of an absent
+    parameter) is left out.
     """
-    for column in range(columns.shape[1]):
-        values = columns[:, column]  # (g,)
+    for j in range(columns.shape[1]):
+        values = columns[:, j]  # (g,)
         if np.all(np.isnan(values)):
             continue
-        label, color = _resolve_column(column, names)
+        label, color = _resolve_column(j, names)
         ax.plot(x, values, label=label, color=color, **LINE)
 
 
@@ -112,15 +113,15 @@ def draw_steps(
     columns: np.ndarray,  # (b, p)
     names: list[str] | None,
 ) -> None:
-    """Draws the empirical cumulative distribution function (ECDF) of each column's present
-    values. A column that is NaN everywhere belongs to an absent parameter and is left out.
+    """Draws the empirical cumulative distribution function (ECDF) of the present values in each
+    column. A column that is NaN everywhere (e.g. of an absent parameter) is left out.
     """
-    for column in range(columns.shape[1]):
-        values = columns[:, column]  # (b,)
+    for j in range(columns.shape[1]):
+        values = columns[:, j]  # (b,)
         present = values[~np.isnan(values)]
         if not present.size:
             continue
-        label, color = _resolve_column(column, names)
+        label, color = _resolve_column(j, names)
         ax.ecdf(present, label=label, color=color, **LINE)
 
 
@@ -130,20 +131,20 @@ def draw_scatter(
     y: np.ndarray,  # (b, p)
     names: list[str] | None,
 ) -> None:
-    """Draws each column of y against the same column of x. A pair with a NaN is left out, and
-    so is a column without a complete pair.
+    """Draws each column of `y` against the same column of `x`.
+    A pair with a NaN is left out, and so is a column without a complete pair.
     """
     complete = ~np.isnan(x) & ~np.isnan(y)  # (b, p)
-    for column in range(x.shape[1]):
-        rows = complete[:, column]  # (b,)
+    for j in range(x.shape[1]):
+        rows = complete[:, j]  # (b,)
         if not rows.any():
             continue
-        label, color = _resolve_column(column, names)
-        # one path per point would bloat a PDF of many datasets, so the points are rasterized
-        # while the axes and the text stay vector
+        label, color = _resolve_column(j, names)
+        # rasterize the points, so that many datasets don't bloat a PDF
+        # (the axes and the text stay vector)
         ax.scatter(
-            x[rows, column],
-            y[rows, column],
+            x[rows, j],
+            y[rows, j],
             s=50,
             color=color,
             alpha=0.4,
@@ -153,14 +154,13 @@ def draw_scatter(
         )
 
 
-def style(ax: Axes, xlabel: str, ylabel: str) -> None:
+def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
     """Sets a grid behind the data, hides the top and right spines, leaves a margin around the data
     and labels the axes.
     """
     ax.grid(True, alpha=0.8)
     ax.set_axisbelow(True)
-    # ax.ecdf pins the y-axis to [0, 1], so the limits are read again with a margin that keeps
-    # its first and last steps off the frame
+    # keep the first and last steps of ax.ecdf off the frame (it pins the y-axis to [0, 1])
     ax.use_sticky_edges = False
     ax.autoscale_view()
     ax.spines['top'].set_visible(False)
@@ -170,8 +170,8 @@ def style(ax: Axes, xlabel: str, ylabel: str) -> None:
 
 
 def set_decimal_ticks(axis: Axis) -> None:
-    """Puts the ticks of a log scale at 1, 2 and 5 times a power of ten, written as decimals,
-    since the default labels overlap within a decade or two.
+    """Puts the ticks of a log scale at 1, 2 and 5 times a power of ten and writes them as decimals
+    (the default labels overlap within a decade or two).
     """
     axis.set_major_locator(LogLocator(subs=(1, 2, 5)))
     axis.set_major_formatter(StrMethodFormatter('{x:g}'))
@@ -186,8 +186,9 @@ def draw_ecdf(
     delta: bool,
     bands: tuple[np.ndarray, np.ndarray] | None = None,  # (g, e) each
 ) -> None:
-    """Draws each column's ECDF against the grid of fractional ranks, inside the lower and upper
-    edges of the bands if given, as its difference from the uniform's CDF if `delta`.
+    """Draws each column of `ecdf` against the `grid` of fractional ranks, inside the `bands` if
+    given. A dashed line marks the CDF of the uniform distribution, and `delta=True` subtracts it
+    from the curves and the bands.
     """
     if delta:
         shift = grid  # (g,)
@@ -200,16 +201,16 @@ def draw_ecdf(
     draw_lines(ax, grid, ecdf - shift[:, None], names)
     if bands is not None:
         lower, upper = bands
-        for band in range(lower.shape[1]):
-            edges = (lower[:, band] - shift, upper[:, band] - shift)
+        for j in range(lower.shape[1]):
+            edges = (lower[:, j] - shift, upper[:, j] - shift)
             ax.fill_between(grid, *edges, color='grey', alpha=0.15, linewidth=0)
     ax.plot((0, 1), diagonal, **GUIDE)
     ax.set_xlim(-0.02, 1.02)
-    style(ax, 'Fractional Rank', ylabel)
+    style_axes(ax, 'Fractional Rank', ylabel)
 
 
 def annotate(ax: Axes, annotations: dict[str, float] | None, corner: Corner) -> None:
-    """Writes one `name = value` line per score in a box at the corner given."""
+    """Writes one `name = value` line per score in a box in the specified corner."""
     if annotations is None:
         return
     x, y, horizontal, vertical = _CORNERS[corner]
@@ -228,8 +229,8 @@ def annotate(ax: Axes, annotations: dict[str, float] | None, corner: Corner) -> 
 
 
 def _build_box(x0: float, y0: float, width: float, height: float, mutation_size: float) -> Path:
-    """Returns the round box around the scores, without the room below their last line that the
-    font keeps for descenders, so the digits sit in its vertical center.
+    """Returns the round box around the scores, but without the room for descenders that the font
+    keeps below the last line. This way, the digits sit in the vertical center of the box.
     """
     # DejaVu Sans keeps about a quarter of its size below the baseline
     descent = 0.25 * mutation_size
@@ -241,7 +242,9 @@ def _build_box(x0: float, y0: float, width: float, height: float, mutation_size:
 # =====================================================================================
 
 
-def _resolve_column(column: int, names: list[str] | None) -> tuple[str, str]:
-    """Returns column j's label, its name or else j, and its color, the j-th of the palette."""
-    label = str(column) if names is None else names[column]
-    return label, _PALETTE[column % len(_PALETTE)]
+def _resolve_column(j: int, names: list[str] | None) -> tuple[str, str]:
+    """Returns the label of column j (its name, or j without `names`) and the j-th color of the
+    palette. This way, a parameter keeps one color in every cell of a grid.
+    """
+    label = str(j) if names is None else names[j]
+    return label, _PALETTE[j % len(_PALETTE)]

@@ -85,7 +85,7 @@ def coverage(
     ax.plot(ends, ends, **look.GUIDE)
     ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
     ax.yaxis.set_major_formatter(PercentFormatter(xmax=1))
-    look.style(ax, 'Nominal Coverage', 'Empirical Coverage')
+    look.style_axes(ax, 'Nominal Coverage', 'Empirical Coverage')
     look.annotate(ax, annotations, corner)
 
 
@@ -132,7 +132,7 @@ def recovery(
     # the diagonal spans the values of both axes, so autoscaling gives both the same limits, also
     # across the cells of a shared column
     ax.plot(ends, ends, **look.GUIDE)
-    look.style(ax, 'Ground Truth', 'Estimate')
+    look.style_axes(ax, 'Ground Truth', 'Estimate')
     look.annotate(ax, annotations, corner)
 
 

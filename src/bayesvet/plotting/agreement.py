@@ -42,7 +42,7 @@ def location_scale(
     # a sigma ratio of 1/2 lies as far below 1 as one of 2 lies above it
     ax.set_yscale('log')
     look.set_decimal_ticks(ax.yaxis)
-    look.style(ax, 'Bias', 'Sigma Ratio')
+    look.style_axes(ax, 'Bias', 'Sigma Ratio')
     look.annotate(ax, annotations, corner)
 
 
@@ -92,7 +92,7 @@ def distance(
     # a candidate in agreement and one far off differ by orders of magnitude
     ax.set_xscale('log')
     look.set_decimal_ticks(ax.xaxis)
-    look.style(ax, metric, 'ECDF')
+    look.style_axes(ax, metric, 'ECDF')
     look.annotate(ax, annotations, corner)
 
 
@@ -163,7 +163,7 @@ def marginal(
         candidate_scaled, weights=candidate_steps, color='darkgreen', label='Candidate', **look.LINE
     )
     ax.ecdf(reference_scaled, color='darkgoldenrod', linestyle='--', label='Reference', **look.LINE)
-    look.style(ax, 'Standardized Draw', 'ECDF over Draws')
+    look.style_axes(ax, 'Standardized Draw', 'ECDF over Draws')
     look.annotate(ax, annotations, corner)
 
 
