@@ -1,18 +1,18 @@
 """agreement.py defines the plots of agreement's outputs: each parameter's bias and sigma ratio,
-the empirical cumulative distribution function (ECDF) of its distances, and its marginals in one
-dataset. Each plot scores the draws first, and its `_from_scores` form draws the scores it is
-given. The marginals have none, since they draw the draws themselves.
+the empirical cumulative distribution function (ECDF) of its distance metrics, and its marginals
+in one dataset. Each plot scores the draws first, and its `_from_scores` form visualizes the
+scores it is given. Exception: The marginals have none, since they visualize the draws themselves.
 
-Agreement's distances are the Wasserstein-1 distance (W1) and the probability integral transform
-(PIT) distance.
+Agreement's distance metrics are the Wasserstein-1 distance (W1) and the probability integral
+transform (PIT) distance.
 
 contents:
 ---------
-location_scale_from_scores   draws each parameter's sigma ratio against its bias
-location_scale               scores and draws each parameter's sigma ratio against its bias
-distance_from_scores         draws the ECDF of each parameter's distances, beside their null
-w1_distance                  scores and draws the ECDF of each parameter's W1, beside its null
-marginal                     scores and draws the ECDFs of one parameter's draws in one dataset
+location_scale_from_scores   plots each parameter's sigma ratio against its bias
+location_scale               scores and plots each parameter's sigma ratio against its bias
+distance_from_scores         plots the ECDF of each parameter's distances, beside their null
+w1_distance                  scores and plots the ECDF of each parameter's W1, beside its null
+marginal                     scores and plots the ECDFs of one parameter's draws in one dataset
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ def location_scale_from_scores(
     annotations: dict[str, float] | None = None,
     corner: look.Corner = 'upper left',
 ) -> None:
-    """Draws each parameter's sigma ratio against its bias."""
+    """Plots each parameter's sigma ratio against its bias."""
     look.plot_scatter(ax, bias, sigma_ratio, names)
     # a candidate in agreement sits where both lines cross
     ax.axvline(0, **look.GUIDE)
@@ -56,7 +56,7 @@ def location_scale(
     weights: np.ndarray | None = None,  # (b, s), of the candidate's draws
     names: list[str] | None = None,
 ) -> None:
-    """Draws each parameter's sigma ratio against its bias, with both medians over the datasets
+    """Plots each parameter's sigma ratio against its bias, with both medians over the datasets
     averaged over the present parameters.
     """
     bias = agreement.bias(candidate, reference, weights)  # (b, p)
@@ -82,7 +82,7 @@ def distance_from_scores(
     metric: str = 'Distance',
     corner: look.Corner = 'upper left',
 ) -> None:
-    """Draws the ECDF over the datasets of each parameter's distance (e.g. W1 or the PIT
+    """Plots the ECDF over the datasets of each parameter's distance (e.g. W1 or the PIT
     distance), and in grey the ECDF of the null if given.
     """
     look.plot_steps(ax, distances, names)
@@ -106,18 +106,18 @@ def w1_distance(
     weights: np.ndarray | None = None,  # (b, s), of the candidate's draws
     names: list[str] | None = None,
 ) -> None:
-    """Draws the ECDF of each parameter's W1 over the datasets beside its null, with the median W1
+    """Plots the ECDF of each parameter's W1 over the datasets beside its null, with the median W1
     over the datasets averaged over the present parameters.
 
-    An unweighted candidate is drawn beside its permutation null, with the p-value averaged over
+    An unweighted candidate is plotted beside its permutation null, with the p-value averaged over
     every dataset's present parameters. A weighted candidate's draws are not exchangeable with the
-    reference's, so it is drawn beside the random-split null of the reference, which has no
+    reference's, so it is plotted beside the random-split null of the reference, which has no
     p-value.
     """
     if weights is None:
         comparison = nulls.permutation_null(agreement.w1_distance, candidate, reference, rng)
         w1 = comparison.statistic  # (b, p)
-        # draw one permutation's scores, one per dataset and parameter like the distances
+        # plot one permutation's scores, one per dataset and parameter like the distances
         null = comparison.null[0]  # (b, p)
         annotations = {
             'W1': _average_medians(w1),
@@ -143,7 +143,7 @@ def marginal(
     reference: np.ndarray,  # (s',)
     weights: np.ndarray | None = None,  # (s,), of the candidate's draws
 ) -> None:
-    """Draws the ECDFs of one parameter's draws in one dataset, the candidate's weighted if given,
+    """Plots the ECDFs of one parameter's draws in one dataset, the candidate's weighted if given,
     and shades the area between them, which is the candidate's W1. Its box holds the W1 and the
     PIT distance.
     """
@@ -166,7 +166,7 @@ def _plot_marginal(
     reference: np.ndarray,  # (s',)
     weights: np.ndarray | None,  # (s,)
 ) -> None:
-    """Draws both ECDFs and the area between them, without the box of scores."""
+    """Plots both ECDFs and the area between them, without the box of scores."""
     # read the draws in reference SDs from the reference's mean, so that the area between both
     # ECDFs is W1 and the candidate's mean is its bias
     means, sds = summaries.measure_moments(reference[:, None])  # (1,), (1,)
