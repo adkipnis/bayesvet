@@ -1,4 +1,4 @@
-"""Plotting draws the outputs of the panels, or scores the draws first, onto one matplotlib
+"""Plotting visualizes the outputs of the panels, or scores the draws first, on one matplotlib
 Axes each.
 """
 

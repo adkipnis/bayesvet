@@ -1,7 +1,7 @@
 """The seams of correctness's plots: what each `_from_scores` form draws on the Axes it is given,
 read back from its lines, bands and point sets.
-Each plot draws the panel's scores of the draws through its `_from_scores` form, weighted or not,
-and an absent value as if it were left out.
+Each plot visualizes the panel's scores of the draws through its `_from_scores` form, weighted
+or not, and an absent value as if it were left out.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """correctness.py defines the plots of correctness's outputs: the ranks of simulation-based
 calibration (SBC), their coverage, and the estimates against the ground truth. Each plot scores
-the draws first, and its `_from_scores` form draws the scores it is given.
+the draws first, and its `_from_scores` form visualizes the scores it is given.
 
 Each rank is the posterior probability integral transform (PIT) of the ground truth, and the plot
 of the ranks draws their empirical cumulative distribution function (ECDF).

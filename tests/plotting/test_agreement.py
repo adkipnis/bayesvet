@@ -1,7 +1,7 @@
 """The seams of agreement's plots: what each `_from_scores` form and `marginal` draw on the Axes
 they are given, read back from its point sets, lines and axes.
-Each plot draws the panel's scores of the draws through its `_from_scores` form, weighted or not,
-and an absent value as if it were left out.
+Each plot visualizes the panel's scores of the draws through its `_from_scores` form, weighted
+or not, and an absent value as if it were left out.
 """
 
 from __future__ import annotations

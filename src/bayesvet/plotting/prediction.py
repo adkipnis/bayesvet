@@ -1,7 +1,7 @@
 """prediction.py defines the plots of prediction's outputs: the empirical cumulative distribution
 function (ECDF) of the probability integral transforms (PITs), their coverage and the predictive
-checks. Each plot scores the replications first, and its `_from_scores` form draws the scores it
-is given.
+checks. Each plot scores the replications first, and its `_from_scores` form visualizes the
+scores it is given.
 
 contents:
 ---------
