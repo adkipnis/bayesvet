@@ -1,4 +1,4 @@
-"""The seams of agreement's plots: what each `_from_scores` form and `marginal` draw on the Axes
+"""The seams of agreement's plots: what each `_from_scores` form and `marginal` plot on the Axes
 they are given, read back from its point sets, lines and axes.
 Each plot visualizes the panel's scores of the draws through its `_from_scores` form, weighted
 or not, and an absent value as if it were left out.
@@ -72,10 +72,10 @@ def _plot_w1_distance(ax: Axes, candidate: np.ndarray, reference: np.ndarray) ->
         pytest.param(_hold_no_dataset, id='absent from every dataset'),
     ],
 )
-def test_a_plot_draws_an_absent_parameter_as_if_it_were_left_out(
+def test_a_plot_visualizes_an_absent_parameter_as_if_it_were_left_out(
     ax: Axes,
     expected_ax: Axes,
-    assert_same_drawing: Callable[[Axes, Axes], None],
+    assert_same_plot: Callable[[Axes, Axes], None],
     plot: Callable[[Axes, np.ndarray, np.ndarray], None],
     build: Callable[[], tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
 ) -> None:
@@ -85,7 +85,7 @@ def test_a_plot_draws_an_absent_parameter_as_if_it_were_left_out(
     padded_candidate, padded_reference, candidate, reference = build()
     plot(ax, padded_candidate, padded_reference)
     plot(expected_ax, candidate, reference)
-    assert_same_drawing(ax, expected_ax)
+    assert_same_plot(ax, expected_ax)
 
 
 # =====================================================================================
@@ -93,7 +93,7 @@ def test_a_plot_draws_an_absent_parameter_as_if_it_were_left_out(
 # =====================================================================================
 
 
-def test_location_scale_from_scores_draws_each_parameters_sigma_ratio_against_its_bias(
+def test_location_scale_from_scores_plots_each_parameters_sigma_ratio_against_its_bias(
     ax: Axes,
 ) -> None:
     """Parameter 1 lacks its sigma ratio in dataset 2, so its pair is left out."""
@@ -109,7 +109,7 @@ def test_location_scale_from_scores_draws_each_parameters_sigma_ratio_against_it
     np.testing.assert_array_equal(second.get_offsets(), expected)
 
 
-def test_location_scale_from_scores_draws_the_lines_where_a_candidate_in_agreement_sits(
+def test_location_scale_from_scores_plots_the_lines_where_a_candidate_in_agreement_sits(
     ax: Axes,
 ) -> None:
     """A vertical line at a bias of 0 and a horizontal one at a sigma ratio of 1, each
@@ -121,7 +121,7 @@ def test_location_scale_from_scores_draws_the_lines_where_a_candidate_in_agreeme
 
 
 def _read_tick_labels(labels: list[Text]) -> list[str]:
-    """The texts of the tick labels drawn, without the empty ones."""
+    """The texts of the rendered tick labels, without the empty ones."""
     return [label.get_text() for label in labels if label.get_text()]
 
 
@@ -143,10 +143,10 @@ def test_location_scale_from_scores_names_its_scores_on_its_axes(ax: Axes) -> No
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
-def test_location_scale_draws_its_scores_through_location_scale_from_scores(
+def test_location_scale_plots_its_scores_through_location_scale_from_scores(
     ax: Axes,
     expected_ax: Axes,
-    assert_same_drawing: Callable[[Axes, Axes], None],
+    assert_same_plot: Callable[[Axes, Axes], None],
     weights: np.ndarray | None,
 ) -> None:
     candidate, reference = _build_samples()
@@ -158,7 +158,7 @@ def test_location_scale_draws_its_scores_through_location_scale_from_scores(
         'sigma ratio': float(np.mean(np.median(sigma_ratio, axis=0))),
     }
     plotting.location_scale_from_scores(expected_ax, bias, sigma_ratio, annotations=annotations)
-    assert_same_drawing(ax, expected_ax)
+    assert_same_plot(ax, expected_ax)
 
 
 # =====================================================================================
@@ -175,9 +175,9 @@ def _read_steps(ax: Axes) -> dict[str, np.ndarray]:
     return steps
 
 
-def test_distance_from_scores_draws_the_ecdf_of_each_present_parameter(ax: Axes) -> None:
+def test_distance_from_scores_plots_the_ecdf_of_each_present_parameter(ax: Axes) -> None:
     """Parameter 1 lacks its distance in dataset 2, which its ECDF leaves out, and the absent
-    parameter 2 draws no line.
+    parameter 2 has no line.
     """
     distances = np.array([[0.3, 0.2, np.nan], [0.1, 0.5, np.nan], [0.2, np.nan, np.nan]])  # (b, p)
     plotting.distance_from_scores(ax, distances)
@@ -189,7 +189,7 @@ def test_distance_from_scores_draws_the_ecdf_of_each_present_parameter(ax: Axes)
     np.testing.assert_allclose(steps['1'], expected)
 
 
-def test_distance_from_scores_draws_the_null_pooled_over_the_present_parameters_in_grey(
+def test_distance_from_scores_plots_the_null_pooled_over_the_present_parameters_in_grey(
     ax: Axes,
 ) -> None:
     """One line of the null stays apart from the parameters' colors, and parameter 2 is absent."""
@@ -221,10 +221,10 @@ def test_distance_from_scores_names_the_metric_given_on_its_x_axis(ax: Axes) -> 
     assert ax.get_ylabel() == 'ECDF'
 
 
-def test_w1_distance_draws_an_unweighted_candidate_beside_its_permutation_null(
-    ax: Axes, expected_ax: Axes, assert_same_drawing: Callable[[Axes, Axes], None]
+def test_w1_distance_plots_an_unweighted_candidate_beside_its_permutation_null(
+    ax: Axes, expected_ax: Axes, assert_same_plot: Callable[[Axes, Axes], None]
 ) -> None:
-    """The notebook draws one permutation's scores, like the distances one per dataset and
+    """The notebook plots one permutation's scores, like the distances one per dataset and
     parameter.
     """
     candidate, reference = _build_samples()
@@ -243,11 +243,11 @@ def test_w1_distance_draws_an_unweighted_candidate_beside_its_permutation_null(
         metric='W1 Distance',
         corner='lower right',
     )
-    assert_same_drawing(ax, expected_ax)
+    assert_same_plot(ax, expected_ax)
 
 
-def test_w1_distance_draws_a_weighted_candidate_beside_the_random_split_null(
-    ax: Axes, expected_ax: Axes, assert_same_drawing: Callable[[Axes, Axes], None]
+def test_w1_distance_plots_a_weighted_candidate_beside_the_random_split_null(
+    ax: Axes, expected_ax: Axes, assert_same_plot: Callable[[Axes, Axes], None]
 ) -> None:
     """A weighted candidate's draws are not exchangeable with the reference's, so the floor comes
     from the reference alone and has no p-value.
@@ -267,7 +267,7 @@ def test_w1_distance_draws_a_weighted_candidate_beside_the_random_split_null(
         metric='W1 Distance',
         corner='lower right',
     )
-    assert_same_drawing(ax, expected_ax)
+    assert_same_plot(ax, expected_ax)
 
 
 # =====================================================================================
@@ -316,7 +316,7 @@ def test_marginal_shades_an_area_equal_to_w1(ax: Axes, weights: np.ndarray | Non
     np.testing.assert_allclose(_measure_shaded_area(ax), w1[0, 0])
 
 
-def test_marginal_draws_both_ecdfs_in_reference_sds_from_the_reference_mean(ax: Axes) -> None:
+def test_marginal_plots_both_ecdfs_in_reference_sds_from_the_reference_mean(ax: Axes) -> None:
     """The reference's draws 2, 4 and 6 have mean 4 and SD 2, so they read -1, 0 and 1, and the
     candidate's draws 3 and 8 read -0.5 and 2, stepping up by their weights 3/4 and 1/4.
     """
@@ -330,7 +330,7 @@ def test_marginal_draws_both_ecdfs_in_reference_sds_from_the_reference_mean(ax: 
     np.testing.assert_allclose(steps['Reference'], expected)
 
 
-def test_marginal_draws_the_candidate_in_dark_green_and_the_reference_dashed_in_gold(
+def test_marginal_plots_the_candidate_in_dark_green_and_the_reference_dashed_in_gold(
     ax: Axes,
 ) -> None:
     """MetaBeta's colors of the marginals, and a dashed reference keeps the line of a candidate

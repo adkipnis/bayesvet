@@ -38,7 +38,7 @@ def location_scale_from_scores(
     corner: look.Corner = 'upper left',
 ) -> None:
     """Draws each parameter's sigma ratio against its bias."""
-    look.draw_scatter(ax, bias, sigma_ratio, names)
+    look.plot_scatter(ax, bias, sigma_ratio, names)
     # a candidate in agreement sits where both lines cross
     ax.axvline(0, **look.GUIDE)
     ax.axhline(1, **look.GUIDE)
@@ -85,7 +85,7 @@ def distance_from_scores(
     """Draws the ECDF over the datasets of each parameter's distance (e.g. W1 or the PIT
     distance), and in grey the ECDF of the null if given.
     """
-    look.draw_steps(ax, distances, names)
+    look.plot_steps(ax, distances, names)
     if null is not None:
         # pool the nulls into one line, since a distance reads on one scale for every parameter
         pooled = null[~np.isnan(null)]
@@ -156,11 +156,11 @@ def marginal(
         batched_candidate, batched_reference, batched_weights
     )  # (1, 1)
     annotations = {'W1': float(w1[0, 0]), 'PIT Δ': float(pit_distance[0, 0])}
-    _draw_marginal(ax, candidate, reference, weights)
+    _plot_marginal(ax, candidate, reference, weights)
     look.annotate(ax, annotations, 'lower right')
 
 
-def _draw_marginal(
+def _plot_marginal(
     ax: Axes,
     candidate: np.ndarray,  # (s,)
     reference: np.ndarray,  # (s',)

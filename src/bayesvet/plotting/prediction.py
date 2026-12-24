@@ -5,11 +5,11 @@ scores it is given.
 
 contents:
 ---------
-predictive_pit_from_scores     draws the ECDF of each row's PITs
-predictive_pit                 scores and draws the PITs of all outcomes pooled
-predictive_coverage            scores and draws the coverage of all outcomes pooled
-predictive_check_from_scores   draws each dataset's statistic against its predictive interval
-predictive_check               scores and draws each dataset's statistic against its interval
+predictive_pit_from_scores     plots the ECDF of each row's PITs
+predictive_pit                 scores and plots the PITs of all outcomes pooled
+predictive_coverage            scores and plots the coverage of all outcomes pooled
+predictive_check_from_scores   plots each dataset's statistic against its predictive interval
+predictive_check               scores and plots each dataset's statistic against its interval
 """
 
 from __future__ import annotations
@@ -42,12 +42,12 @@ def predictive_pit_from_scores(
     delta: bool = True,
     corner: look.Corner = 'upper left',
 ) -> None:
-    """Draws the ECDF of each row's PITs (e.g. a dataset's outcomes), as its difference from the
+    """Plots the ECDF of each row's PITs (e.g. a dataset's outcomes), as its difference from the
     uniform's CDF unless `delta=False`. A caller pools a batch as `pit.reshape(1, -1)`.
     """
     # no bands, since the PITs of one dataset share one posterior and are dependent
     ecdf = compute_ecdf(pit.T, _GRID)  # (g, b)
-    look.draw_ecdf(ax, _GRID, ecdf, names, delta)
+    look.plot_ecdf(ax, _GRID, ecdf, names, delta)
     look.annotate(ax, annotations, corner)
 
 
@@ -58,7 +58,7 @@ def predictive_pit(
     rng: np.random.Generator,
     weights: np.ndarray | None = None,  # (b, s)
 ) -> None:
-    """Draws the ECDF of the PITs of all outcomes pooled over the datasets."""
+    """Plots the ECDF of the PITs of all outcomes pooled over the datasets."""
     predictive_pit_from_scores(ax, _pool_pit(replications, outcomes, rng, weights), [_POOLED])
 
 
@@ -69,7 +69,7 @@ def predictive_coverage(
     rng: np.random.Generator,
     weights: np.ndarray | None = None,  # (b, s)
 ) -> None:
-    """Draws the coverage of all outcomes pooled over the datasets at the reported levels, with
+    """Plots the coverage of all outcomes pooled over the datasets at the reported levels, with
     the expected coverage error (ECE) and the expected absolute coverage error (EACE).
     """
     pooled = _pool_pit(replications, outcomes, rng, weights)  # (1, b · n)
@@ -96,7 +96,7 @@ def predictive_check_from_scores(
     annotations: dict[str, float] | None = None,
     corner: look.Corner = 'upper left',
 ) -> None:
-    """Draws each dataset's observed statistic against its predictive interval (e.g. from
+    """Plots each dataset's observed statistic against its predictive interval (e.g. from
     `summaries.measure_intervals` on the replicated statistics), sorted by the observed value.
     """
     # a NaN marks an absent statistic, whose dataset is left out, and the datasets kept are
@@ -109,7 +109,7 @@ def predictive_check_from_scores(
     upper = upper[order]
     # a value on its interval's edge counts as inside, as in prediction's coverage
     outside = (observed < lower) | (observed > upper)
-    # thin bars stay apart at a few hundred datasets, and the misses are drawn larger, above the
+    # thin bars stay apart at a few hundred datasets, and the misses are plotted larger, above the
     # values inside, so they stand out
     ax.vlines(positions, lower, upper, color='0.75', linewidth=0.8, label='Interval')
     ax.scatter(
@@ -141,13 +141,13 @@ def predictive_check(
     weights: np.ndarray | None = None,  # (b, s)
     statistic: str = 'Statistic',
 ) -> None:
-    """Draws each dataset's observed statistic against the 95% interval of its replicated values,
+    """Plots each dataset's observed statistic against the 95% interval of its replicated values,
     with the share of datasets outside and the mean predictive p-value.
     """
     # the scores take a statistic as the last axis
     replicated_statistics = replicated[..., None]  # (b, s, 1)
     observed_statistics = observed[:, None]  # (b, 1)
-    # a dataset without its statistic is NaN, which the drawing and the scores leave out
+    # a dataset without its statistic is NaN, which the plot and the scores leave out
     absent = find_absent_in_targets(observed_statistics)  # (b, 1)
     lower, upper = summaries.measure_intervals(replicated_statistics, 0.95, weights, absent)
     outside = (observed < lower[:, 0]) | (observed > upper[:, 0])  # (b,)
@@ -170,5 +170,7 @@ def _pool_pit(
     rng: np.random.Generator,
     weights: np.ndarray | None,  # (b, s)
 ) -> np.ndarray:
-    """The PITs of all outcomes as one row, so that a batch of many datasets draws one line."""
+    """The PITs of all outcomes as one row, so that a batch of many datasets is plotted as one
+    line.
+    """
     return prediction.pit(replications, outcomes, rng, weights).reshape(1, -1)  # (1, b · n)

@@ -1,19 +1,19 @@
 """look.py defines aesthetic conventions for BayesVet's plots.
 
 Unlike a matplotlib style sheet, which changes the global rcParams, these conventions apply only
-to the Axes a plot draws on. This way, a caller's other figures keep their look.
+to the Axes of a plot. This way, a caller's other figures keep their look.
 
 contents:
 ---------
 LINE                the line style of scores and draws
 GUIDE               the line style of an ideal method
 Corner              the corners where the box of scores may sit
-draw_lines          draws each column against x as a line
-draw_steps          draws the ECDF of each column as steps
-draw_scatter        draws each column of y against that of x as points
+plot_lines          plots each column against x as a line
+plot_steps          plots the ECDF of each column as steps
+plot_scatter        plots each column of y against that of x as points
 style_axes          sets the grid, the spines, the margins and the axis labels
 set_decimal_ticks   writes the ticks of a log scale as decimals
-draw_ecdf           draws each column's ECDF against the fractional ranks (optionally inside bands)
+plot_ecdf           plots each column's ECDF against the fractional ranks (optionally inside bands)
 annotate            writes the caller's scores in a box in the specified corner
 """
 
@@ -71,7 +71,7 @@ _PALETTE = [
 # the lines of the scores and the draws (e.g. one per parameter)
 LINE = {'linewidth': 3, 'alpha': 0.85}
 
-# the dashed grey lines of an ideal method (e.g. the diagonal of perfect coverage), drawn below
+# the dashed grey lines of an ideal method (e.g. the diagonal of perfect coverage), plotted below
 # the scores
 GUIDE = {'linestyle': '--', 'color': 'grey', 'linewidth': 2, 'alpha': 0.5, 'zorder': 1}
 
@@ -91,13 +91,13 @@ _CORNERS = {
 # =====================================================================================
 
 
-def draw_lines(
+def plot_lines(
     ax: Axes,
     x: np.ndarray,  # (g,)
     columns: np.ndarray,  # (g, p)
     names: list[str] | None,
 ) -> None:
-    """Draws each column against `x`. A column that is NaN everywhere (e.g. of an absent
+    """Plots each column against `x`. A column that is NaN everywhere (e.g. of an absent
     parameter) is left out.
     """
     for j in range(columns.shape[1]):
@@ -108,12 +108,12 @@ def draw_lines(
         ax.plot(x, values, label=label, color=color, **LINE)
 
 
-def draw_steps(
+def plot_steps(
     ax: Axes,
     columns: np.ndarray,  # (b, p)
     names: list[str] | None,
 ) -> None:
-    """Draws the empirical cumulative distribution function (ECDF) of the present values in each
+    """Plots the empirical cumulative distribution function (ECDF) of the present values in each
     column. A column that is NaN everywhere (e.g. of an absent parameter) is left out.
     """
     for j in range(columns.shape[1]):
@@ -125,13 +125,13 @@ def draw_steps(
         ax.ecdf(present, label=label, color=color, **LINE)
 
 
-def draw_scatter(
+def plot_scatter(
     ax: Axes,
     x: np.ndarray,  # (b, p)
     y: np.ndarray,  # (b, p)
     names: list[str] | None,
 ) -> None:
-    """Draws each column of `y` against the same column of `x`.
+    """Plots each column of `y` against the same column of `x`.
     A pair with a NaN is left out, and so is a column without a complete pair.
     """
     complete = ~np.isnan(x) & ~np.isnan(y)  # (b, p)
@@ -178,7 +178,7 @@ def set_decimal_ticks(axis: Axis) -> None:
     axis.set_minor_formatter(NullFormatter())
 
 
-def draw_ecdf(
+def plot_ecdf(
     ax: Axes,
     grid: np.ndarray,  # (g,)
     ecdf: np.ndarray,  # (g, p)
@@ -186,7 +186,7 @@ def draw_ecdf(
     delta: bool,
     bands: tuple[np.ndarray, np.ndarray] | None = None,  # (g, e) each
 ) -> None:
-    """Draws each column of `ecdf` against the `grid` of fractional ranks, inside the `bands` if
+    """Plots each column of `ecdf` against the `grid` of fractional ranks, inside the `bands` if
     given. A dashed line marks the CDF of the uniform distribution, and `delta=True` subtracts it
     from the curves and the bands.
     """
@@ -198,7 +198,7 @@ def draw_ecdf(
         shift = np.zeros_like(grid)  # (g,)
         diagonal = (0, 1)
         ylabel = 'ECDF'
-    draw_lines(ax, grid, ecdf - shift[:, None], names)
+    plot_lines(ax, grid, ecdf - shift[:, None], names)
     if bands is not None:
         lower, upper = bands
         for j in range(lower.shape[1]):

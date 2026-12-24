@@ -1,5 +1,5 @@
 """The seams of the layout: the grid that `comparison` returns and the legend that `legend`
-draws beside it.
+adds beside it.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ def test_comparison_shares_the_axes_of_each_column() -> None:
 
 
 def test_legend_holds_each_label_of_the_grid_once() -> None:
-    """Both methods draw the same parameters, and the second leaves parameter 1 out as absent."""
+    """Both methods plot the same parameters, and the second leaves parameter 1 out as absent."""
     levels = np.array([0.5, 0.9])  # (l,)
     figure, axes = plotting.comparison(METHODS, ['Coverage'])
     full = np.tile(levels[:, None], (1, 3))  # (l, p)

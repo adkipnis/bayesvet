@@ -352,6 +352,8 @@ Each module owns one part of the scores, and its docstring states the decisions 
 
 - **Roles:** two arguments of one kind are named by role (`candidate`, `reference`), not by kind
   (`draws`).
+- **Draws:** the noun for posterior samples. A plotting function plots or visualizes, never
+  draws (`plot_lines`, not `draw_lines`).
 - **Intermediates:** named for what they hold (`starts`, `heights`, `features`), not for their
   place in a formula (`upper`, `lower`).
 

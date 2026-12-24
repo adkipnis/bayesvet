@@ -1,4 +1,4 @@
-"""The seams of prediction's plots: what each `_from_scores` form draws on the Axes it is given,
+"""The seams of prediction's plots: what each `_from_scores` form plots on the Axes it is given,
 read back from its lines and point sets.
 Each plot visualizes the panel's scores of the draws through its `_from_scores` form, weighted
 or not, and an absent value as if it were left out.
@@ -52,7 +52,7 @@ DELTA = [
 
 
 @pytest.mark.parametrize('delta', DELTA)
-def test_predictive_pit_from_scores_draws_the_ecdf_of_each_row(ax: Axes, delta: bool) -> None:
+def test_predictive_pit_from_scores_plots_the_ecdf_of_each_row(ax: Axes, delta: bool) -> None:
     pit = np.array([[0.25, 0.75, 0.5], [0.9, 0.1, 0.5]])  # (b, n)
     plotting.predictive_pit_from_scores(ax, pit, delta=delta)
     lines = _read_lines(ax)
@@ -67,7 +67,7 @@ def test_predictive_pit_from_scores_leaves_out_an_absent_outcome_and_a_row_witho
     ax: Axes,
 ) -> None:
     """A padded batch marks an absent outcome by a NaN PIT, so row 0 still reaches 1 over its two
-    outcomes and row 1, which holds none, draws no line.
+    outcomes and row 1, which holds none, has no line.
     """
     pit = np.array([[0.25, np.nan, 0.75], [np.nan, np.nan, np.nan]])  # (b, n)
     plotting.predictive_pit_from_scores(ax, pit, delta=False)
@@ -77,7 +77,7 @@ def test_predictive_pit_from_scores_leaves_out_an_absent_outcome_and_a_row_witho
     np.testing.assert_allclose(points[:, 1], _step(points[:, 0], [0.25, 0.75]))
 
 
-def test_predictive_pit_from_scores_draws_no_band(ax: Axes) -> None:
+def test_predictive_pit_from_scores_plots_no_band(ax: Axes) -> None:
     """The PITs of one dataset share one posterior and are dependent, so no band can claim a
     simultaneous level for them.
     """
@@ -86,15 +86,15 @@ def test_predictive_pit_from_scores_draws_no_band(ax: Axes) -> None:
 
 
 def _read_intervals(ax: Axes) -> np.ndarray:
-    """The (x, lower, upper) of each interval drawn as a vertical segment."""
-    (segments,) = [drawn for drawn in ax.collections if isinstance(drawn, LineCollection)]
+    """The (x, lower, upper) of each interval plotted as a vertical segment."""
+    (segments,) = [artist for artist in ax.collections if isinstance(artist, LineCollection)]
     return np.array([[start[0], start[1], end[1]] for start, end in segments.get_segments()])
 
 
 def _read_points(ax: Axes) -> dict[str, np.ndarray]:
     """The (x, y) points of each point set, by its label."""
-    sets = [drawn for drawn in ax.collections if isinstance(drawn, PathCollection)]
-    return {drawn.get_label(): np.asarray(drawn.get_offsets()) for drawn in sets}
+    sets = [artist for artist in ax.collections if isinstance(artist, PathCollection)]
+    return {points.get_label(): np.asarray(points.get_offsets()) for points in sets}
 
 
 def _read_observed(ax: Axes) -> np.ndarray:
@@ -113,7 +113,7 @@ def _build_check() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return observed, lower, upper
 
 
-def test_predictive_check_from_scores_draws_each_interval_and_observed_value_sorted_by_the_observed(
+def test_predictive_check_from_scores_plots_each_interval_and_observed_value_sorted_by_the_observed(
     ax: Axes,
 ) -> None:
     """Sorted by the observed value, the datasets come in the order 1, 2, 0, 3."""
@@ -147,16 +147,16 @@ def test_predictive_check_from_scores_leaves_out_a_dataset_with_a_nan(ax: Axes) 
 
 
 def test_predictive_check_from_scores_names_its_statistic_on_the_y_axis(ax: Axes) -> None:
-    """One call draws one statistic, so its name labels the axis instead of a legend entry."""
+    """One call plots one statistic, so its name labels the axis instead of a legend entry."""
     plotting.predictive_check_from_scores(ax, *_build_check(), statistic='Within-Group SD')
     assert ax.get_ylabel() == 'Within-Group SD'
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
-def test_predictive_check_draws_its_scores_through_predictive_check_from_scores(
+def test_predictive_check_plots_its_scores_through_predictive_check_from_scores(
     ax: Axes,
     expected_ax: Axes,
-    assert_same_drawing: Callable[[Axes, Axes], None],
+    assert_same_plot: Callable[[Axes, Axes], None],
     weights: np.ndarray | None,
 ) -> None:
     replications, outcomes = _build_replications()
@@ -175,14 +175,14 @@ def test_predictive_check_draws_its_scores_through_predictive_check_from_scores(
         statistic='Outcome SD',
         annotations=annotations,
     )
-    assert_same_drawing(ax, expected_ax)
+    assert_same_plot(ax, expected_ax)
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
-def test_predictive_coverage_draws_its_scores_through_predictive_coverage_from_scores(
+def test_predictive_coverage_plots_its_scores_through_predictive_coverage_from_scores(
     ax: Axes,
     expected_ax: Axes,
-    assert_same_drawing: Callable[[Axes, Axes], None],
+    assert_same_plot: Callable[[Axes, Axes], None],
     weights: np.ndarray | None,
 ) -> None:
     replications, outcomes = _build_replications()
@@ -196,14 +196,14 @@ def test_predictive_coverage_draws_its_scores_through_predictive_coverage_from_s
     levels = correctness.REPORTED_LEVELS  # (l,)
     shares = prediction.coverage(pooled, levels)  # (1, l)
     plotting.coverage_from_scores(expected_ax, shares.T, levels, ['all outcomes'], annotations)
-    assert_same_drawing(ax, expected_ax)
+    assert_same_plot(ax, expected_ax)
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
-def test_predictive_pit_draws_its_scores_through_predictive_pit_from_scores(
+def test_predictive_pit_plots_its_scores_through_predictive_pit_from_scores(
     ax: Axes,
     expected_ax: Axes,
-    assert_same_drawing: Callable[[Axes, Axes], None],
+    assert_same_plot: Callable[[Axes, Axes], None],
     weights: np.ndarray | None,
 ) -> None:
     replications, outcomes = _build_replications()
@@ -211,15 +211,15 @@ def test_predictive_pit_draws_its_scores_through_predictive_pit_from_scores(
     rng = np.random.default_rng(33)
     pooled = prediction.pit(replications, outcomes, rng, weights).reshape(1, -1)  # (1, b · n)
     plotting.predictive_pit_from_scores(expected_ax, pooled, ['all outcomes'])
-    assert_same_drawing(ax, expected_ax)
+    assert_same_plot(ax, expected_ax)
 
 
-def test_predictive_check_draws_a_dataset_without_its_statistic_as_if_it_were_left_out(
+def test_predictive_check_plots_a_dataset_without_its_statistic_as_if_it_were_left_out(
     ax: Axes,
     expected_ax: Axes,
-    assert_same_drawing: Callable[[Axes, Axes], None],
+    assert_same_plot: Callable[[Axes, Axes], None],
 ) -> None:
-    """A padded batch marks a dataset without outcomes by a NaN statistic, which the drawing
+    """A padded batch marks a dataset without outcomes by a NaN statistic, which the plot
     leaves out, and so do the share outside and the mean p-value.
     """
     replications, outcomes = _build_replications()
@@ -229,4 +229,4 @@ def test_predictive_check_draws_a_dataset_without_its_statistic_as_if_it_were_le
     padded_observed = np.append(observed, np.nan)  # (b + 1,)
     plotting.predictive_check(ax, padded_replicated, padded_observed)
     plotting.predictive_check(expected_ax, replicated, observed)
-    assert_same_drawing(ax, expected_ax)
+    assert_same_plot(ax, expected_ax)

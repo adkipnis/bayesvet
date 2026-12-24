@@ -226,12 +226,12 @@ parameter. W1 stays the metric that agreement recommends for a changed shape.
   - `bayesvet.plotting` needs matplotlib, which the extra `bayesvet[plotting]` installs. Nothing
     else in `bayesvet` imports it, so `import bayesvet` runs without matplotlib, and decision 4
     still lists every required dependency.
-  - Each plot draws onto one matplotlib `Axes`. Its form `_from_scores` (e.g.
-    `recovery_from_scores`) draws the arrays it is given and computes no score of its own. The
-    posterior PIT plot's form draws the `Bands` that `simultaneous_bands` returns.
+  - Each plot takes one matplotlib `Axes`. Its form `_from_scores` (e.g.
+    `recovery_from_scores`) visualizes the arrays it is given and computes no score of its own. The
+    posterior PIT plot's form plots the `Bands` that `simultaneous_bands` returns.
   - The plot itself (e.g. `recovery`) scores one method's draws, weighted or not, with the panel
     and visualizes the scores through its form. Its box averages the scores over the parameters and
-    leaves an absent one out. `w1_distance` draws an unweighted candidate beside its permutation
+    leaves an absent one out. `w1_distance` plots an unweighted candidate beside its permutation
     null and a weighted one beside the random-split null of the reference.
   - `bayesvet.summaries` is public. It returns each posterior's mean, SD and central credible
     interval, weighted or not.

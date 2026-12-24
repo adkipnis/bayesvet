@@ -8,7 +8,7 @@ axes without overwriting it.
 contents:
 ---------
 comparison   lays out a grid of methods by kinds of plot
-legend       draws one legend beside the grid, holding each label once
+legend       adds one legend beside the grid, holding each label once
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ def comparison(methods: list[str], kinds: list[str]) -> tuple[Figure, np.ndarray
     figure.get_layout_engine().set(w_pad=_PADDING)
     for ax, kind in zip(axes[0], kinds):
         ax.set_title(kind)
-    # the name is placed against the y label when the figure is drawn, after a cell has set it,
+    # the name is placed against the y label when the figure is rendered, after a cell has set it,
     # and set larger, in bold and grey, so it never reads as a second y label
     for ax, method in zip(axes[:, 0], methods):
         ax.annotate(
@@ -68,8 +68,8 @@ def comparison(methods: list[str], kinds: list[str]) -> tuple[Figure, np.ndarray
 
 
 def legend(figure: Figure) -> None:
-    """Draws one legend beside the grid from the labels of all its axes, each label once, by
-    its first handle, drawn opaque.
+    """Adds one legend beside the grid from the labels of all its axes, each label once, by
+    its first handle, made opaque.
     """
     handles = {}
     for ax in figure.axes:

@@ -1,4 +1,4 @@
-"""The seams of correctness's plots: what each `_from_scores` form draws on the Axes it is given,
+"""The seams of correctness's plots: what each `_from_scores` form plots on the Axes it is given,
 read back from its lines, bands and point sets.
 Each plot visualizes the panel's scores of the draws through its `_from_scores` form, weighted
 or not, and an absent value as if it were left out.
@@ -64,7 +64,7 @@ def _build_bands() -> correctness.Bands:
 
 
 def _read_edges(ax: Axes) -> list[np.ndarray]:
-    """The distinct vertices of each band drawn, sorted, so the polygon's order drops out."""
+    """The distinct vertices of each band plotted, sorted, so the polygon's order drops out."""
     return [np.unique(band.get_paths()[0].vertices, axis=0) for band in ax.collections]
 
 
@@ -76,7 +76,7 @@ def _build_edges(bands: correctness.Bands, parameter: int, shift: np.ndarray) ->
 
 
 @pytest.mark.parametrize('delta', DELTA)
-def test_posterior_pit_from_scores_draws_one_band_per_distinct_count_on_the_edges_of_the_bands(
+def test_posterior_pit_from_scores_plots_one_band_per_distinct_count_on_the_edges_of_the_bands(
     ax: Axes, delta: bool
 ) -> None:
     """Parameters 0 and 1 share the band of 50 datasets, parameter 2 has the wider band of 30,
@@ -85,14 +85,14 @@ def test_posterior_pit_from_scores_draws_one_band_per_distinct_count_on_the_edge
     bands = _build_bands()
     plotting.posterior_pit_from_scores(ax, bands, delta=delta)
     shift = bands.grid if delta else np.zeros_like(bands.grid)
-    drawn = _read_edges(ax)
-    assert len(drawn) == 2
-    np.testing.assert_allclose(drawn[0], _build_edges(bands, 0, shift))
-    np.testing.assert_allclose(drawn[1], _build_edges(bands, 2, shift))
+    plotted = _read_edges(ax)
+    assert len(plotted) == 2
+    np.testing.assert_allclose(plotted[0], _build_edges(bands, 0, shift))
+    np.testing.assert_allclose(plotted[1], _build_edges(bands, 2, shift))
 
 
 @pytest.mark.parametrize('delta', DELTA)
-def test_posterior_pit_from_scores_draws_the_ecdf_of_each_present_parameter(
+def test_posterior_pit_from_scores_plots_the_ecdf_of_each_present_parameter(
     ax: Axes, delta: bool
 ) -> None:
     bands = _build_bands()
@@ -106,20 +106,20 @@ def test_posterior_pit_from_scores_draws_the_ecdf_of_each_present_parameter(
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
-def test_posterior_pit_draws_its_scores_through_posterior_pit_from_scores(
+def test_posterior_pit_plots_its_scores_through_posterior_pit_from_scores(
     ax: Axes,
     expected_ax: Axes,
-    assert_same_drawing: Callable[[Axes, Axes], None],
+    assert_same_plot: Callable[[Axes, Axes], None],
     weights: np.ndarray | None,
 ) -> None:
-    """The bands at 90%, which a plot that ignored its level would draw at 95%."""
+    """The bands at 90%, which a plot that ignored its level would plot at 95%."""
     draws, ground_truth = _build_posteriors()
     rng = np.random.default_rng(12)
     plotting.posterior_pit(ax, draws, ground_truth, rng, weights, NAMES, level=0.9)
     ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
     bands = correctness.simultaneous_bands(ranks, 40, np.random.default_rng(12), 0.9)
     plotting.posterior_pit_from_scores(expected_ax, bands, NAMES)
-    assert_same_drawing(ax, expected_ax)
+    assert_same_plot(ax, expected_ax)
 
 
 # =====================================================================================
@@ -130,7 +130,7 @@ def test_posterior_pit_draws_its_scores_through_posterior_pit_from_scores(
 LEVELS = np.array([0.5, 0.8, 0.9, 0.95])  # (l,)
 
 
-def test_coverage_from_scores_draws_each_present_parameter_against_the_levels(ax: Axes) -> None:
+def test_coverage_from_scores_plots_each_present_parameter_against_the_levels(ax: Axes) -> None:
     ranks = np.random.default_rng(2).random((40, 3))  # (b, p)
     ranks[:, 1] = np.nan
     shares = correctness.coverage(ranks, LEVELS)  # (l, p)
@@ -141,7 +141,7 @@ def test_coverage_from_scores_draws_each_present_parameter_against_the_levels(ax
     np.testing.assert_allclose(lines['2'], np.column_stack([LEVELS, shares[:, 2]]))
 
 
-def test_coverage_from_scores_draws_predictions_coverage_transposed_one_line_per_dataset(
+def test_coverage_from_scores_plots_predictions_coverage_transposed_one_line_per_dataset(
     ax: Axes,
 ) -> None:
     """Prediction reads coverage per dataset off its outcomes' PITs, so a line is a dataset."""
@@ -155,10 +155,10 @@ def test_coverage_from_scores_draws_predictions_coverage_transposed_one_line_per
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
-def test_coverage_draws_its_scores_through_coverage_from_scores(
+def test_coverage_plots_its_scores_through_coverage_from_scores(
     ax: Axes,
     expected_ax: Axes,
-    assert_same_drawing: Callable[[Axes, Axes], None],
+    assert_same_plot: Callable[[Axes, Axes], None],
     weights: np.ndarray | None,
 ) -> None:
     draws, ground_truth = _build_posteriors()
@@ -171,7 +171,7 @@ def test_coverage_draws_its_scores_through_coverage_from_scores(
     levels = correctness.REPORTED_LEVELS  # (l,)
     shares = correctness.coverage(ranks, levels)  # (l, p)
     plotting.coverage_from_scores(expected_ax, shares, levels, NAMES, annotations)
-    assert_same_drawing(ax, expected_ax)
+    assert_same_plot(ax, expected_ax)
 
 
 # =====================================================================================
@@ -199,7 +199,7 @@ def _build_recovery() -> tuple[np.ndarray, np.ndarray]:
     return estimates, ground_truth
 
 
-def test_recovery_from_scores_draws_each_parameters_complete_pairs_and_leaves_out_the_rest(
+def test_recovery_from_scores_plots_each_parameters_complete_pairs_and_leaves_out_the_rest(
     ax: Axes,
 ) -> None:
     estimates, ground_truth = _build_recovery()
@@ -219,10 +219,10 @@ def test_recovery_from_scores_rasterizes_its_points(ax: Axes) -> None:
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
-def test_recovery_draws_its_scores_through_recovery_from_scores(
+def test_recovery_plots_its_scores_through_recovery_from_scores(
     ax: Axes,
     expected_ax: Axes,
-    assert_same_drawing: Callable[[Axes, Axes], None],
+    assert_same_plot: Callable[[Axes, Axes], None],
     weights: np.ndarray | None,
 ) -> None:
     draws, ground_truth = _build_posteriors()
@@ -234,7 +234,7 @@ def test_recovery_draws_its_scores_through_recovery_from_scores(
     }
     means = summaries.measure_mean(draws, weights)  # (b, p)
     plotting.recovery_from_scores(expected_ax, means, ground_truth, NAMES, annotations)
-    assert_same_drawing(ax, expected_ax)
+    assert_same_plot(ax, expected_ax)
 
 
 # =====================================================================================
@@ -254,10 +254,10 @@ def _plot_posterior_pit(ax: Axes, draws: np.ndarray, ground_truth: np.ndarray) -
         pytest.param(plotting.recovery, id='recovery'),
     ],
 )
-def test_a_plot_draws_a_parameter_absent_from_every_dataset_as_if_it_were_left_out(
+def test_a_plot_visualizes_a_parameter_absent_from_every_dataset_as_if_it_were_left_out(
     ax: Axes,
     expected_ax: Axes,
-    assert_same_drawing: Callable[[Axes, Axes], None],
+    assert_same_plot: Callable[[Axes, Axes], None],
     plot: Callable[..., None],
 ) -> None:
     """A padded batch marks the parameter by a NaN ground truth, and the scores averaged over the
@@ -268,4 +268,4 @@ def test_a_plot_draws_a_parameter_absent_from_every_dataset_as_if_it_were_left_o
     padded_truth = np.concatenate([ground_truth, np.full((30, 1), np.nan)], axis=1)  # (b, p + 1)
     plot(ax, padded_draws, padded_truth)
     plot(expected_ax, draws, ground_truth)
-    assert_same_drawing(ax, expected_ax)
+    assert_same_plot(ax, expected_ax)

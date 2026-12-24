@@ -19,31 +19,31 @@ LEVELS = np.array([0.5, 0.9])  # (l,)
 # =====================================================================================
 # the forms from scores
 # =====================================================================================
-# each draws four parameters or rows, the first absent from every dataset
+# each plots four parameters or rows, the first absent from every dataset
 
 
-def _draw_posterior_pit(ax: Axes, **options) -> None:
+def _plot_posterior_pit(ax: Axes, **options) -> None:
     ranks = np.random.default_rng(0).random((20, 4))  # (b, p)
     ranks[:, 0] = np.nan
     bands = correctness.simultaneous_bands(ranks, 99, np.random.default_rng(1))
     plotting.posterior_pit_from_scores(ax, bands, **options)
 
 
-def _draw_coverage(ax: Axes, **options) -> None:
+def _plot_coverage(ax: Axes, **options) -> None:
     """Calibrated coverage."""
     shares = np.tile(LEVELS[:, None], (1, 4))  # (l, p)
     shares[:, 0] = np.nan
     plotting.coverage_from_scores(ax, shares, LEVELS, **options)
 
 
-def _draw_recovery(ax: Axes, **options) -> None:
+def _plot_recovery(ax: Axes, **options) -> None:
     """Perfect estimates."""
     ground_truth = np.random.default_rng(2).normal(size=(10, 4))  # (b, p)
     ground_truth[:, 0] = np.nan
     plotting.recovery_from_scores(ax, ground_truth, ground_truth, **options)
 
 
-def _draw_location_scale(ax: Axes, **options) -> None:
+def _plot_location_scale(ax: Axes, **options) -> None:
     """A candidate in agreement with its reference."""
     rng = np.random.default_rng(3)
     bias = rng.normal(scale=0.1, size=(10, 4))  # (b, p)
@@ -53,44 +53,44 @@ def _draw_location_scale(ax: Axes, **options) -> None:
     plotting.location_scale_from_scores(ax, bias, sigma_ratio, **options)
 
 
-def _draw_distance(ax: Axes, **options) -> None:
+def _plot_distance(ax: Axes, **options) -> None:
     """Without a null, whose line takes its own label, not a name."""
     distances = np.random.default_rng(5).uniform(0.02, 0.1, size=(10, 4))  # (b, p)
     distances[:, 0] = np.nan
     plotting.distance_from_scores(ax, distances, **options)
 
 
-def _draw_marginal(ax: Axes) -> None:
-    """One parameter of a candidate in agreement with its reference, which draws no names and
+def _plot_marginal(ax: Axes) -> None:
+    """One parameter of a candidate in agreement with its reference, which takes no names and
     places its own box.
     """
     rng = np.random.default_rng(6)
     plotting.marginal(ax, rng.normal(size=50), rng.normal(size=50))
 
 
-def _draw_predictive_pit(ax: Axes, **options) -> None:
+def _plot_predictive_pit(ax: Axes, **options) -> None:
     pit = np.random.default_rng(4).random((4, 30))  # (b, n)
     pit[0] = np.nan
     plotting.predictive_pit_from_scores(ax, pit, **options)
 
 
-def _draw_predictive_check(ax: Axes, **options) -> None:
-    """One statistic of three datasets, which draws no names."""
+def _plot_predictive_check(ax: Axes, **options) -> None:
+    """One statistic of three datasets, which takes no names."""
     observed = np.array([1.0, 2.0, 3.0])  # (b,)
     plotting.predictive_check_from_scores(ax, observed, observed - 1, observed + 1, **options)
 
 
 NAMED = [
-    pytest.param(_draw_posterior_pit, id='posterior_pit_from_scores'),
-    pytest.param(_draw_coverage, id='coverage_from_scores'),
-    pytest.param(_draw_recovery, id='recovery_from_scores'),
-    pytest.param(_draw_location_scale, id='location_scale_from_scores'),
-    pytest.param(_draw_distance, id='distance_from_scores'),
-    pytest.param(_draw_predictive_pit, id='predictive_pit_from_scores'),
+    pytest.param(_plot_posterior_pit, id='posterior_pit_from_scores'),
+    pytest.param(_plot_coverage, id='coverage_from_scores'),
+    pytest.param(_plot_recovery, id='recovery_from_scores'),
+    pytest.param(_plot_location_scale, id='location_scale_from_scores'),
+    pytest.param(_plot_distance, id='distance_from_scores'),
+    pytest.param(_plot_predictive_pit, id='predictive_pit_from_scores'),
 ]
 
 FROM_SCORES = NAMED + [
-    pytest.param(_draw_predictive_check, id='predictive_check_from_scores'),
+    pytest.param(_plot_predictive_check, id='predictive_check_from_scores'),
 ]
 
 
@@ -107,31 +107,31 @@ def _read_legend(ax: Axes) -> list[tuple[str, str]]:
     return legend
 
 
-@pytest.mark.parametrize('draw', NAMED)
+@pytest.mark.parametrize('plot', NAMED)
 def test_the_names_label_the_present_parameters_or_rows_each_in_its_own_color(
-    ax: Axes, draw
+    ax: Axes, plot
 ) -> None:
-    """The color follows a parameter's index, not the order of drawing, so a parameter keeps one
+    """The color follows a parameter's index, not the order of plotting, so a parameter keeps one
     color in every cell of a grid, also where an earlier one is absent.
     """
-    draw(ax, names=['α', 'β₁', 'β₂', 'σ'])
+    plot(ax, names=['α', 'β₁', 'β₂', 'σ'])
     tab10 = matplotlib.colormaps['tab10'].colors
     expected = [('β₁', to_hex(tab10[1])), ('β₂', to_hex(tab10[2])), ('σ', to_hex(tab10[3]))]
     assert _read_legend(ax) == expected
 
 
-@pytest.mark.parametrize('draw', FROM_SCORES)
-def test_the_annotations_are_written_with_their_values(ax: Axes, draw) -> None:
-    """No plot annotates by default, so every number drawn is one the caller passed."""
-    draw(ax, annotations={'coverage error': -0.0123, 'absolute coverage error': 0.0456})
+@pytest.mark.parametrize('plot', FROM_SCORES)
+def test_the_annotations_are_written_with_their_values(ax: Axes, plot) -> None:
+    """No plot annotates by default, so every number written is one the caller passed."""
+    plot(ax, annotations={'coverage error': -0.0123, 'absolute coverage error': 0.0456})
     text = '\n'.join(written.get_text() for written in ax.texts)
     assert 'coverage error = -0.012' in text
     assert 'absolute coverage error = 0.046' in text
 
 
-@pytest.mark.parametrize('draw', FROM_SCORES)
-def test_no_annotations_write_no_text(ax: Axes, draw) -> None:
-    draw(ax)
+@pytest.mark.parametrize('plot', FROM_SCORES)
+def test_no_annotations_write_no_text(ax: Axes, plot) -> None:
+    plot(ax)
     assert not ax.texts
 
 
@@ -147,30 +147,30 @@ def _read_quarter(ax: Axes) -> str:
     return f'{vertical} {horizontal}'
 
 
-@pytest.mark.parametrize('draw', FROM_SCORES)
-def test_the_box_sits_at_the_upper_left_by_default(ax: Axes, draw) -> None:
-    draw(ax, annotations={'error': 0.01})
+@pytest.mark.parametrize('plot', FROM_SCORES)
+def test_the_box_sits_at_the_upper_left_by_default(ax: Axes, plot) -> None:
+    plot(ax, annotations={'error': 0.01})
     assert _read_quarter(ax) == 'upper left'
 
 
 @pytest.mark.parametrize('corner', ['upper left', 'upper right', 'lower left', 'lower right'])
-@pytest.mark.parametrize('draw', FROM_SCORES)
-def test_the_box_sits_in_the_specified_corner(ax: Axes, draw, corner: str) -> None:
+@pytest.mark.parametrize('plot', FROM_SCORES)
+def test_the_box_sits_in_the_specified_corner(ax: Axes, plot, corner: str) -> None:
     """No corner stays free in every cell, e.g. where a distance's steps run up both sides."""
-    draw(ax, annotations={'error': 0.01}, corner=corner)
+    plot(ax, annotations={'error': 0.01}, corner=corner)
     assert _read_quarter(ax) == corner
 
 
 @pytest.mark.parametrize(
-    'draw',
+    'plot',
     [
-        pytest.param(_draw_distance, id='distance_from_scores'),
-        pytest.param(_draw_marginal, id='marginal'),
+        pytest.param(_plot_distance, id='distance_from_scores'),
+        pytest.param(_plot_marginal, id='marginal'),
     ],
 )
-def test_an_ecdf_leaves_a_margin_beyond_0_and_1(ax: Axes, draw) -> None:
+def test_an_ecdf_leaves_a_margin_beyond_0_and_1(ax: Axes, plot) -> None:
     """matplotlib's ecdf pins the y-axis to [0, 1], unlike the axes of every other cell."""
-    draw(ax)
+    plot(ax)
     bottom, top = ax.get_ylim()
     assert bottom < 0
     assert top > 1
@@ -181,37 +181,37 @@ def test_an_ecdf_leaves_a_margin_beyond_0_and_1(ax: Axes, draw) -> None:
 # =====================================================================================
 
 
-@pytest.mark.parametrize('draw', FROM_SCORES)
-def test_each_form_from_scores_leaves_the_rcparams_unchanged(ax: Axes, draw) -> None:
+@pytest.mark.parametrize('plot', FROM_SCORES)
+def test_each_form_from_scores_leaves_the_rcparams_unchanged(ax: Axes, plot) -> None:
     before = dict(matplotlib.rcParams)
-    draw(ax, annotations={'error': 0.01})
+    plot(ax, annotations={'error': 0.01})
     assert dict(matplotlib.rcParams) == before
 
 
 def test_marginal_leaves_the_rcparams_unchanged(ax: Axes) -> None:
     before = dict(matplotlib.rcParams)
-    _draw_marginal(ax)
+    _plot_marginal(ax)
     assert dict(matplotlib.rcParams) == before
 
 
-def _draw_comparison() -> None:
+def _plot_comparison() -> None:
     plotting.comparison(['NUTS', 'ADVI'], ['Coverage'])
 
 
-def _draw_legend() -> None:
+def _plot_legend() -> None:
     figure, axes = plotting.comparison(['NUTS'], ['Coverage'])
-    _draw_coverage(axes[0, 0])
+    _plot_coverage(axes[0, 0])
     plotting.legend(figure)
 
 
 @pytest.mark.parametrize(
-    'draw',
+    'plot',
     [
-        pytest.param(_draw_comparison, id='comparison'),
-        pytest.param(_draw_legend, id='legend'),
+        pytest.param(_plot_comparison, id='comparison'),
+        pytest.param(_plot_legend, id='legend'),
     ],
 )
-def test_the_layout_leaves_the_rcparams_unchanged(draw) -> None:
+def test_the_layout_leaves_the_rcparams_unchanged(plot) -> None:
     before = dict(matplotlib.rcParams)
-    draw()
+    plot()
     assert dict(matplotlib.rcParams) == before
