@@ -26,6 +26,10 @@ from matplotlib.patches import BoxStyle
 from matplotlib.path import Path
 from matplotlib.ticker import LogLocator, NullFormatter, StrMethodFormatter
 
+# =====================================================================================
+# colors, line styles and corners
+# =====================================================================================
+
 # tab10's colors, then tab20's light shades, then 12 more at their pastel lightness, so that
 # a parameter keeps one color in every cell of a grid
 _PALETTE = [
@@ -81,6 +85,10 @@ _CORNERS = {
     'lower right': (0.95, 0.05, 'right', 'bottom'),
 }
 
+# =====================================================================================
+# pieces of a plot
+# =====================================================================================
+
 
 def draw_lines(
     ax: Axes,
@@ -88,8 +96,8 @@ def draw_lines(
     columns: np.ndarray,  # (k, p)
     names: list[str] | None,
 ) -> None:
-    """Draws column j against x.
-    A column that is NaN everywhere belongs to an absent parameter and is left out.
+    """Draws each column against x. A column that is NaN everywhere belongs to an absent
+    parameter and is left out.
     """
     for column in range(columns.shape[1]):
         values = columns[:, column]  # (k,)
@@ -104,8 +112,8 @@ def draw_steps(
     columns: np.ndarray,  # (b, p)
     names: list[str] | None,
 ) -> None:
-    """Draws the ECDF of column j's present values.
-    A column that is NaN everywhere belongs to an absent parameter and is left out.
+    """Draws the empirical cumulative distribution function (ECDF) of each column's present
+    values. A column that is NaN everywhere belongs to an absent parameter and is left out.
     """
     for column in range(columns.shape[1]):
         values = columns[:, column]  # (b,)
@@ -122,8 +130,8 @@ def draw_scatter(
     y: np.ndarray,  # (b, p)
     names: list[str] | None,
 ) -> None:
-    """Draws column j of y against column j of x.
-    A pair with a NaN is left out, and so is a column without a complete pair.
+    """Draws each column of y against the same column of x. A pair with a NaN is left out, and
+    so is a column without a complete pair.
     """
     complete = ~np.isnan(x) & ~np.isnan(y)  # (b, p)
     for column in range(x.shape[1]):
@@ -178,9 +186,8 @@ def draw_ecdf(
     delta: bool,
     bands: tuple[np.ndarray, np.ndarray] | None = None,  # (g, k) each
 ) -> None:
-    """Draws each column's empirical cumulative distribution function (ECDF) against the grid of
-    fractional ranks, inside the lower and upper edges of the bands if given, as its difference
-    from the uniform's CDF unless `delta=False`.
+    """Draws each column's ECDF against the grid of fractional ranks, inside the lower and upper
+    edges of the bands if given, as its difference from the uniform's CDF if `delta`.
     """
     if delta:
         shift = grid  # (g,)
