@@ -8,7 +8,7 @@ from bayesvet.prediction.draws import (
     pit,
     predictive_p_value,
 )
-from bayesvet.prediction.likelihood import Loo, elpd, loo, nll
+from bayesvet.prediction.likelihood import Loo, loo, lpd, nll
 from bayesvet.prediction.means import auc, brier, r2, rmse
 
 __all__ = [
@@ -19,8 +19,8 @@ __all__ = [
     'coverage',
     'coverage_error',
     'crps',
-    'elpd',
     'loo',
+    'lpd',
     'nll',
     'pit',
     'predictive_p_value',

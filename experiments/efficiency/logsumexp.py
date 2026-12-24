@@ -1,6 +1,6 @@
-"""logsumexp.py measures the log-sum-exp on chunks, as `nll`, `elpd` and `loo` run it, against
+"""logsumexp.py measures the log-sum-exp on chunks, as `nll`, `lpd` and `loo` run it, against
 scipy's `logsumexp`, as they called it before, and checks that both return the same numbers.
-`elpd` shares the path of `nll`, so the study measures `nll` and `loo`.
+`lpd` shares the path of `nll`, so the study measures `nll` and `loo`.
 
     uv run python experiments/efficiency/logsumexp.py
 

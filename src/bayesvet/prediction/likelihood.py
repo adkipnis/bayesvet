@@ -10,7 +10,7 @@ draws, as refitting the method once per outcome is too inefficient (Vehtari et a
 contents:
 ---------
 nll           averages the negative log predictive over a dataset's outcomes
-elpd          sums the log predictive over a dataset's outcomes
+lpd           sums the log predictive over a dataset's outcomes
 Loo           holds the log predictive of PSIS-LOO and its diagnostic k̂
 loo           estimates each outcome's log predictive as if it were left out of the fit
 """
@@ -55,20 +55,21 @@ def nll(
     return -average_present(log_densities)  # (b,)
 
 
-def elpd(
+def lpd(
     log_likelihood: np.ndarray,  # (b, s, n)
     weights: np.ndarray | None = None,  # (b, s)
     pointwise: bool = False,
 ) -> np.ndarray:
-    """Returns the expected log predictive density (ELPD), summed over a dataset's outcomes, as
+    """Returns the log pointwise predictive density (LPD), summed over a dataset's outcomes, as
     the literature on LOO reports it. It gets larger as the observed outcomes are likelier under
     the posterior (-inf if an outcome is impossible under it). It is optimistic on the outcomes
-    used for fitting, which `loo` corrects.
+    used for fitting, so `loo` estimates the expected log predictive density (ELPD) of new
+    outcomes instead (Vehtari et al., 2017).
 
-    ELPD = Σ_i log(Σ_s w_s p(y_i | θ_s)), with p(y_i | θ_s) the likelihood of outcome y_i under
+    LPD = Σ_i log(Σ_s w_s p(y_i | θ_s)), with p(y_i | θ_s) the likelihood of outcome y_i under
     draw θ_s and w_s the normalized weight of that draw (1/s without weights).
 
-    `pointwise=True` returns the ELPD per outcome instead.
+    `pointwise=True` returns the LPD per outcome instead.
     """
     log_densities = _measure_log_densities(log_likelihood, weights)  # (b, n)
     if pointwise:
