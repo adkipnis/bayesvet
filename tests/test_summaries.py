@@ -103,12 +103,11 @@ def _measure_interval_90(
     return summaries.measure_intervals(draws, 0.9, weights, absent)
 
 
-MOMENTS = [
+SUMMARIES = [
     pytest.param(summaries.measure_mean, id='the mean'),
     pytest.param(summaries.measure_moments, id='the mean and SD'),
+    pytest.param(_measure_interval_90, id='the interval'),
 ]
-
-SUMMARIES = MOMENTS + [pytest.param(_measure_interval_90, id='the interval')]
 
 
 @pytest.mark.parametrize('measure', SUMMARIES)
@@ -165,18 +164,33 @@ def test_a_nan_draw_of_weight_0_raises(measure) -> None:
         measure(draws, weights)
 
 
+def _split_summaries(
+    result: np.ndarray | tuple[np.ndarray, np.ndarray],
+) -> tuple[np.ndarray, ...]:
+    """The one or two arrays a summary returns."""
+    return result if isinstance(result, tuple) else (result,)
+
+
 @pytest.mark.filterwarnings('error::RuntimeWarning')
-@pytest.mark.parametrize('measure', MOMENTS)
-@pytest.mark.parametrize('value', [np.nan, np.inf])
-def test_the_draws_of_an_absent_parameter_are_not_refused(measure, value: float) -> None:
-    """They may be a network's output for a parameter the dataset lacks, here with one NaN or
-    infinite draw, and pass without a warning.
+@pytest.mark.parametrize('measure', SUMMARIES)
+@pytest.mark.parametrize(
+    'value',
+    [
+        pytest.param(0.0, id='finite'),
+        pytest.param(np.nan, id='NaN'),
+        pytest.param(np.inf, id='infinite'),
+    ],
+)
+def test_an_absent_parameter_gets_nan_summaries(measure, value: float) -> None:
+    """Its draws may be a network's output for a parameter the dataset lacks, here with one
+    finite, NaN or infinite draw. They pass without a warning, and its summaries are NaN.
     """
     draws = DRAWS.copy()
     draws[2, 7, 1] = value
     absent = np.zeros((5, 3), dtype=bool)  # (b, p)
     absent[2, 1] = True
-    measure(draws, WEIGHTS, absent)
+    for summary in _split_summaries(measure(draws, WEIGHTS, absent)):
+        np.testing.assert_array_equal(np.isnan(summary), absent)
 
 
 # =====================================================================================
@@ -214,18 +228,3 @@ def test_equal_weights_give_the_unweighted_interval(level: float) -> None:
     weighted = summaries.measure_intervals(draws, level, weights)
     np.testing.assert_array_equal(weighted[0], unweighted[0])
     np.testing.assert_array_equal(weighted[1], unweighted[1])
-
-
-@pytest.mark.filterwarnings('error::RuntimeWarning')
-@pytest.mark.parametrize('value', [np.nan, np.inf])
-def test_an_absent_parameter_gets_a_nan_interval(value: float) -> None:
-    """Its draws may be a network's output for a parameter the dataset lacks, here with one NaN or
-    infinite draw, and pass without a warning.
-    """
-    draws = DRAWS.copy()
-    draws[2, 7, 1] = value
-    absent = np.zeros((5, 3), dtype=bool)  # (b, p)
-    absent[2, 1] = True
-    lower, upper = summaries.measure_intervals(draws, 0.9, WEIGHTS, absent)
-    np.testing.assert_array_equal(np.isnan(lower), absent)
-    np.testing.assert_array_equal(np.isnan(upper), absent)
