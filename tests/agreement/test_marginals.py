@@ -19,10 +19,12 @@ from bayesvet.agreement import marginals
 
 FIXTURES = Path(__file__).parent.parent / 'fixtures'
 
+
 # four draws of two parameters, the second twice the first
 REFERENCE = np.array([[0.0, 0.0], [1.0, 2.0], [2.0, 4.0], [3.0, 6.0]])  # (s', p)
 # the reference's SDs with ddof=1, worked by hand: 0, 1, 2, 3 has squared deviations 5 over 3
 SDS = np.sqrt([5 / 3, 20 / 3])  # (p,)
+
 
 SHIFTS = [
     pytest.param(0.0, id='unshifted'),
@@ -38,10 +40,43 @@ def _shifted(delta: float) -> np.ndarray:
     return np.tile(REFERENCE, (2, 1)) + delta * SDS  # (2s', p)
 
 
+WEIGHTED = [pytest.param(False, id='unweighted'), pytest.param(True, id='weighted')]
+
+
+# =====================================================================================
+# moment metrics
+# =====================================================================================
+
+
 @pytest.mark.parametrize('delta', SHIFTS)
 def test_a_shift_by_delta_reference_sds_gives_a_bias_of_delta(delta: float) -> None:
     bias = marginals.bias(_shifted(delta)[None], REFERENCE[None])
     assert bias[0] == pytest.approx([delta, delta])
+
+
+SCALES = [
+    pytest.param(REFERENCE, 1.0, id='equal samples'),
+    pytest.param(0.5 * REFERENCE, 0.5, id='half as wide'),
+    pytest.param(3 * REFERENCE, 3.0, id='three times as wide'),
+    pytest.param(
+        np.tile(REFERENCE, (2, 1)),
+        np.sqrt(6 / 7),
+        id='the reference twice over: with ddof=1 its variance is 10/7, not 5/3',
+    ),
+]
+
+
+@pytest.mark.parametrize(('candidate', 'expected'), SCALES)
+def test_the_sigma_ratio_is_the_scale_of_the_candidate_against_the_reference(
+    candidate: np.ndarray, expected: float
+) -> None:
+    ratio = marginals.sigma_ratio(candidate[None], REFERENCE[None])
+    assert ratio[0] == pytest.approx([expected, expected])
+
+
+# =====================================================================================
+# Wasserstein distance
+# =====================================================================================
 
 
 @pytest.mark.parametrize('delta', SHIFTS)
@@ -95,9 +130,6 @@ def _draw_weights(s_candidate: int) -> np.ndarray:
     return weights
 
 
-WEIGHTED = [pytest.param(False, id='unweighted'), pytest.param(True, id='weighted')]
-
-
 @pytest.mark.parametrize('weighted', WEIGHTED)
 @pytest.mark.parametrize(('s_candidate', 's_reference', 'tied'), SIZES)
 def test_w1_matches_scipys_distance_per_dataset_and_parameter(
@@ -136,24 +168,9 @@ def test_chunks_of_pairs_give_the_w1_of_one_chunk(monkeypatch, weighted: bool) -
     np.testing.assert_array_equal(chunked, whole)
 
 
-SCALES = [
-    pytest.param(REFERENCE, 1.0, id='equal samples'),
-    pytest.param(0.5 * REFERENCE, 0.5, id='half as wide'),
-    pytest.param(3 * REFERENCE, 3.0, id='three times as wide'),
-    pytest.param(
-        np.tile(REFERENCE, (2, 1)),
-        np.sqrt(6 / 7),
-        id='the reference twice over: with ddof=1 its variance is 10/7, not 5/3',
-    ),
-]
-
-
-@pytest.mark.parametrize(('candidate', 'expected'), SCALES)
-def test_the_sigma_ratio_is_the_scale_of_the_candidate_against_the_reference(
-    candidate: np.ndarray, expected: float
-) -> None:
-    ratio = marginals.sigma_ratio(candidate[None], REFERENCE[None])
-    assert ratio[0] == pytest.approx([expected, expected])
+# =====================================================================================
+# PIT distance
+# =====================================================================================
 
 
 # worked by hand: a reference draw's PIT is the share of the candidate's draws below it,
@@ -280,7 +297,56 @@ def test_integer_weights_give_the_pit_distance_of_draws_repeated_that_often() ->
         np.testing.assert_allclose(distances[dataset], alone[0], rtol=1e-12)
 
 
+# =====================================================================================
+# the metric across datasets
+# =====================================================================================
+
+
+def _surround(means: np.ndarray, offsets: list[float]) -> np.ndarray:
+    """Draws at `offsets` around each posterior's mean, which they leave unchanged."""
+    return means[:, None, :] + np.array(offsets)[None, :, None]  # (b, s, p)
+
+
+def test_a_candidate_whose_means_equal_the_references_gives_a_correlation_of_1() -> None:
+    means = np.random.default_rng(15).standard_normal((6, 2))  # (b, p)
+    candidate = _surround(means, [-2.0, 2.0])
+    reference = _surround(means, [-1.0, 0.0, 1.0])
+    assert marginals.correlation(candidate, reference) == pytest.approx([1.0, 1.0])
+
+
+def test_a_dataset_whose_reference_draws_are_all_nan_drops_out_of_the_correlation() -> None:
+    """The candidate's draws in that dataset are finite, as a network's output, and not read."""
+    rng = np.random.default_rng(16)
+    candidate = rng.standard_normal((5, 20, 3))  # (b, s, p)
+    reference = rng.standard_normal((5, 30, 3))  # (b, s', p)
+    absent = reference.copy()
+    absent[1, :, 2] = np.nan
+    correlations = marginals.correlation(candidate, absent)
+    held = [0, 2, 3, 4]
+    expected = marginals.correlation(candidate[held], reference[held])
+    np.testing.assert_allclose(correlations[2], expected[2])
+    np.testing.assert_allclose(correlations[:2], marginals.correlation(candidate, reference)[:2])
+
+
+@pytest.mark.filterwarnings('error')
+def test_a_parameter_in_fewer_than_2_datasets_gets_a_nan_correlation_without_a_warning() -> None:
+    """A padded batch often holds a parameter in 1 dataset or none, where r is undefined."""
+    rng = np.random.default_rng(17)
+    candidate = rng.standard_normal((2, 20, 3))  # (b, s, p)
+    reference = rng.standard_normal((2, 30, 3))  # (b, s', p)
+    reference[0, :, 1] = np.nan
+    reference[:, :, 2] = np.nan
+    correlations = marginals.correlation(candidate, reference)
+    np.testing.assert_array_equal(np.isnan(correlations), [False, True, True])
+
+
+# =====================================================================================
+# every metric
+# =====================================================================================
+
+
 Metric = Callable[..., np.ndarray]
+
 
 # the metrics per parameter that divide by the reference's SD, all three since release 0.1.0
 SD_BASED = [
@@ -395,20 +461,6 @@ def test_the_metrics_per_parameter_refuse_invalid_weights(
         metric(candidate, REFERENCE[None], weights)
 
 
-@pytest.mark.parametrize('metric', PER_PARAMETER)
-def test_the_metrics_per_parameter_return_their_stored_numbers(
-    metric: Metric,
-) -> None:
-    """Release 0.1.0 scored C2ST's stored samples once (fixtures/stored.py), and release 0.6.0
-    the PIT distance's, so a change of their numbers fails before a minor release.
-    Sums differ between CPUs only in their last digits.
-    """
-    samples = np.load(FIXTURES / 'c2st.npz')
-    stored = np.load(FIXTURES / 'stored.npz')
-    scores = metric(samples['candidate'][None], samples['reference'][None])
-    assert scores[0] == pytest.approx(stored[metric.__name__], rel=1e-12)
-
-
 def _draw_batch() -> tuple[np.ndarray, np.ndarray]:
     """A candidate of 20 draws and a reference of 30 draws of 3 datasets of 2 parameters."""
     rng = np.random.default_rng(20)
@@ -472,45 +524,26 @@ def test_an_absent_parameter_scores_nan_whatever_the_candidate_holds_there(
     np.testing.assert_array_equal(padded, expected)
 
 
-def _surround(means: np.ndarray, offsets: list[float]) -> np.ndarray:
-    """Draws at `offsets` around each posterior's mean, which they leave unchanged."""
-    return means[:, None, :] + np.array(offsets)[None, :, None]  # (b, s, p)
-
-
-def test_a_candidate_whose_means_equal_the_references_gives_a_correlation_of_1() -> None:
-    means = np.random.default_rng(15).standard_normal((6, 2))  # (b, p)
-    candidate = _surround(means, [-2.0, 2.0])
-    reference = _surround(means, [-1.0, 0.0, 1.0])
-    assert marginals.correlation(candidate, reference) == pytest.approx([1.0, 1.0])
-
-
-def test_a_dataset_whose_reference_draws_are_all_nan_drops_out_of_the_correlation() -> None:
-    """The candidate's draws in that dataset are finite, as a network's output, and not read."""
-    rng = np.random.default_rng(16)
-    candidate = rng.standard_normal((5, 20, 3))  # (b, s, p)
-    reference = rng.standard_normal((5, 30, 3))  # (b, s', p)
-    absent = reference.copy()
-    absent[1, :, 2] = np.nan
-    correlations = marginals.correlation(candidate, absent)
-    held = [0, 2, 3, 4]
-    expected = marginals.correlation(candidate[held], reference[held])
-    np.testing.assert_allclose(correlations[2], expected[2])
-    np.testing.assert_allclose(correlations[:2], marginals.correlation(candidate, reference)[:2])
-
-
-@pytest.mark.filterwarnings('error')
-def test_a_parameter_in_fewer_than_2_datasets_gets_a_nan_correlation_without_a_warning() -> None:
-    """A padded batch often holds a parameter in 1 dataset or none, where r is undefined."""
-    rng = np.random.default_rng(17)
-    candidate = rng.standard_normal((2, 20, 3))  # (b, s, p)
-    reference = rng.standard_normal((2, 30, 3))  # (b, s', p)
-    reference[0, :, 1] = np.nan
-    reference[:, :, 2] = np.nan
-    correlations = marginals.correlation(candidate, reference)
-    np.testing.assert_array_equal(np.isnan(correlations), [False, True, True])
+# =====================================================================================
+# stored numbers
+# =====================================================================================
 
 
 WEIGHTINGS = [pytest.param('', id='unweighted'), pytest.param('_weighted', id='weighted')]
+
+
+@pytest.mark.parametrize('metric', PER_PARAMETER)
+def test_the_metrics_per_parameter_return_their_stored_numbers(
+    metric: Metric,
+) -> None:
+    """Release 0.1.0 scored C2ST's stored samples once (fixtures/stored.py), and release 0.6.0
+    the PIT distance's, so a change of their numbers fails before a minor release.
+    Sums differ between CPUs only in their last digits.
+    """
+    samples = np.load(FIXTURES / 'c2st.npz')
+    stored = np.load(FIXTURES / 'stored.npz')
+    scores = metric(samples['candidate'][None], samples['reference'][None])
+    assert scores[0] == pytest.approx(stored[metric.__name__], rel=1e-12)
 
 
 @pytest.mark.parametrize('suffix', WEIGHTINGS)
