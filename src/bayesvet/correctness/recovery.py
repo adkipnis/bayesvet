@@ -1,9 +1,9 @@
 """recovery.py defines functions to check how close a method's posteriors lie to the ground truth.
 
-Each recovery method is based on a point estimate from the posterior. We call the (posterior) error
-the difference between the posterior mean m_i and the ground truth θ*_i of dataset i.
-Each recovery method optionally takes weights from importance sampling.
-For the posterior SD, we use ddof=1.
+Each metric reads each posterior's mean, its SD or both, from `summaries`.
+We call the (posterior) error the difference between the posterior mean m_i and the ground truth
+θ*_i of dataset i.
+Each metric optionally takes weights (e.g. from importance sampling).
 
 contents:
 ---------
@@ -20,7 +20,7 @@ from __future__ import annotations
 import numpy as np
 
 from bayesvet.summaries import measure_mean, measure_moments
-from bayesvet.utils import correlate, find_absent_in_targets, mask_absent
+from bayesvet.utils import correlate, find_absent_in_targets
 
 # =====================================================================================
 # scores across datasets
@@ -32,11 +32,12 @@ def bias(
     ground_truth: np.ndarray,  # (b, p)
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
-    """The posterior error against the ground truth, averaged across datasets in the parameter's
-    units.
+    """Returns the posterior error against the ground truth in the parameter's units,
+    averaged across datasets.
     It is positive for a method that overestimates the ground truth and negative for one that
     underestimates it.
     Errors of opposite sign cancel.
+    A parameter in no dataset gets a NaN bias.
 
     bias = 1/N Σ_i (m_i - θ*_i), with N the datasets that hold the parameter.
     """
@@ -49,9 +50,10 @@ def rmse(
     ground_truth: np.ndarray,  # (b, p)
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
-    """The squared posterior error, as a root mean across datasets.
+    """Returns the root mean of the squared posterior errors across datasets.
     It is 0 for a method whose posterior means hit the ground truth.
     Unlike in the bias, errors of opposite sign do not cancel.
+    A parameter in no dataset gets a NaN RMSE.
 
     RMSE = √(1/N Σ_i (m_i - θ*_i)²), with N the datasets that hold the parameter.
     """
@@ -64,7 +66,7 @@ def nrmse(
     ground_truth: np.ndarray,  # (b, p)
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
-    """The RMSE in units of the ground truth's SD across datasets.
+    """Returns the RMSE in units of the ground truth's SD across datasets.
     It is 0 for a method whose posterior means hit the ground truth and about 1 for one that always
     guesses the ground truth's average.
     A parameter in fewer than 2 datasets gets a NaN NRMSE.
@@ -73,8 +75,9 @@ def nrmse(
     and N the datasets that hold the parameter.
     """
     root_mean_square = rmse(draws, ground_truth, weights)  # (p,)
-    # the SD with ddof=1 needs 2 datasets, and numpy warns below that
-    spread = _count_held(ground_truth) >= 2  # (p,)
+    datasets = np.count_nonzero(~np.isnan(ground_truth), axis=0)  # (p,)
+    # the SD with ddof=1 needs at least 2 datasets (numpy warns otherwise)
+    spread = datasets >= 2  # (p,)
     truth_sds = np.full(ground_truth.shape[1], np.nan)  # (p,)
     truth_sds[spread] = np.nanstd(ground_truth.compress(spread, axis=1), axis=0, ddof=1)
     return root_mean_square / truth_sds  # (p,)
@@ -85,14 +88,14 @@ def correlation(
     ground_truth: np.ndarray,  # (b, p)
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
-    """Pearson's r of the posterior means and the ground truth across datasets.
+    """Returns Pearson's r of the posterior means and the ground truth across datasets.
     It is 1 for a method whose posterior means order and space the datasets as the ground truth
     does (whatever their shift or scale) and near 0 for one whose posterior means are unrelated
     to it.
     A parameter in fewer than 2 datasets gets a NaN correlation.
 
-    r = Σ_i (m_i - m̄)(θ*_i - θ̄*) / √(Σ_i (m_i - m̄)² Σ_i (θ*_i - θ̄*)²), with m̄ and θ̄* the means of
-    the posterior means and of the ground truth.
+    r = Σ_i (m_i - m̄)(θ*_i - θ̄*) / √(Σ_i (m_i - m̄)² · Σ_i (θ*_i - θ̄*)²),
+    with m̄ and θ̄* the means of the posterior means and of the ground truth.
     """
     absent = find_absent_in_targets(ground_truth)  # (b, p)
     means = measure_mean(draws, weights, absent)  # (b, p)
@@ -110,7 +113,7 @@ def z_score(
     ground_truth: np.ndarray,  # (b, p)
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
-    """The posterior error, in units of the posterior SD (Schad et al., 2021).
+    """Returns the posterior error in units of the posterior SD (Schad et al., 2021).
     It is 0 for a posterior whose mean hits the ground truth and far from 0 for one that is
     confidently wrong.
     An absent parameter gets a NaN z-score.
@@ -129,7 +132,8 @@ def contraction(
     prior_variances: np.ndarray,  # (b, p)
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
-    """The relative reduction in variance from the prior to the posterior (Schad et al., 2021).
+    """Returns the relative reduction in variance from the prior to the posterior
+    (Schad et al., 2021).
     It is 1 for a posterior that collapses to a point, 0 for one as wide as the prior and negative
     for one wider than the prior.
     Each dataset has a prior variance of its own, since priors may differ across datasets.
@@ -144,8 +148,7 @@ def contraction(
         raise ValueError('a prior variance of a present parameter is not positive and finite')
     _, sds = measure_moments(draws, weights, absent)  # (b, p)
     variances = sds**2  # (b, p)
-    contractions = 1 - variances / prior_variances  # (b, p)
-    return mask_absent(contractions, ground_truth)  # (b, p)
+    return 1 - variances / prior_variances  # (b, p)
 
 
 # =====================================================================================
@@ -162,15 +165,11 @@ def _measure_errors(
     return means - ground_truth  # (b, p)
 
 
-def _count_held(values: np.ndarray) -> np.ndarray:
-    return np.count_nonzero(~np.isnan(values), axis=0)  # (p,)
-
-
 def _average_held(values: np.ndarray) -> np.ndarray:
-    """Averages each parameter over the datasets that hold it, NaN where none does,
-    since numpy warns on an empty mean.
+    """Returns each parameter's mean over the datasets that hold it, NaN where none does
+    (numpy warns on an empty mean).
     """
-    held = _count_held(values) >= 1  # (p,)
+    held = np.any(~np.isnan(values), axis=0)  # (p,)
     averages = np.full(values.shape[1], np.nan)  # (p,)
     # compress keeps the C order, so the means match those over all parameters bitwise
     averages[held] = np.nanmean(values.compress(held, axis=1), axis=0)
