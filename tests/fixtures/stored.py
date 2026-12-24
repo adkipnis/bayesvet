@@ -182,7 +182,7 @@ def score_predictives(
     pits = prediction.pit(replications, outcomes, np.random.default_rng(SEED), weights)
     return {
         'prediction_nll': prediction.nll(log_likelihood, weights),
-        'prediction_elpd': prediction.elpd(log_likelihood, weights),
+        'prediction_lpd': prediction.lpd(log_likelihood, weights),
         'prediction_loo_nll': left_out.nll,
         'prediction_loo_elpd': left_out.elpd,
         'prediction_loo_khat': left_out.khat,

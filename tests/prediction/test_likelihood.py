@@ -1,4 +1,4 @@
-"""The likelihood module's seams: the NLL, the ELPD and PSIS-LOO, each on the pointwise
+"""The likelihood module's seams: the NLL, the LPD and PSIS-LOO, each on the pointwise
 log-likelihood of b datasets, and the log-sum-exp they share.
 """
 
@@ -46,7 +46,7 @@ def _loo_elpd(
 
 SCORES = [
     pytest.param(prediction.nll, id='nll'),
-    pytest.param(prediction.elpd, id='elpd'),
+    pytest.param(prediction.lpd, id='lpd'),
     pytest.param(_loo_elpd, id='loo'),
 ]
 
@@ -58,15 +58,15 @@ HAND_PRODUCTS = [
 
 
 @pytest.mark.parametrize(('weights', 'product'), HAND_PRODUCTS)
-def test_nll_and_elpd_of_two_draws_match_their_values_worked_by_hand(
+def test_nll_and_lpd_of_two_draws_match_their_values_worked_by_hand(
     weights: np.ndarray | None, product: float
 ) -> None:
-    """The product of the outcomes' mean densities gives the NLL -(log product)/2 and the ELPD
+    """The product of the outcomes' mean densities gives the NLL -(log product)/2 and the LPD
     log product. Weights 1 and 3 enter normalized, as 0.25 and 0.75.
     """
     log_likelihood = np.log(DENSITIES)
     assert prediction.nll(log_likelihood, weights) == pytest.approx([-np.log(product) / 2])
-    assert prediction.elpd(log_likelihood, weights) == pytest.approx([np.log(product)])
+    assert prediction.lpd(log_likelihood, weights) == pytest.approx([np.log(product)])
 
 
 def test_the_loo_elpd_of_a_conjugate_gaussian_model_lies_near_its_exact_value() -> None:
@@ -136,12 +136,12 @@ def test_an_invalid_log_likelihood_or_weight_raises(score, where, value, message
         score(log_likelihood, weights)
 
 
-def test_a_log_likelihood_of_minus_inf_scores_as_a_density_of_0_in_nll_and_elpd() -> None:
+def test_a_log_likelihood_of_minus_inf_scores_as_a_density_of_0_in_nll_and_lpd() -> None:
     """Draw 0 gives outcome 0 the density 0, so the mean densities are 0.2 and 0.4."""
     log_likelihood = np.log(DENSITIES)
     log_likelihood[0, 0, 0] = -np.inf
     assert prediction.nll(log_likelihood) == pytest.approx([-np.log(0.08) / 2])
-    assert prediction.elpd(log_likelihood) == pytest.approx([np.log(0.08)])
+    assert prediction.lpd(log_likelihood) == pytest.approx([np.log(0.08)])
 
 
 @pytest.mark.parametrize(
@@ -358,7 +358,7 @@ def test_the_scores_return_their_stored_numbers(suffix: str) -> None:
     left_out = prediction.loo(log_likelihood, weights)
     scores = {
         'nll': prediction.nll(log_likelihood, weights),
-        'elpd': prediction.elpd(log_likelihood, weights),
+        'lpd': prediction.lpd(log_likelihood, weights),
         'loo_nll': left_out.nll,
         'loo_elpd': left_out.elpd,
         'loo_khat': left_out.khat,
