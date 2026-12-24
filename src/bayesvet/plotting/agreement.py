@@ -152,8 +152,8 @@ def marginal(
     grid = np.sort(np.concatenate([candidate_scaled, reference_scaled]))  # (s + s',)
     candidate_steps = normalize_weights(weights, candidate.shape)  # (s,)
     reference_steps = normalize_weights(None, reference.shape)  # (s',)
-    candidate_ecdf = _read_ecdf(candidate_scaled, candidate_steps, grid)  # (s + s',)
-    reference_ecdf = _read_ecdf(reference_scaled, reference_steps, grid)  # (s + s',)
+    candidate_ecdf = _compute_ecdf(candidate_scaled, candidate_steps, grid)  # (s + s',)
+    reference_ecdf = _compute_ecdf(reference_scaled, reference_steps, grid)  # (s + s',)
     ax.fill_between(
         grid, candidate_ecdf, reference_ecdf, step='post', color='crimson', alpha=0.25, linewidth=0
     )
@@ -167,7 +167,7 @@ def marginal(
     look.annotate(ax, annotations, corner)
 
 
-def _read_ecdf(
+def _compute_ecdf(
     draws: np.ndarray,  # (s,)
     steps: np.ndarray,  # (s,)
     grid: np.ndarray,  # (g,)

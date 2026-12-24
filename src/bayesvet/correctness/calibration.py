@@ -44,7 +44,7 @@ import numpy as np
 from scipy.stats import binom
 
 from bayesvet.summaries import measure_mean
-from bayesvet.utils import find_absent_in_targets, mask_absent, read_ecdf, split_chunks
+from bayesvet.utils import compute_ecdf, find_absent_in_targets, mask_absent, split_chunks
 
 # the rounding margin, under which a rank on an interval's edge counts as inside
 EDGE_TOLERANCE = 1e-9
@@ -125,7 +125,7 @@ def simultaneous_bands(
     grid = _build_grid(s)  # (g,)
     datasets = np.sum(~np.isnan(ranks), axis=0)  # (p,)
     # a parameter absent from every dataset gets no ECDF and no bands
-    ecdf = read_ecdf(ranks, grid)  # (g, p)
+    ecdf = compute_ecdf(ranks, grid)  # (g, p)
     gamma = np.full(len(datasets), np.nan)  # (p,)
     lower = np.full_like(ecdf, np.nan)  # (g, p)
     upper = np.full_like(ecdf, np.nan)  # (g, p)

@@ -11,13 +11,13 @@ log_normalize_weights    takes the log of each posterior's normalized weights
 correlate                returns Pearson's r over the datasets where neither value is NaN
 find_absent_in_targets   finds the absent parameters or outcomes and raises on an infinite one
 find_absent_in_draws     finds the absent parameters, where every draw is NaN
-refuse_non_finite        raises on a present parameter's non-finite sum or mean of draws
+refuse_non_finite        raises on a present parameter's non-finite sum over draws
 refuse_invalid           raises on a non-finite draw of a present value or an infinite target
 refuse_different_shapes  raises on a candidate and a reference of different datasets or parameters
 mask_absent              sets a score to NaN wherever its parameter or outcome is absent
 sum_present              sums each dataset's scores over its present outcomes
 average_present          averages each dataset's scores over its present outcomes
-read_ecdf                reads the share of each column's values at or below each grid point
+compute_ecdf             computes the share of each column's values at or below each grid point
 """
 
 from __future__ import annotations
@@ -36,8 +36,8 @@ CHUNK_VALUES = 2**20
 
 
 def split_chunks(count: int, size: int) -> list[slice]:
-    """Returns the slices that split `count` datasets, parameters or outcomes of `size` values
-    each into chunks of at most `CHUNK_VALUES` values, or of one item if it alone holds more.
+    """Returns the slices that split `count` items of `size` values each into chunks
+    of at most `CHUNK_VALUES` values (or of one item if it holds more on its own).
     """
     chunk = max(1, CHUNK_VALUES // max(1, size))
     slices = []
@@ -89,14 +89,14 @@ def correlate(
     estimates: np.ndarray,  # (b, p)
     targets: np.ndarray,  # (b, p)
 ) -> np.ndarray:
-    """Returns Pearson's r of the estimates and the targets over the datasets where neither is
-    NaN, NaN for a parameter in fewer than 2 such datasets.
+    """Returns the Pearson correlation over datasets between `estimates` and `targets`.
+    Requires presence in at least 2 datasets, otherwise NaN for that parameter.
     """
     present = ~np.isnan(estimates) & ~np.isnan(targets)  # (b, p)
     correlations = np.full(estimates.shape[1], np.nan)  # (p,)
     for parameter in range(estimates.shape[1]):
         rows = present[:, parameter]
-        # r needs 2 datasets, and scipy raises below that
+        # r needs at least 2 datasets (scipy raises otherwise)
         if np.count_nonzero(rows) < 2:
             continue
         result = pearsonr(estimates[rows, parameter], targets[rows, parameter])
@@ -141,7 +141,7 @@ def refuse_non_finite(
     values: np.ndarray,  # (..., p)
     absent: np.ndarray,  # (..., p)
 ) -> None:
-    """Raises if a present parameter's sum or mean over its draws is not finite."""
+    """Raises if a present parameter's sum over its draws would be non-finite."""
     if not np.all(np.isfinite(values) | absent):
         raise ValueError('a draw of a present parameter or outcome is not finite')
 
@@ -201,21 +201,23 @@ def average_present(
 # =====================================================================================
 
 
-def read_ecdf(
+def compute_ecdf(
     values: np.ndarray,  # (b, p)
     grid: np.ndarray,  # (g,)
 ) -> np.ndarray:
-    """Returns the share of each column's present values at or below each point of the grid,
-    NaN for a column without a present value.
+    """Returns the share of each column's present `values` at or below each point of the `grid`.
+    Based on the eponymous function in ArviZ:
+    https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/ecdf_utils.py
     """
     p = values.shape[1]
     g = len(grid)
-    # np.sort puts NaN last, above every point
-    ordered = np.sort(values, axis=0)  # (b, p)
     positions = np.empty((g, p))
-    for column in range(p):
-        positions[:, column] = np.searchsorted(ordered[:, column], grid, side='right')
     counts = np.count_nonzero(~np.isnan(values), axis=0)  # (p,)
+    # sort each column separately. np.sort puts NaN at the tail (above all numeric values)
+    ordered = np.sort(values, axis=0)  # (b, p)
+    for column in range(p):
+        # get each `grid` point's position if it were inserted in `ordered`
+        positions[:, column] = np.searchsorted(ordered[:, column], grid, side='right')
     # a column without a present value gets 0 / 0, i.e. no ECDF
     with np.errstate(invalid='ignore'):
         return positions / counts  # (g, p)

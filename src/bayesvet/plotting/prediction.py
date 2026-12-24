@@ -19,7 +19,7 @@ from matplotlib.axes import Axes
 from bayesvet import correctness, prediction, summaries
 from bayesvet.plotting import look
 from bayesvet.plotting.correctness import coverage
-from bayesvet.utils import find_absent_in_targets, read_ecdf
+from bayesvet.utils import compute_ecdf, find_absent_in_targets
 
 # =====================================================================================
 # probability integral transform
@@ -45,7 +45,7 @@ def predictive_pit(
     uniform's CDF unless `delta=False`. A caller pools a batch as `pit.reshape(1, -1)`.
     """
     # no bands, since the PITs of one dataset share one posterior and are dependent
-    ecdf = read_ecdf(pit.T, _GRID)  # (g, b)
+    ecdf = compute_ecdf(pit.T, _GRID)  # (g, b)
     look.draw_ecdf(ax, _GRID, ecdf, names, delta)
     look.annotate(ax, annotations, corner)
 
