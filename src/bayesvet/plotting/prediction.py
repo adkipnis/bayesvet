@@ -5,8 +5,8 @@ scores it is given.
 
 contents:
 ---------
-predictive_pit_from_scores     plots the ECDF of each row's PITs
-predictive_pit                 scores and plots the PITs of all outcomes pooled
+predictive_pit_from_scores     plots the ECDF of each dataset's PITs
+predictive_pit                 scores and plots the ECDF of the PITs of all outcomes pooled
 predictive_coverage            scores and plots the coverage of all outcomes pooled
 predictive_check_from_scores   plots each dataset's statistic against its predictive interval
 predictive_check               scores and plots each dataset's statistic against its interval
@@ -26,11 +26,11 @@ from bayesvet.utils import compute_ecdf, find_absent_in_targets
 # probability integral transform
 # =====================================================================================
 
-# the points on which the ECDF of the PITs is read, as `posterior_pit` reads at most 999 grid points, so
-# that the line of a pooled batch keeps 999 points in a PDF
+# the points on which the ECDF of the PITs is read, as `posterior_pit` reads at most 999,
+# so that the line of a pooled batch keeps 999 points in a PDF
 _GRID = np.arange(1, 1000) / 1000  # (g,)
 
-# the name of the one row that pools the outcomes of every dataset
+# the name of the one line that pools the outcomes of every dataset
 _POOLED = 'all outcomes'
 
 
@@ -42,8 +42,8 @@ def predictive_pit_from_scores(
     delta: bool = True,
     corner: look.Corner = 'upper left',
 ) -> None:
-    """Plots the ECDF of each row's PITs (e.g. a dataset's outcomes), as its difference from the
-    uniform's CDF unless `delta=False`. A caller pools a batch as `pit.reshape(1, -1)`.
+    """Plots the ECDF of each dataset's PITs. Shows the difference from the CDF of the uniform
+    distribution unless `delta=False`. A caller pools a batch as `pit.reshape(1, -1)`.
     """
     # no bands, since the PITs of one dataset share one posterior and are dependent
     ecdf = compute_ecdf(pit.T, _GRID)  # (g, b)
@@ -99,18 +99,16 @@ def predictive_check_from_scores(
     """Plots each dataset's observed statistic against its predictive interval (e.g. from
     `summaries.measure_intervals` on the replicated statistics), sorted by the observed value.
     """
-    # a NaN marks an absent statistic, whose dataset is left out, and the datasets kept are
-    # sorted by their observed value
+    # a NaN marks an absent statistic or interval, whose dataset is left out
     complete = np.flatnonzero(~np.isnan(observed) & ~np.isnan(lower) & ~np.isnan(upper))
     order = complete[np.argsort(observed[complete])]
     positions = np.arange(len(order))
     observed = observed[order]
     lower = lower[order]
     upper = upper[order]
-    # a value on its interval's edge counts as inside, as in prediction's coverage
-    outside = (observed < lower) | (observed > upper)
-    # thin bars stay apart at a few hundred datasets, and the misses are plotted larger, above the
-    # values inside, so they stand out
+    outside = _find_outside(observed, lower, upper)
+    # thin bars stay apart at a few hundred datasets, and the values outside are plotted larger,
+    # above those inside, so they stand out
     ax.vlines(positions, lower, upper, color='0.75', linewidth=0.8, label='Interval')
     ax.scatter(
         positions[~outside],
@@ -140,18 +138,24 @@ def predictive_check(
     observed: np.ndarray,  # (b,), the statistic of the outcomes
     weights: np.ndarray | None = None,  # (b, s)
     statistic: str = 'Statistic',
+    level: float = 0.95,
 ) -> None:
-    """Plots each dataset's observed statistic against the 95% interval of its replicated values,
-    with the share of datasets outside and the mean predictive p-value.
+    """Plots each dataset's observed statistic against the interval of its replicated values at
+    the given `level`, with the share outside it and the predictive p-value averaged over the
+    datasets with a statistic.
     """
     # the scores take a statistic as the last axis
     replicated_statistics = replicated[..., None]  # (b, s, 1)
     observed_statistics = observed[:, None]  # (b, 1)
     # a dataset without its statistic is NaN, which the plot and the scores leave out
     absent = find_absent_in_targets(observed_statistics)  # (b, 1)
-    lower, upper = summaries.measure_intervals(replicated_statistics, 0.95, weights, absent)
-    outside = (observed < lower[:, 0]) | (observed > upper[:, 0])  # (b,)
-    p_values = prediction.predictive_p_value(replicated_statistics, observed_statistics, weights)
+    lower, upper = summaries.measure_intervals(
+        replicated_statistics, level, weights, absent
+    )  # (b, 1) each
+    outside = _find_outside(observed, lower[:, 0], upper[:, 0])  # (b,)
+    p_values = prediction.predictive_p_value(
+        replicated_statistics, observed_statistics, weights
+    )  # (b, 1)
     annotations = {
         'outside': float(np.mean(outside[~absent[:, 0]])),
         'p-value': float(np.nanmean(p_values)),
@@ -170,7 +174,17 @@ def _pool_pit(
     rng: np.random.Generator,
     weights: np.ndarray | None,  # (b, s)
 ) -> np.ndarray:
-    """The PITs of all outcomes as one row, so that a batch of many datasets is plotted as one
-    line.
+    """Returns the PITs of all outcomes pooled as one dataset, so that a batch of many datasets
+    is plotted as one line.
     """
     return prediction.pit(replications, outcomes, rng, weights).reshape(1, -1)  # (1, b · n)
+
+
+def _find_outside(
+    observed: np.ndarray,  # (b,)
+    lower: np.ndarray,  # (b,)
+    upper: np.ndarray,  # (b,)
+) -> np.ndarray:
+    """Returns which observed values fall outside their interval."""
+    # a value on its interval's edge counts as inside, as in prediction's coverage
+    return (observed < lower) | (observed > upper)  # (b,)

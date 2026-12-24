@@ -108,7 +108,7 @@ def _read_legend(ax: Axes) -> list[tuple[str, str]]:
 
 
 @pytest.mark.parametrize('plot', NAMED)
-def test_the_names_label_the_present_parameters_or_rows_each_in_its_own_color(
+def test_the_names_label_the_present_parameters_or_datasets_each_in_its_own_color(
     ax: Axes, plot
 ) -> None:
     """The color follows a parameter's index, not the order of plotting, so a parameter keeps one

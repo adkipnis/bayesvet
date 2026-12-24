@@ -52,7 +52,7 @@ DELTA = [
 
 
 @pytest.mark.parametrize('delta', DELTA)
-def test_predictive_pit_from_scores_plots_the_ecdf_of_each_row(ax: Axes, delta: bool) -> None:
+def test_predictive_pit_from_scores_plots_the_ecdf_of_each_dataset(ax: Axes, delta: bool) -> None:
     pit = np.array([[0.25, 0.75, 0.5], [0.9, 0.1, 0.5]])  # (b, n)
     plotting.predictive_pit_from_scores(ax, pit, delta=delta)
     lines = _read_lines(ax)
@@ -63,11 +63,11 @@ def test_predictive_pit_from_scores_plots_the_ecdf_of_each_row(ax: Axes, delta: 
         np.testing.assert_allclose(points[:, 1], _step(x, jumps) - shift)
 
 
-def test_predictive_pit_from_scores_leaves_out_an_absent_outcome_and_a_row_without_outcomes(
+def test_predictive_pit_from_scores_leaves_out_an_absent_outcome_and_a_dataset_without_outcomes(
     ax: Axes,
 ) -> None:
-    """A padded batch marks an absent outcome by a NaN PIT, so row 0 still reaches 1 over its two
-    outcomes and row 1, which holds none, has no line.
+    """A padded batch marks an absent outcome by a NaN PIT, so dataset 0 still reaches 1 over its
+    two outcomes and dataset 1, which holds none, has no line.
     """
     pit = np.array([[0.25, np.nan, 0.75], [np.nan, np.nan, np.nan]])  # (b, n)
     plotting.predictive_pit_from_scores(ax, pit, delta=False)
