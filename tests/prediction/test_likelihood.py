@@ -162,15 +162,18 @@ def test_a_log_likelihood_of_minus_inf_in_a_draw_of_positive_weight_raises_in_lo
 
 
 @pytest.mark.parametrize('score', SCORES)
-def test_a_log_likelihood_of_minus_inf_in_a_draw_of_weight_0_leaves_the_scores_finite(
+def test_a_log_likelihood_of_minus_inf_in_a_draw_of_weight_0_leaves_the_scores_unchanged(
     score,
 ) -> None:
     """A weight of 0 drops its draw, whatever its log-likelihood."""
     log_likelihood, _ = _simulate_gaussian(draws=100)
-    log_likelihood[0, 5, 3] = -np.inf
+    spoiled = log_likelihood.copy()
+    spoiled[0, 5, 3] = -np.inf
     weights = np.ones((2, 100))  # (b, s)
     weights[0, 5] = 0.0
-    assert np.all(np.isfinite(score(log_likelihood, weights, pointwise=True)))
+    np.testing.assert_array_equal(
+        score(spoiled, weights, pointwise=True), score(log_likelihood, weights, pointwise=True)
+    )
 
 
 def test_fewer_than_30_draws_raise_in_loo() -> None:
@@ -348,9 +351,8 @@ def test_chunks_of_columns_give_the_log_sum_exp_of_one_chunk(monkeypatch) -> Non
     'suffix', [pytest.param('', id='unweighted'), pytest.param('_weighted', id='weighted')]
 )
 def test_the_scores_return_their_stored_numbers(suffix: str) -> None:
-    """Release 0.3.0 scored the stored log-likelihood once (fixtures/stored.py),
-    so a change of its numbers fails before a minor release.
-    Sums differ between CPUs only in their last digits.
+    """Release 0.3.0 scored the stored log-likelihood once (fixtures/stored.py), so a change of its
+    numbers fails before a minor release. Sums differ between CPUs only in their last digits.
     """
     stored = np.load(FIXTURES / 'stored.npz')
     log_likelihood = stored['log_likelihood']
