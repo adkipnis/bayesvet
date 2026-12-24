@@ -51,7 +51,7 @@ Three rules keep the scores trustworthy:
   copied, and a function they inspired says so in a comment.
 - **Arrays in, numbers out, and plots of them:** `src/` knows no model, likelihood, prior or pass
   mark, and imports none of the packages that use BayesVet. A plot draws the arrays it is given and
-  computes no score of its own.
+  computes no score of its own, and its wrapper scores the draws first.
 
 ## License
 

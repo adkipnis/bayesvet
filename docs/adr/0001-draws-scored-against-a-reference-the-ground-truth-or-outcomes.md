@@ -228,6 +228,11 @@ parameter. W1 stays the metric that agreement recommends for a changed shape.
     still lists every required dependency.
   - Each plot draws the arrays it is given onto one matplotlib `Axes` and computes no score of its
     own. The posterior PIT plot draws the `Bands` that `simultaneous_bands` returns.
+  - Each plot has a wrapper (e.g. `plot_recovery` for `recovery`), which scores one method's
+    draws, weighted or not, with the panel and draws the scores through the plot. Its box averages
+    the scores over the parameters and leaves an absent one out. `plot_w1_distance` draws an
+    unweighted candidate beside its permutation null and a weighted one beside the random-split
+    null of the reference.
   - `bayesvet.summaries` is public. It returns each posterior's mean, SD and central credible
     interval, weighted or not.
   - The ECDF of the predictive PITs gets no band, since the PITs of one dataset share one
@@ -239,6 +244,9 @@ parameter. W1 stays the metric that agreement recommends for a changed shape.
   - arviz-plots 1.3.2 takes no precomputed bands, and its main removes its own. A (b, p) array
     also enters it only as an xarray `Dataset` with named dims.
   - A plot that recomputes from the draws cannot redraw a saved summary, whose draws are gone.
+  - A caller who scores the draws by hand writes the same steps again for every figure.
+  - The permutation null takes no weights, since a weighted candidate's draws are not
+    exchangeable with the reference's.
   - A recovery scatter needs the posterior means, which only a private helper returned.
   - arviz-plots 1.3.2 deprecates its band on the PIT for the same reason.
   - A density of the marginals needs a kernel density estimate, but the `kde` of arviz-stats 1.3.3
