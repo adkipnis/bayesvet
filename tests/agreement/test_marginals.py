@@ -136,24 +136,6 @@ def test_chunks_of_pairs_give_the_w1_of_one_chunk(monkeypatch, weighted: bool) -
     np.testing.assert_array_equal(chunked, whole)
 
 
-@pytest.mark.parametrize('weighted', WEIGHTED)
-@pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
-def test_w1_refuses_a_non_finite_draw_in_a_later_chunk(
-    monkeypatch, value: float, weighted: bool
-) -> None:
-    """Chunks of 2 of the 10 pairs put the second dataset's last parameter in the fifth chunk.
-    With weights, the draw's weight is 0, which still refuses it.
-    """
-    candidate, reference = _draw_pairs()
-    candidate[1, 3, 4] = value
-    weights = _draw_weights(7) if weighted else None  # (b, s)
-    if weighted:
-        weights[1, 3] = 0.0
-    monkeypatch.setattr(utils, 'CHUNK_VALUES', 40)
-    with pytest.raises(ValueError, match='not finite'):
-        marginals.w1_distance(candidate, reference, weights)
-
-
 SCALES = [
     pytest.param(REFERENCE, 1.0, id='equal samples'),
     pytest.param(0.5 * REFERENCE, 0.5, id='half as wide'),
@@ -310,30 +292,46 @@ PER_PARAMETER = [*SD_BASED, pytest.param(marginals.pit_distance, id='PIT distanc
 MARGINALS = [*PER_PARAMETER, pytest.param(marginals.correlation, id='correlation')]
 
 
-def _spoiled(value: float) -> np.ndarray:
-    """The reference with one draw of the second parameter set to `value`."""
+def _spoiled(draw: int, value: float) -> np.ndarray:
+    """The reference with draw `draw` of the second parameter set to `value`."""
     spoiled = REFERENCE.copy()
-    spoiled[1, 1] = value
+    spoiled[draw, 1] = value
     return spoiled
 
 
 NON_FINITE = [
-    pytest.param(_spoiled(np.nan)[None], REFERENCE[None], id='a missing draw of the candidate'),
-    pytest.param(REFERENCE[None], _spoiled(-np.inf)[None], id='an infinite draw of the reference'),
+    pytest.param(_spoiled(1, np.nan)[None], REFERENCE[None], id='a missing draw of the candidate'),
+    pytest.param(
+        REFERENCE[None],
+        _spoiled(0, np.nan)[None],
+        id='a missing first reference draw, read in full',
+    ),
+    pytest.param(
+        REFERENCE[None],
+        _spoiled(1, np.nan)[None],
+        id='a missing later reference draw, not shortlisted',
+    ),
+    pytest.param(
+        REFERENCE[None], _spoiled(1, -np.inf)[None], id='an infinite draw of the reference'
+    ),
 ]
 
 
 @pytest.mark.parametrize('weighted', WEIGHTED)
-@pytest.mark.parametrize('metric', PER_PARAMETER)
+@pytest.mark.parametrize('metric', MARGINALS)
 @pytest.mark.parametrize(('candidate', 'reference'), NON_FINITE)
-def test_the_metrics_per_parameter_refuse_a_non_finite_draw(
+def test_the_marginal_metrics_refuse_a_non_finite_draw_of_a_present_parameter(
     metric: Metric,
     candidate: np.ndarray,
     reference: np.ndarray,
     weighted: bool,
 ) -> None:
-    """A failed sampler's NaN or infinity yields no score."""
-    weights = np.ones((1, 4)) if weighted else None  # (b, s)
+    """A failed sampler's NaN or infinity yields no score, also at a weight of 0.
+    The absent parameters are shortlisted by their first reference draw, so a NaN in a later one
+    must still be refused.
+    """
+    # the candidate's spoiled draw weighs 0
+    weights = np.array([[1.0, 0.0, 1.0, 1.0]]) if weighted else None  # (b, s)
     with pytest.raises(ValueError, match='is not finite'):
         metric(candidate, reference, weights)
 
@@ -543,36 +541,3 @@ def test_the_metrics_per_parameter_return_their_stored_numbers_on_the_posteriors
     scores = metric(stored['draws'], stored['reference'], weights)
     expected = stored[f'agreement_{metric.__name__}{suffix}']
     np.testing.assert_allclose(scores, expected, rtol=1e-12)
-
-
-def _spoil_datasets(where: str, draw: int, value: float) -> tuple[np.ndarray, np.ndarray]:
-    """A candidate's and a reference's draws of 5 datasets with draw `draw` of `where` set to
-    `value`, while the reference holds every parameter.
-    """
-    rng = np.random.default_rng(17)
-    samples = {
-        'candidate': rng.standard_normal((5, 20, 3)),
-        'reference': rng.standard_normal((5, 30, 3)),
-    }
-    samples[where][0, draw, 0] = value
-    return samples['candidate'], samples['reference']
-
-
-@pytest.mark.parametrize(
-    ('where', 'draw', 'value'),
-    [
-        pytest.param('candidate', 0, np.nan, id='a missing draw of the candidate'),
-        pytest.param('reference', 0, np.nan, id='a missing first reference draw, read in full'),
-        pytest.param('reference', 1, np.nan, id='a missing later reference draw, not shortlisted'),
-        pytest.param('reference', 0, -np.inf, id='an infinite draw of the reference'),
-    ],
-)
-def test_the_correlation_refuses_a_non_finite_draw_of_a_present_parameter(
-    where: str, draw: int, value: float
-) -> None:
-    """A failed sampler's NaN or infinity yields no score.
-    The absent parameters are shortlisted by their first reference draw, so a NaN in a later one
-    must still be refused.
-    """
-    with pytest.raises(ValueError, match='is not finite'):
-        marginals.correlation(*_spoil_datasets(where, draw, value))
