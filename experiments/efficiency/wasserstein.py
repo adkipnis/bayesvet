@@ -20,7 +20,7 @@ import numpy as np
 from scipy.stats import wasserstein_distance
 
 from bayesvet.agreement import marginals
-from bayesvet.utils import measure_mean, measure_moments
+from bayesvet.summaries import measure_mean, measure_moments
 
 KINDS = ['exact', 'tied']
 # the candidate's 1,000 draws against the reference's 4,000 or its first 1,000

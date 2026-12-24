@@ -22,13 +22,8 @@ import efficiency
 import numpy as np
 from scipy.stats import wasserstein_distance
 
-from bayesvet.utils import (
-    find_absent_in_draws,
-    measure_mean,
-    measure_moments,
-    normalize_weights,
-    split_chunks,
-)
+from bayesvet.summaries import measure_mean, measure_moments
+from bayesvet.utils import find_absent_in_draws, normalize_weights, split_chunks
 
 KINDS = ['exact', 'weighted', 'tied']
 # the candidate's 1,000 draws against the reference's 4,000 or its first 1,000

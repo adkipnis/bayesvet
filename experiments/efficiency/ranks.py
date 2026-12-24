@@ -16,7 +16,8 @@ import efficiency
 import numpy as np
 
 from bayesvet.correctness import calibration
-from bayesvet.utils import mask_absent, measure_mean, refuse_invalid
+from bayesvet.summaries import measure_mean
+from bayesvet.utils import mask_absent, refuse_invalid
 
 KINDS = efficiency.POSTERIOR_KINDS
 SETUP = {**efficiency.SETUP, **efficiency.POSTERIOR_SETUP, 'kinds': KINDS}
