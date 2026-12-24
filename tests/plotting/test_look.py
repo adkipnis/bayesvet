@@ -1,6 +1,6 @@
-"""The look's seams: every public plot labels its parameters or rows by the names given, writes
-only the scores given, and sets its look on its own Axes, never through matplotlib's global
-rcParams, so a caller's other figures keep theirs.
+"""The look's seams: every public plot labels its parameters or rows by the names given, each in
+the color of its index, writes only the scores given, and sets its look on its own Axes, never
+through matplotlib's global rcParams, so a caller's other figures keep theirs.
 """
 
 from __future__ import annotations
@@ -9,6 +9,8 @@ import matplotlib
 import numpy as np
 import pytest
 from matplotlib.axes import Axes
+from matplotlib.colors import to_hex
+from matplotlib.lines import Line2D
 
 from bayesvet import correctness, plotting
 
@@ -17,12 +19,12 @@ LEVELS = np.array([0.5, 0.9])  # (l,)
 # =====================================================================================
 # the cells
 # =====================================================================================
-# each draws four parameters or rows, the last absent from every dataset
+# each draws four parameters or rows, the first absent from every dataset
 
 
 def _draw_posterior_pit(ax: Axes, **options) -> None:
     ranks = np.random.default_rng(0).random((20, 4))  # (b, p)
-    ranks[:, 3] = np.nan
+    ranks[:, 0] = np.nan
     bands = correctness.simultaneous_bands(ranks, 99, np.random.default_rng(1))
     plotting.posterior_pit(ax, bands, **options)
 
@@ -30,14 +32,14 @@ def _draw_posterior_pit(ax: Axes, **options) -> None:
 def _draw_coverage(ax: Axes, **options) -> None:
     """Calibrated coverage."""
     shares = np.tile(LEVELS[:, None], (1, 4))  # (l, p)
-    shares[:, 3] = np.nan
+    shares[:, 0] = np.nan
     plotting.coverage(ax, shares, LEVELS, **options)
 
 
 def _draw_recovery(ax: Axes, **options) -> None:
     """Perfect estimates."""
     ground_truth = np.random.default_rng(2).normal(size=(10, 4))  # (b, p)
-    ground_truth[:, 3] = np.nan
+    ground_truth[:, 0] = np.nan
     plotting.recovery(ax, ground_truth, ground_truth, **options)
 
 
@@ -46,15 +48,15 @@ def _draw_location_scale(ax: Axes, **options) -> None:
     rng = np.random.default_rng(3)
     bias = rng.normal(scale=0.1, size=(10, 4))  # (b, p)
     sigma_ratio = np.exp(rng.normal(scale=0.1, size=(10, 4)))  # (b, p)
-    bias[:, 3] = np.nan
-    sigma_ratio[:, 3] = np.nan
+    bias[:, 0] = np.nan
+    sigma_ratio[:, 0] = np.nan
     plotting.location_scale(ax, bias, sigma_ratio, **options)
 
 
 def _draw_distance(ax: Axes, **options) -> None:
     """Without a null, whose line takes its own label, not a name."""
     distances = np.random.default_rng(5).uniform(0.02, 0.1, size=(10, 4))  # (b, p)
-    distances[:, 3] = np.nan
+    distances[:, 0] = np.nan
     plotting.distance(ax, distances, **options)
 
 
@@ -66,7 +68,7 @@ def _draw_marginal(ax: Axes, **options) -> None:
 
 def _draw_predictive_pit(ax: Axes, **options) -> None:
     pit = np.random.default_rng(4).random((4, 30))  # (b, n)
-    pit[3] = np.nan
+    pit[0] = np.nan
     plotting.predictive_pit(ax, pit, **options)
 
 
@@ -91,11 +93,30 @@ CELLS = NAMED + [
 ]
 
 
+def _read_legend(ax: Axes) -> list[tuple[str, str]]:
+    """Each label with the color of its line or points, without their alpha."""
+    handles, labels = ax.get_legend_handles_labels()
+    legend = []
+    for handle, label in zip(handles, labels):
+        if isinstance(handle, Line2D):
+            color = handle.get_color()
+        else:
+            color = handle.get_facecolor()[0]
+        legend += [(label, to_hex(color))]
+    return legend
+
+
 @pytest.mark.parametrize('draw', NAMED)
-def test_the_names_label_the_present_parameters_or_rows(ax: Axes, draw) -> None:
+def test_the_names_label_the_present_parameters_or_rows_each_in_its_own_color(
+    ax: Axes, draw
+) -> None:
+    """The color follows a parameter's index, not the order of drawing, so a parameter keeps one
+    color in every cell of a grid, also where an earlier one is absent.
+    """
     draw(ax, names=['α', 'β₁', 'β₂', 'σ'])
-    _, labels = ax.get_legend_handles_labels()
-    assert labels == ['α', 'β₁', 'β₂']
+    tab10 = matplotlib.colormaps['tab10'].colors
+    expected = [('β₁', to_hex(tab10[1])), ('β₂', to_hex(tab10[2])), ('σ', to_hex(tab10[3]))]
+    assert _read_legend(ax) == expected
 
 
 @pytest.mark.parametrize('draw', CELLS)
@@ -133,7 +154,7 @@ def test_the_box_sits_at_the_upper_left_by_default(ax: Axes, draw) -> None:
 
 @pytest.mark.parametrize('corner', ['upper left', 'upper right', 'lower left', 'lower right'])
 @pytest.mark.parametrize('draw', CELLS)
-def test_the_box_sits_in_the_corner_given(ax: Axes, draw, corner: str) -> None:
+def test_the_box_sits_in_the_specified_corner(ax: Axes, draw, corner: str) -> None:
     """No corner stays free in every cell, e.g. where a distance's steps run up both sides."""
     draw(ax, annotations={'error': 0.01}, corner=corner)
     assert _read_quarter(ax) == corner
