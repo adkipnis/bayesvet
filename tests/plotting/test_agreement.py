@@ -1,8 +1,12 @@
 """The seams of agreement's plots: what `location_scale` and `distance` draw on the Axes they are
 given, read back from its point sets, lines and axes.
+Each wrapper draws what the notebook's loop draws through the plot, weighted or not, and an
+absent value as if it were left out.
 """
 
 from __future__ import annotations
+
+from collections.abc import Callable
 
 import numpy as np
 import pytest
@@ -10,7 +14,79 @@ from matplotlib.axes import Axes
 from matplotlib.colors import same_color
 from matplotlib.text import Text
 
-from bayesvet import agreement, plotting
+from bayesvet import agreement, nulls, plotting
+
+
+def _build_samples() -> tuple[np.ndarray, np.ndarray]:
+    """A candidate's 40 draws and a reference's 50 of three parameters in 30 datasets, the
+    candidate shifted and narrowed.
+    """
+    rng = np.random.default_rng(20)
+    candidate = rng.normal(0.3, 0.8, size=(30, 40, 3))  # (b, s, p)
+    reference = rng.normal(size=(30, 50, 3))  # (b, s', p)
+    return candidate, reference
+
+
+WEIGHTS = [
+    pytest.param(None, id='unweighted'),
+    pytest.param(np.random.default_rng(21).exponential(size=(30, 40)), id='weighted'),
+]
+
+
+def _hold_some_datasets() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """One parameter absent from datasets 0 to 9 of a padded batch, with both samples NaN there,
+    and the datasets that hold it alone.
+    """
+    candidate, reference = _build_samples()
+    candidate = candidate[..., :1]  # (b, s, 1)
+    reference = reference[..., :1]  # (b, s', 1)
+    padding = np.arange(30)[:, None, None] < 10  # (b, 1, 1)
+    padded_candidate = np.where(padding, np.nan, candidate)  # (b, s, 1)
+    padded_reference = np.where(padding, np.nan, reference)  # (b, s', 1)
+    return padded_candidate, padded_reference, candidate[10:], reference[10:]
+
+
+def _hold_no_dataset() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """A fourth parameter absent from every dataset, and the three others alone."""
+    candidate, reference = _build_samples()
+    padded_candidate = np.concatenate([candidate, np.full((30, 40, 1), np.nan)], axis=2)
+    padded_reference = np.concatenate([reference, np.full((30, 50, 1), np.nan)], axis=2)
+    return padded_candidate, padded_reference, candidate, reference
+
+
+def _plot_w1_distance(ax: Axes, candidate: np.ndarray, reference: np.ndarray) -> None:
+    plotting.plot_w1_distance(ax, candidate, reference, np.random.default_rng(23))
+
+
+@pytest.mark.parametrize(
+    'plot',
+    [
+        pytest.param(plotting.plot_location_scale, id='location and scale'),
+        pytest.param(_plot_w1_distance, id='W1 distance'),
+    ],
+)
+@pytest.mark.parametrize(
+    'build',
+    [
+        pytest.param(_hold_some_datasets, id='absent from some datasets'),
+        pytest.param(_hold_no_dataset, id='absent from every dataset'),
+    ],
+)
+def test_a_wrapper_draws_an_absent_parameter_as_if_it_were_left_out(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_drawing: Callable[[Axes, Axes], None],
+    plot: Callable[[Axes, np.ndarray, np.ndarray], None],
+    build: Callable[[], tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
+) -> None:
+    """A padded batch marks a parameter a dataset lacks by a reference that is NaN in every draw,
+    and the medians over the datasets and their average over the parameters leave it out.
+    """
+    padded_candidate, padded_reference, candidate, reference = build()
+    plot(ax, padded_candidate, padded_reference)
+    plot(expected_ax, candidate, reference)
+    assert_same_drawing(ax, expected_ax)
+
 
 # =====================================================================================
 # location and scale
@@ -60,6 +136,25 @@ def test_location_scale_names_its_scores_on_its_axes(ax: Axes) -> None:
     plotting.location_scale(ax, np.zeros((2, 1)), np.ones((2, 1)))
     assert ax.get_xlabel() == 'Bias'
     assert ax.get_ylabel() == 'Sigma Ratio'
+
+
+@pytest.mark.parametrize('weights', WEIGHTS)
+def test_plot_location_scale_draws_what_the_notebook_draws_through_the_cell(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_drawing: Callable[[Axes, Axes], None],
+    weights: np.ndarray | None,
+) -> None:
+    candidate, reference = _build_samples()
+    plotting.plot_location_scale(ax, candidate, reference, weights)
+    bias = agreement.bias(candidate, reference, weights)  # (b, p)
+    sigma_ratio = agreement.sigma_ratio(candidate, reference, weights)  # (b, p)
+    annotations = {
+        'bias': float(np.mean(np.median(bias, axis=0))),
+        'sigma ratio': float(np.mean(np.median(sigma_ratio, axis=0))),
+    }
+    plotting.location_scale(expected_ax, bias, sigma_ratio, annotations=annotations)
+    assert_same_drawing(ax, expected_ax)
 
 
 # =====================================================================================
@@ -118,6 +213,55 @@ def test_distance_names_the_metric_given_on_its_x_axis(ax: Axes) -> None:
     plotting.distance(ax, np.array([[0.1], [0.2]]), metric='W1 Distance')
     assert ax.get_xlabel() == 'W1 Distance'
     assert ax.get_ylabel() == 'ECDF'
+
+
+def test_plot_w1_distance_draws_an_unweighted_candidate_beside_its_permutation_null(
+    ax: Axes, expected_ax: Axes, assert_same_drawing: Callable[[Axes, Axes], None]
+) -> None:
+    """The notebook draws one permutation's scores, like the distances one per dataset and
+    parameter.
+    """
+    candidate, reference = _build_samples()
+    plotting.plot_w1_distance(ax, candidate, reference, np.random.default_rng(22))
+    rng = np.random.default_rng(22)
+    w1 = nulls.permutation_null(agreement.w1_distance, candidate, reference, rng)
+    annotations = {
+        'W1': float(np.mean(np.median(w1.statistic, axis=0))),
+        'p-value': float(np.mean(w1.p_value)),
+    }
+    plotting.distance(
+        expected_ax,
+        w1.statistic,
+        w1.null[0],
+        annotations=annotations,
+        metric='W1 Distance',
+        corner='lower right',
+    )
+    assert_same_drawing(ax, expected_ax)
+
+
+def test_plot_w1_distance_draws_a_weighted_candidate_beside_the_random_split_null(
+    ax: Axes, expected_ax: Axes, assert_same_drawing: Callable[[Axes, Axes], None]
+) -> None:
+    """A weighted candidate's draws are not exchangeable with the reference's, so the floor comes
+    from the reference alone and has no p-value.
+    """
+    candidate, reference = _build_samples()
+    weights = np.random.default_rng(21).exponential(size=(30, 40))  # (b, s)
+    plotting.plot_w1_distance(ax, candidate, reference, np.random.default_rng(22), weights)
+    w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
+    rng = np.random.default_rng(22)
+    null = nulls.random_split_null(agreement.w1_distance, reference, rng)  # (b, p)
+    annotations = {'W1': float(np.mean(np.median(w1, axis=0)))}
+    plotting.distance(
+        expected_ax,
+        w1,
+        null,
+        annotations=annotations,
+        metric='W1 Distance',
+        corner='lower right',
+    )
+    assert_same_drawing(ax, expected_ax)
 
 
 # =====================================================================================
@@ -198,3 +342,28 @@ def test_marginal_names_the_draws_on_its_axes(ax: Axes) -> None:
     plotting.marginal(ax, np.array([0.0, 1.0]), np.array([0.5, 1.5]))
     assert ax.get_xlabel() == 'Standardized Draw'
     assert ax.get_ylabel() == 'ECDF over Draws'
+
+
+@pytest.mark.parametrize('weights', WEIGHTS)
+def test_plot_marginal_draws_what_the_notebook_draws_through_the_cell(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_drawing: Callable[[Axes, Axes], None],
+    weights: np.ndarray | None,
+) -> None:
+    """The notebook scores every dataset and parameter, then reads parameter 1 of dataset 4."""
+    candidate, reference = _build_samples()
+    dataset_weights = None if weights is None else weights[4]  # (s,)
+    plotting.plot_marginal(ax, candidate[4, :, 1], reference[4, :, 1], dataset_weights)
+    w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
+    pit_distance = agreement.pit_distance(candidate, reference, weights)  # (b, p)
+    annotations = {'W1': float(w1[4, 1]), 'PIT Δ': float(pit_distance[4, 1])}
+    plotting.marginal(
+        expected_ax,
+        candidate[4, :, 1],
+        reference[4, :, 1],
+        dataset_weights,
+        annotations,
+        corner='lower right',
+    )
+    assert_same_drawing(ax, expected_ax)

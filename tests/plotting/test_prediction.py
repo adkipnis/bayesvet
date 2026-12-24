@@ -1,15 +1,33 @@
 """The seams of prediction's plots: what `predictive_pit` and `predictive_check` draw on the Axes they are
 given, read back from its lines and point sets.
+Each wrapper draws what the notebook's loop draws through the plot, weighted or not, and an
+absent value as if it were left out.
 """
 
 from __future__ import annotations
+
+from collections.abc import Callable
 
 import numpy as np
 import pytest
 from matplotlib.axes import Axes
 from matplotlib.collections import LineCollection, PathCollection
 
-from bayesvet import plotting
+from bayesvet import correctness, plotting, prediction, summaries
+
+
+def _build_replications() -> tuple[np.ndarray, np.ndarray]:
+    """40 replications of 15 outcomes in 20 datasets, and the outcomes, drawn wider."""
+    rng = np.random.default_rng(30)
+    replications = rng.normal(size=(20, 40, 15))  # (b, s, n)
+    outcomes = rng.normal(0.0, 1.5, size=(20, 15))  # (b, n)
+    return replications, outcomes
+
+
+WEIGHTS = [
+    pytest.param(None, id='unweighted'),
+    pytest.param(np.random.default_rng(31).exponential(size=(20, 40)), id='weighted'),
+]
 
 
 def _read_lines(ax: Axes) -> dict[str, np.ndarray]:
@@ -128,3 +146,85 @@ def test_predictive_check_names_its_statistic_on_the_y_axis(ax: Axes) -> None:
     """One call draws one statistic, so its name labels the axis instead of a legend entry."""
     plotting.predictive_check(ax, *_build_check(), statistic='Within-Group SD')
     assert ax.get_ylabel() == 'Within-Group SD'
+
+
+@pytest.mark.parametrize('weights', WEIGHTS)
+def test_plot_predictive_check_draws_what_the_notebook_draws_through_the_cell(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_drawing: Callable[[Axes, Axes], None],
+    weights: np.ndarray | None,
+) -> None:
+    replications, outcomes = _build_replications()
+    replicated = replications.std(axis=2, ddof=1)  # (b, s)
+    observed = outcomes.std(axis=1, ddof=1)  # (b,)
+    plotting.plot_predictive_check(ax, replicated, observed, weights, statistic='Outcome SD')
+    lower, upper = summaries.measure_intervals(replicated[..., None], 0.95, weights)  # (b, 1) each
+    outside = (observed < lower[:, 0]) | (observed > upper[:, 0])  # (b,)
+    p_values = prediction.predictive_p_value(replicated[..., None], observed[:, None], weights)
+    annotations = {'outside': float(outside.mean()), 'p-value': float(p_values.mean())}
+    plotting.predictive_check(
+        expected_ax,
+        observed,
+        lower[:, 0],
+        upper[:, 0],
+        statistic='Outcome SD',
+        annotations=annotations,
+    )
+    assert_same_drawing(ax, expected_ax)
+
+
+@pytest.mark.parametrize('weights', WEIGHTS)
+def test_plot_predictive_coverage_draws_what_the_notebook_draws_through_the_cell(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_drawing: Callable[[Axes, Axes], None],
+    weights: np.ndarray | None,
+) -> None:
+    replications, outcomes = _build_replications()
+    plotting.plot_predictive_coverage(
+        ax, replications, outcomes, np.random.default_rng(32), weights
+    )
+    rng = np.random.default_rng(32)
+    pooled = prediction.pit(replications, outcomes, rng, weights).reshape(1, -1)  # (1, b · n)
+    annotations = {
+        'ECE': float(prediction.coverage_error(pooled)[0]),
+        'EACE': float(prediction.absolute_coverage_error(pooled)[0]),
+    }
+    levels = correctness.REPORTED_LEVELS  # (l,)
+    shares = prediction.coverage(pooled, levels)  # (1, l)
+    plotting.coverage(expected_ax, shares.T, levels, ['all outcomes'], annotations)
+    assert_same_drawing(ax, expected_ax)
+
+
+@pytest.mark.parametrize('weights', WEIGHTS)
+def test_plot_predictive_pit_draws_what_the_notebook_draws_through_the_cell(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_drawing: Callable[[Axes, Axes], None],
+    weights: np.ndarray | None,
+) -> None:
+    replications, outcomes = _build_replications()
+    plotting.plot_predictive_pit(ax, replications, outcomes, np.random.default_rng(33), weights)
+    rng = np.random.default_rng(33)
+    pooled = prediction.pit(replications, outcomes, rng, weights).reshape(1, -1)  # (1, b · n)
+    plotting.predictive_pit(expected_ax, pooled, ['all outcomes'])
+    assert_same_drawing(ax, expected_ax)
+
+
+def test_plot_predictive_check_draws_a_dataset_without_its_statistic_as_if_it_were_left_out(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_drawing: Callable[[Axes, Axes], None],
+) -> None:
+    """A padded batch marks a dataset without outcomes by a NaN statistic, which the cell leaves
+    out, and so do the share outside and the mean p-value.
+    """
+    replications, outcomes = _build_replications()
+    replicated = replications.std(axis=2, ddof=1)  # (b, s)
+    observed = outcomes.std(axis=1, ddof=1)  # (b,)
+    padded_replicated = np.concatenate([replicated, np.full((1, 40), np.nan)])  # (b + 1, s)
+    padded_observed = np.append(observed, np.nan)  # (b + 1,)
+    plotting.plot_predictive_check(ax, padded_replicated, padded_observed)
+    plotting.plot_predictive_check(expected_ax, replicated, observed)
+    assert_same_drawing(ax, expected_ax)

@@ -1,14 +1,18 @@
 """The seams of correctness's plots: what `posterior_pit`, `coverage` and `recovery` draw on the Axes they
 are given, read back from its lines, bands and point sets.
+Each wrapper draws what the notebook's loop draws through the plot, weighted or not, and an
+absent value as if it were left out.
 """
 
 from __future__ import annotations
+
+from collections.abc import Callable
 
 import numpy as np
 import pytest
 from matplotlib.axes import Axes
 
-from bayesvet import correctness, plotting, prediction
+from bayesvet import correctness, plotting, prediction, summaries
 
 
 def _build_bands() -> correctness.Bands:
@@ -139,3 +143,95 @@ def test_recovery_rasterizes_its_points(ax: Axes) -> None:
     """One vector path per point would bloat the PDF of a batch of many datasets."""
     plotting.recovery(ax, *_build_recovery())
     assert all(points.get_rasterized() for points in ax.collections)
+
+
+def _build_posteriors() -> tuple[np.ndarray, np.ndarray]:
+    """The draws of three parameters in 30 datasets, 40 draws each, around their ground truth."""
+    rng = np.random.default_rng(10)
+    ground_truth = rng.normal(size=(30, 3))  # (b, p)
+    draws = ground_truth[:, None] + rng.normal(size=(30, 40, 3))  # (b, s, p)
+    return draws, ground_truth
+
+
+WEIGHTS = [
+    pytest.param(None, id='unweighted'),
+    pytest.param(np.random.default_rng(11).exponential(size=(30, 40)), id='weighted'),
+]
+
+
+@pytest.mark.parametrize('weights', WEIGHTS)
+def test_plot_recovery_draws_what_the_notebook_draws_through_the_cell(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_drawing: Callable[[Axes, Axes], None],
+    weights: np.ndarray | None,
+) -> None:
+    draws, ground_truth = _build_posteriors()
+    plotting.plot_recovery(ax, draws, ground_truth, weights)
+    annotations = {
+        'bias': float(np.mean(correctness.bias(draws, ground_truth, weights))),
+        'NRMSE': float(np.mean(correctness.nrmse(draws, ground_truth, weights))),
+        'r': float(np.mean(correctness.correlation(draws, ground_truth, weights))),
+    }
+    means = summaries.measure_mean(draws, weights)  # (b, p)
+    plotting.recovery(expected_ax, means, ground_truth, annotations=annotations)
+    assert_same_drawing(ax, expected_ax)
+
+
+@pytest.mark.parametrize('weights', WEIGHTS)
+def test_plot_coverage_draws_what_the_notebook_draws_through_the_cell(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_drawing: Callable[[Axes, Axes], None],
+    weights: np.ndarray | None,
+) -> None:
+    draws, ground_truth = _build_posteriors()
+    plotting.plot_coverage(ax, draws, ground_truth, weights)
+    ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
+    annotations = {
+        'ECE': float(np.mean(correctness.coverage_error(ranks))),
+        'EACE': float(np.mean(correctness.absolute_coverage_error(ranks))),
+    }
+    levels = correctness.REPORTED_LEVELS  # (l,)
+    shares = correctness.coverage(ranks, levels)  # (l, p)
+    plotting.coverage(expected_ax, shares, levels, annotations=annotations)
+    assert_same_drawing(ax, expected_ax)
+
+
+@pytest.mark.parametrize('weights', WEIGHTS)
+def test_plot_posterior_pit_draws_what_the_notebook_draws_through_the_cell(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_drawing: Callable[[Axes, Axes], None],
+    weights: np.ndarray | None,
+) -> None:
+    draws, ground_truth = _build_posteriors()
+    plotting.plot_posterior_pit(ax, draws, ground_truth, np.random.default_rng(12), weights)
+    ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
+    bands = correctness.simultaneous_bands(ranks, 40, np.random.default_rng(12))
+    plotting.posterior_pit(expected_ax, bands)
+    assert_same_drawing(ax, expected_ax)
+
+
+@pytest.mark.parametrize(
+    'plot',
+    [
+        pytest.param(plotting.plot_recovery, id='recovery'),
+        pytest.param(plotting.plot_coverage, id='coverage'),
+    ],
+)
+def test_a_wrapper_draws_a_parameter_absent_from_every_dataset_as_if_it_were_left_out(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_drawing: Callable[[Axes, Axes], None],
+    plot: Callable[..., None],
+) -> None:
+    """A padded batch marks the parameter by a NaN ground truth, and the scores averaged over the
+    parameters leave it out.
+    """
+    draws, ground_truth = _build_posteriors()
+    padded_draws = np.concatenate([draws, np.full((30, 40, 1), np.nan)], axis=2)  # (b, s, p + 1)
+    padded_truth = np.concatenate([ground_truth, np.full((30, 1), np.nan)], axis=1)  # (b, p + 1)
+    plot(ax, padded_draws, padded_truth)
+    plot(expected_ax, draws, ground_truth)
+    assert_same_drawing(ax, expected_ax)
