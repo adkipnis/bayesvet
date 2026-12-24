@@ -15,6 +15,44 @@ from matplotlib.axes import Axes
 from bayesvet import correctness, plotting, prediction, summaries
 
 
+def _read_lines(ax: Axes) -> dict[str, np.ndarray]:
+    """The (x, y) points of each labeled line, by its label; the diagonal has none."""
+    lines = {}
+    for line in ax.get_lines():
+        label = line.get_label()
+        if not label.startswith('_'):
+            lines[label] = line.get_xydata()
+    return lines
+
+
+def _build_posteriors() -> tuple[np.ndarray, np.ndarray]:
+    """The draws of three parameters in 30 datasets, 40 draws each, around their ground truth."""
+    rng = np.random.default_rng(10)
+    ground_truth = rng.normal(size=(30, 3))  # (b, p)
+    draws = ground_truth[:, None] + rng.normal(size=(30, 40, 3))  # (b, s, p)
+    return draws, ground_truth
+
+
+WEIGHTS = [
+    pytest.param(None, id='unweighted'),
+    pytest.param(np.random.default_rng(11).exponential(size=(30, 40)), id='weighted'),
+]
+
+
+NAMES = ['α', 'β', 'σ']
+
+
+# =====================================================================================
+# simulation-based calibration
+# =====================================================================================
+
+
+DELTA = [
+    pytest.param(True, id='the difference from the grid'),
+    pytest.param(False, id='the ECDF'),
+]
+
+
 def _build_bands() -> correctness.Bands:
     """The bands of four parameters' ranks from 99 draws: parameters 0 and 1 in 50 datasets,
     parameter 2 in 30 and parameter 3 in none, as a padded batch holds them.
@@ -35,22 +73,6 @@ def _build_edges(bands: correctness.Bands, parameter: int, shift: np.ndarray) ->
     lower = np.column_stack([bands.grid, bands.lower[:, parameter] - shift])
     upper = np.column_stack([bands.grid, bands.upper[:, parameter] - shift])
     return np.unique(np.concatenate([lower, upper]), axis=0)
-
-
-def _read_lines(ax: Axes) -> dict[str, np.ndarray]:
-    """The (x, y) points of each labeled line, by its label; the diagonal has none."""
-    lines = {}
-    for line in ax.get_lines():
-        label = line.get_label()
-        if not label.startswith('_'):
-            lines[label] = line.get_xydata()
-    return lines
-
-
-DELTA = [
-    pytest.param(True, id='the difference from the grid'),
-    pytest.param(False, id='the ECDF'),
-]
 
 
 @pytest.mark.parametrize('delta', DELTA)
@@ -83,6 +105,28 @@ def test_posterior_pit_from_scores_draws_the_ecdf_of_each_present_parameter(
         np.testing.assert_allclose(points, expected)
 
 
+@pytest.mark.parametrize('weights', WEIGHTS)
+def test_posterior_pit_draws_its_scores_through_posterior_pit_from_scores(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_drawing: Callable[[Axes, Axes], None],
+    weights: np.ndarray | None,
+) -> None:
+    """The bands at 90%, which a plot that ignored its level would draw at 95%."""
+    draws, ground_truth = _build_posteriors()
+    rng = np.random.default_rng(12)
+    plotting.posterior_pit(ax, draws, ground_truth, rng, weights, NAMES, level=0.9)
+    ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
+    bands = correctness.simultaneous_bands(ranks, 40, np.random.default_rng(12), 0.9)
+    plotting.posterior_pit_from_scores(expected_ax, bands, NAMES)
+    assert_same_drawing(ax, expected_ax)
+
+
+# =====================================================================================
+# coverage
+# =====================================================================================
+
+
 LEVELS = np.array([0.5, 0.8, 0.9, 0.95])  # (l,)
 
 
@@ -108,6 +152,31 @@ def test_coverage_from_scores_draws_predictions_coverage_transposed_one_line_per
     assert list(lines) == ['0', '1', '2']
     for dataset, points in enumerate(lines.values()):
         np.testing.assert_allclose(points, np.column_stack([LEVELS, shares[dataset]]))
+
+
+@pytest.mark.parametrize('weights', WEIGHTS)
+def test_coverage_draws_its_scores_through_coverage_from_scores(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_drawing: Callable[[Axes, Axes], None],
+    weights: np.ndarray | None,
+) -> None:
+    draws, ground_truth = _build_posteriors()
+    plotting.coverage(ax, draws, ground_truth, weights, NAMES)
+    ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
+    annotations = {
+        'ECE': float(np.mean(correctness.coverage_error(ranks))),
+        'EACE': float(np.mean(correctness.absolute_coverage_error(ranks))),
+    }
+    levels = correctness.REPORTED_LEVELS  # (l,)
+    shares = correctness.coverage(ranks, levels)  # (l, p)
+    plotting.coverage_from_scores(expected_ax, shares, levels, NAMES, annotations)
+    assert_same_drawing(ax, expected_ax)
+
+
+# =====================================================================================
+# recovery
+# =====================================================================================
 
 
 def _read_points(ax: Axes) -> dict[str, np.ndarray]:
@@ -149,20 +218,6 @@ def test_recovery_from_scores_rasterizes_its_points(ax: Axes) -> None:
     assert all(points.get_rasterized() for points in ax.collections)
 
 
-def _build_posteriors() -> tuple[np.ndarray, np.ndarray]:
-    """The draws of three parameters in 30 datasets, 40 draws each, around their ground truth."""
-    rng = np.random.default_rng(10)
-    ground_truth = rng.normal(size=(30, 3))  # (b, p)
-    draws = ground_truth[:, None] + rng.normal(size=(30, 40, 3))  # (b, s, p)
-    return draws, ground_truth
-
-
-WEIGHTS = [
-    pytest.param(None, id='unweighted'),
-    pytest.param(np.random.default_rng(11).exponential(size=(30, 40)), id='weighted'),
-]
-
-
 @pytest.mark.parametrize('weights', WEIGHTS)
 def test_recovery_draws_its_scores_through_recovery_from_scores(
     ax: Axes,
@@ -171,57 +226,32 @@ def test_recovery_draws_its_scores_through_recovery_from_scores(
     weights: np.ndarray | None,
 ) -> None:
     draws, ground_truth = _build_posteriors()
-    plotting.recovery(ax, draws, ground_truth, weights)
+    plotting.recovery(ax, draws, ground_truth, weights, NAMES)
     annotations = {
         'bias': float(np.mean(correctness.bias(draws, ground_truth, weights))),
         'NRMSE': float(np.mean(correctness.nrmse(draws, ground_truth, weights))),
         'r': float(np.mean(correctness.correlation(draws, ground_truth, weights))),
     }
     means = summaries.measure_mean(draws, weights)  # (b, p)
-    plotting.recovery_from_scores(expected_ax, means, ground_truth, annotations=annotations)
+    plotting.recovery_from_scores(expected_ax, means, ground_truth, NAMES, annotations)
     assert_same_drawing(ax, expected_ax)
 
 
-@pytest.mark.parametrize('weights', WEIGHTS)
-def test_coverage_draws_its_scores_through_coverage_from_scores(
-    ax: Axes,
-    expected_ax: Axes,
-    assert_same_drawing: Callable[[Axes, Axes], None],
-    weights: np.ndarray | None,
-) -> None:
-    draws, ground_truth = _build_posteriors()
-    plotting.coverage(ax, draws, ground_truth, weights)
-    ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
-    annotations = {
-        'ECE': float(np.mean(correctness.coverage_error(ranks))),
-        'EACE': float(np.mean(correctness.absolute_coverage_error(ranks))),
-    }
-    levels = correctness.REPORTED_LEVELS  # (l,)
-    shares = correctness.coverage(ranks, levels)  # (l, p)
-    plotting.coverage_from_scores(expected_ax, shares, levels, annotations=annotations)
-    assert_same_drawing(ax, expected_ax)
+# =====================================================================================
+# every plot
+# =====================================================================================
 
 
-@pytest.mark.parametrize('weights', WEIGHTS)
-def test_posterior_pit_draws_its_scores_through_posterior_pit_from_scores(
-    ax: Axes,
-    expected_ax: Axes,
-    assert_same_drawing: Callable[[Axes, Axes], None],
-    weights: np.ndarray | None,
-) -> None:
-    draws, ground_truth = _build_posteriors()
-    plotting.posterior_pit(ax, draws, ground_truth, np.random.default_rng(12), weights)
-    ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
-    bands = correctness.simultaneous_bands(ranks, 40, np.random.default_rng(12))
-    plotting.posterior_pit_from_scores(expected_ax, bands)
-    assert_same_drawing(ax, expected_ax)
+def _plot_posterior_pit(ax: Axes, draws: np.ndarray, ground_truth: np.ndarray) -> None:
+    plotting.posterior_pit(ax, draws, ground_truth, np.random.default_rng(12))
 
 
 @pytest.mark.parametrize(
     'plot',
     [
-        pytest.param(plotting.recovery, id='recovery'),
+        pytest.param(_plot_posterior_pit, id='posterior PIT'),
         pytest.param(plotting.coverage, id='coverage'),
+        pytest.param(plotting.recovery, id='recovery'),
     ],
 )
 def test_a_plot_draws_a_parameter_absent_from_every_dataset_as_if_it_were_left_out(
