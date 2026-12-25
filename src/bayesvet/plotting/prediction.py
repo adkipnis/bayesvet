@@ -1,7 +1,8 @@
-"""prediction.py defines the plots of prediction's outputs: the empirical cumulative distribution
-function (ECDF) of the probability integral transforms (PITs), their coverage and the predictive
-checks. Each plot scores the replications first, and its `_from_scores` form visualizes the
-scores it is given.
+"""plotting/prediction.py defines the plots for the prediction panel: the empirical cumulative
+distribution function (ECDF) of the outcomes' probability integral transforms (PITs), their
+coverage and the predictive checks. Each plot scores the replications first, and its
+`_from_scores` variant visualizes the scores it is given. Exception: The coverage has no such
+variant of its own, since it shares `coverage_from_scores` with `posterior_coverage`.
 
 contents:
 ---------

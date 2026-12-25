@@ -1,7 +1,8 @@
-"""agreement.py defines the plots of agreement's outputs: each parameter's bias and sigma ratio,
-the empirical cumulative distribution function (ECDF) of its distance metrics, and its marginals
-in one dataset. Each plot scores the draws first, and its `_from_scores` form visualizes the
-scores it is given. Exception: The marginals have none, since they visualize the draws themselves.
+"""plotting/agreement.py defines the plots for the agreement panel: each parameter's bias and
+sigma ratio, the empirical cumulative distribution function (ECDF) of its distance metrics, and
+its marginals in one dataset. Each plot scores the draws first, and its `_from_scores` variant
+visualizes the scores it is given. Exception: The marginals have none, since they visualize the
+draws themselves.
 
 Agreement's distance metrics are the Wasserstein-1 distance (W1) and the probability integral
 transform (PIT) distance.

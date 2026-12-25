@@ -1,4 +1,4 @@
-"""look.py defines aesthetic conventions for BayesVet's plots.
+"""plotting/look.py defines aesthetic conventions for BayesVet's plots.
 
 Unlike a matplotlib style sheet, which changes the global rcParams, these conventions apply only
 to the Axes of a plot. This way, a caller's other figures keep their look.

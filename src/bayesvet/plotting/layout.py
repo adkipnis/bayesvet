@@ -1,4 +1,4 @@
-"""layout.py defines the grid that compares methods by kinds of plot, and its legend.
+"""plotting/layout.py defines the grid that compares methods by kinds of plot, and its legend.
 
 The cells of a column share their axes, so the methods read on one scale. The grid is laid out
 compressed, which closes the gaps that square cells leave between rows, and each method's name

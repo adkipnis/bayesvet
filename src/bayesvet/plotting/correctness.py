@@ -1,6 +1,6 @@
-"""correctness.py defines the plots of correctness's outputs: the ranks of simulation-based
-calibration (SBC), their coverage, and the estimates against the ground truth. Each plot scores
-the draws first, and its `_from_scores` form visualizes the scores it is given.
+"""plotting/correctness.py defines the plots for the correctness panel: the ranks of
+simulation-based calibration (SBC), their coverage, and the estimates against the ground truth.
+Each plot scores the draws first, and its `_from_scores` variant visualizes the scores it is given.
 
 Each rank is the posterior probability integral transform (PIT) of the ground truth, and the plot
 of the ranks visualizes their empirical cumulative distribution function (ECDF).
@@ -81,8 +81,9 @@ def coverage_from_scores(
     annotations: dict[str, float] | None = None,
     corner: look.Corner = 'upper left',
 ) -> None:
-    """Plots each parameter's coverage against the levels of its credible intervals.
-    Prediction's coverage enters transposed, one line per dataset.
+    """Plots each parameter's coverage against the levels of its central intervals.
+    Both `posterior_coverage` and `predictive_coverage` plot through it, the latter with
+    prediction's coverage transposed, one line per dataset.
     """
     look.plot_lines(ax, levels, shares, names)
     ends = (float(levels.min()), float(levels.max()))
