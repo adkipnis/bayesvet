@@ -226,20 +226,20 @@ parameter. W1 stays the metric that agreement recommends for a changed shape.
   - `bayesvet.plotting` needs matplotlib, which the extra `bayesvet[plotting]` installs. Nothing
     else in `bayesvet` imports it, so `import bayesvet` runs without matplotlib, and decision 4
     still lists every required dependency.
-  - Each plot takes one matplotlib `Axes`. Its form `_from_scores` (e.g.
+  - Each plot takes one matplotlib `Axes`. Its variant `_from_scores` (e.g.
     `recovery_from_scores`) visualizes the arrays it is given and computes no score of its own. The
-    posterior PIT plot's form plots the `Bands` that `simultaneous_bands` returns.
+    posterior PIT plot's variant plots the `Bands` that `simultaneous_bands` returns.
   - The plot itself (e.g. `recovery`) scores one method's draws, weighted or not, with the panel
-    and visualizes the scores through its form. Its box averages the scores over the parameters and
-    leaves an absent one out. `w1_distance` plots an unweighted candidate beside its permutation
-    null and a weighted one beside the random-split null of the reference.
+    and visualizes the scores through its variant. Its box averages the scores over the parameters
+    and leaves an absent one out. `plotting.w1_distance` plots an unweighted candidate beside its
+    permutation null and a weighted one beside the random-split null of the reference.
   - `bayesvet.summaries` is public. It returns each posterior's mean, SD and central credible
     interval, weighted or not.
   - The ECDF of the predictive PITs gets no band, since the PITs of one dataset share one
     posterior and are dependent.
   - `plotting.marginal` plots one parameter's marginals in one dataset as the ECDFs of the
     candidate's and the reference's draws, in reference SDs from the reference's mean, and shades
-    the area between them, which is the W1 that agreement returns. It has no form `_from_scores`,
+    the area between them, which is the W1 that agreement returns. It has no variant `_from_scores`,
     since it visualizes the draws themselves.
 - **Why:**
   - arviz-plots 1.3.2 takes no precomputed bands, and its main removes its own. A (b, p) array
@@ -247,7 +247,7 @@ parameter. W1 stays the metric that agreement recommends for a changed shape.
   - A plot that recomputes from the draws cannot visualize a saved summary, whose draws are gone.
   - A caller who scores the draws by hand writes the same steps again for every figure.
   - A prefix `plot_` would tell the two functions apart by nothing, since both plot. The suffix
-    names what the form takes, and the bare name goes to the plot that takes the draws.
+    names what the variant takes, and the bare name goes to the plot that takes the draws.
   - The permutation null takes no weights, since a weighted candidate's draws are not
     exchangeable with the reference's.
   - A recovery scatter needs the posterior means, which only a private helper returned.
@@ -260,7 +260,7 @@ parameter. W1 stays the metric that agreement recommends for a changed shape.
 
 ## Amendment 2026-12-21: the PIT distance is the area itself
 
-The PIT distance drops the factor of 2 that the amendment of 2026-12-20 gave it.
+The PIT distance drops the factor of 2 that it took when it rejoined agreement on 2026-12-20.
 
 - **Decision:** `agreement.pit_distance` returns the area between the distribution function of the
   PITs and the diagonal, which lies between 0 and 1/2. Release 0.7.0 thus halves the PIT distance
