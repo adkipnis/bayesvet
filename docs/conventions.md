@@ -152,9 +152,10 @@ After Ousterhout, *A Philosophy of Software Design*.
   (`np.full((b, n), np.nan)`).
 - **Reshaping:** `einops` where the package depends on it; never mutate a reused array in place.
 - **Vectorization:** broadcasting and advanced indexing, not loops; batch over datasets.
-- **Shape letters:** one lowercase letter per counted quantity, in shape comments and count
-  variables: `b` datasets (the batch), `n` rows, `m` groups, `s` draws, `d` columns or fixed
-  effects, `q` random effects, `p` model parameters, `k` a categorical column's levels. No
+- **Shape letters:** one lowercase letter per counted quantity that recurs across modules and
+  reads clearly, in shape comments and count variables: `b` datasets (the batch), `n` rows, `m`
+  groups, `s` draws, `d` columns or fixed effects, `q` random effects, `p` model parameters, `k`
+  a categorical column's levels. Any other count takes a short name (`chunk`, `levels`). No
   letter counts two quantities; a repository lists its own letters in its part. A name a file
   format or outside convention fixes (Stan's `N` and `J`, a file's `K` column) keeps its
   spelling.
@@ -360,11 +361,9 @@ Each module owns one part of the scores, and its docstring states the decisions 
 
 ### Arrays and tensors
 
-- **Shape letters:** beside the shared letters, `c` counts a reference's chains and `s'` its
-  draws, `g` the points of a line's grid (e.g. the bands' grid), `e` the distinct bands of a plot,
-  `l` the levels of the intervals, `u` the levels where W1's quantile functions step, `r` the
-  simulations and `t` the statistics of a predictive check (the test quantities T(y) of Gelman et
-  al., 2013).
+- **Shape letters:** beside the shared letters, `s'` counts a reference's draws and `g` the points
+  of a line's grid (e.g. the bands' grid). Any other count takes a short name (e.g. `levels`,
+  `sims`, `stats`).
 - **Input shapes:** commented on the line of each array parameter of a public function, one
   parameter per line.
 
