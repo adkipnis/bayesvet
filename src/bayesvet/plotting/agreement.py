@@ -84,14 +84,15 @@ def distance_from_scores(
     corner: look.Corner = 'upper left',
 ) -> None:
     """Plots the ECDF over the datasets of each parameter's distance (e.g. W1 or the PIT
-    distance), and in grey the ECDF of the null if given.
+    distance), and in black the ECDF of the null if given.
     """
     look.plot_steps(ax, distances, names)
     if null is not None:
         # pool the nulls into one line, since a distance reads on one scale for every parameter
         pooled = null[~np.isnan(null)]
         # dash the null, so that the lines of a candidate in agreement show below it
-        ax.ecdf(pooled, color='grey', linestyle='--', linewidth=2, alpha=0.7, label='Null')
+        # black sets it apart from the grey guides, which are fixed lines
+        ax.ecdf(pooled, color='black', linestyle='--', linewidth=2, alpha=0.7, label='Null')
     # a candidate in agreement and one far off differ by orders of magnitude
     ax.set_xscale('log')
     look.set_decimal_ticks(ax.xaxis)

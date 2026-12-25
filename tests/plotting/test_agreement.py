@@ -138,17 +138,19 @@ def test_distance_from_scores_plots_the_ecdf_of_each_present_parameter(ax: Axes)
     np.testing.assert_allclose(steps['1'], expected)
 
 
-def test_distance_from_scores_plots_the_null_pooled_over_the_present_parameters_in_grey(
+def test_distance_from_scores_plots_the_null_pooled_over_the_present_parameters_in_black(
     ax: Axes,
 ) -> None:
-    """One line of the null stays apart from the parameters' colors, and parameter 2 is absent."""
+    """One line of the null stays apart from the parameters' colors and the grey guides, and
+    parameter 2 is absent.
+    """
     distances = np.array([[0.5, 0.6, np.nan], [0.7, 0.8, np.nan]])  # (b, p)
     null = np.array([[0.4, 0.1, np.nan], [0.2, 0.3, np.nan]])  # (b, p)
     plotting.distance_from_scores(ax, distances, null)
     expected = np.array([[0.1, 0], [0.1, 0.25], [0.2, 0.5], [0.3, 0.75], [0.4, 1]])
     np.testing.assert_allclose(_read_steps(ax)['Null'], expected)
     (line,) = [line for line in ax.get_lines() if line.get_label() == 'Null']
-    assert same_color(line.get_color(), 'grey')
+    assert same_color(line.get_color(), 'black')
 
 
 def test_distance_from_scores_puts_the_distances_on_a_log_scale_with_their_ticks_in_decimals(
