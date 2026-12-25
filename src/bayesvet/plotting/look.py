@@ -136,15 +136,15 @@ def plot_scatter(
     """
     complete = ~np.isnan(x) & ~np.isnan(y)  # (b, p)
     for j in range(x.shape[1]):
-        rows = complete[:, j]  # (b,)
-        if not rows.any():
+        paired = complete[:, j]  # (b,)
+        if not paired.any():
             continue
         label, color = _resolve_column(j, names)
         # rasterize the points, so that many datasets don't bloat a PDF
         # (the axes and the text stay vector)
         ax.scatter(
-            x[rows, j],
-            y[rows, j],
+            x[paired, j],
+            y[paired, j],
             s=50,
             color=color,
             alpha=0.4,

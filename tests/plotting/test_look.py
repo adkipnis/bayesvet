@@ -1,4 +1,4 @@
-"""The look's seams: every public plot labels its parameters or rows by the names given, each in
+"""The look's seams: every public plot labels its parameters or datasets by the names given, each in
 the color of its index, writes only the scores given, and sets its look on its own Axes, never
 through matplotlib's global rcParams, so a caller's other figures keep theirs.
 """
@@ -17,9 +17,9 @@ from bayesvet import correctness, plotting
 LEVELS = np.array([0.5, 0.9])  # (l,)
 
 # =====================================================================================
-# the forms from scores
+# the variants from scores
 # =====================================================================================
-# each plots four parameters or rows, the first absent from every dataset
+# each plots four parameters or datasets, the first of them absent
 
 
 def _plot_posterior_pit(ax: Axes, **options) -> None:

@@ -12,7 +12,7 @@ METHODS = ['NUTS', 'ADVI']
 KINDS = ['Coverage', 'SBC', 'Recovery']
 
 
-def test_comparison_titles_the_columns_by_kind_and_labels_the_rows_by_method() -> None:
+def test_comparison_titles_the_kinds_on_top_and_names_the_methods_on_the_left() -> None:
     _, axes = plotting.comparison(METHODS, KINDS)
     assert axes.shape == (2, 3)
     assert [ax.get_title() for ax in axes[0]] == KINDS
@@ -20,8 +20,8 @@ def test_comparison_titles_the_columns_by_kind_and_labels_the_rows_by_method() -
     assert [ax.texts[0].get_text() for ax in axes[:, 0]] == METHODS
 
 
-def test_comparison_shares_the_axes_of_each_column() -> None:
-    """The methods of one column read on one scale, so a small departure never looks as large as
+def test_comparison_shares_the_axes_of_each_kind() -> None:
+    """The methods of one kind read on one scale, so a small departure never looks as large as
     a big one.
     """
     _, axes = plotting.comparison(METHODS, KINDS)

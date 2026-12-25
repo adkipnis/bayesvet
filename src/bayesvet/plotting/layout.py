@@ -1,9 +1,9 @@
 """plotting/layout.py defines the grid that compares methods by kinds of plot, and its legend.
 
-The cells of a column share their axes, so the methods read on one scale. The grid is laid out
-compressed, which closes the gaps that square cells leave between rows, and each method's name
-stands left of the y label of its row's first cell, so the plots may label their own
-axes without overwriting it.
+The cells of one kind share their axes, so the methods read on one scale. The grid is laid out
+compressed, which closes the gaps that square cells leave between them, and each method's name
+stands left of the y label of its first cell, so the plots may label their own axes without
+overwriting it.
 
 contents:
 ---------
@@ -17,19 +17,24 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
 
+# =====================================================================================
+# the grid
+# =====================================================================================
+
 # the side of a square cell in inches
 _CELL = 4
 
 # the resolution on screen and in a raster file
 _DPI = 300
 
-# the space in inches around each cell, which also sets the gap to the legend
+# the space in inches left and right of each cell, which also sets the gap to the legend
 _PADDING = 0.1
 
 
 def comparison(methods: list[str], kinds: list[str]) -> tuple[Figure, np.ndarray]:
-    """A figure and its axes (methods, kinds), with the kinds as column titles and the methods
-    as row labels. The caller fills each cell with a plot, e.g. `posterior_pit`.
+    """Returns a figure and its axes, a cell per method and kind, with the kinds as titles on top
+    and the methods' names on the left. The caller fills each cell with a plot, e.g.
+    `posterior_pit`.
     """
     figure, axes = plt.subplots(
         len(methods),
@@ -60,16 +65,21 @@ def comparison(methods: list[str], kinds: list[str]) -> tuple[Figure, np.ndarray
             color='0.4',
         )
     # shared one by one, since subplots' own sharing would hide the tick labels of inner cells
-    for column in axes.T:
-        for ax in column[1:]:
-            ax.sharex(column[0])
-            ax.sharey(column[0])
+    for cells in axes.T:
+        for ax in cells[1:]:
+            ax.sharex(cells[0])
+            ax.sharey(cells[0])
     return figure, axes  # (methods, kinds)
 
 
+# =====================================================================================
+# the legend
+# =====================================================================================
+
+
 def legend(figure: Figure) -> None:
-    """Adds one legend beside the grid from the labels of all its axes, each label once, by
-    its first handle, made opaque.
+    """Adds one legend beside the grid that holds each label of its axes once, by its first
+    handle.
     """
     handles = {}
     for ax in figure.axes:
