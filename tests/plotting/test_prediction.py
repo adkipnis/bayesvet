@@ -120,8 +120,8 @@ def test_predictive_coverage_plots_its_scores_through_coverage_from_scores(
         'ECE': float(prediction.coverage_error(pooled)[0]),
         'EACE': float(prediction.absolute_coverage_error(pooled)[0]),
     }
-    levels = correctness.REPORTED_LEVELS  # (l,)
-    shares = prediction.coverage(pooled, levels)  # (1, l)
+    levels = correctness.REPORTED_LEVELS  # (levels,)
+    shares = prediction.coverage(pooled, levels)  # (1, levels)
     plotting.coverage_from_scores(expected_ax, shares.T, levels, ['all outcomes'], annotations)
     assert_same_plot(ax, expected_ax)
 

@@ -56,7 +56,7 @@ from bayesvet.utils import (
 EDGE_TOLERANCE = 1e-9
 
 # average the coverage error for every CI from 50% to 99%
-REPORTED_LEVELS = np.arange(50, 100) / 100  # (l,)
+REPORTED_LEVELS = np.arange(50, 100) / 100  # (levels,)
 
 # number of samples to determine the ECDF bands under uniformity (Säilynoja et al., 2022)
 SIMULATIONS = 2000
@@ -168,14 +168,14 @@ def _simulate_gamma(count: int, grid: np.ndarray, level: float, rng: np.random.G
     inside bands at gamma on the whole grid.
     """
     widths = np.diff(grid, prepend=0.0, append=1.0)  # (g + 1,)
-    bins = rng.multinomial(count, widths, size=SIMULATIONS)  # (r, g + 1)
-    below = np.cumsum(bins[:, :-1], axis=1)  # (r, g)
+    bins = rng.multinomial(count, widths, size=SIMULATIONS)  # (sims, g + 1)
+    below = np.cumsum(bins[:, :-1], axis=1)  # (sims, g)
     outcomes = np.arange(count + 1)[:, None]  # (count + 1, 1)
     at_most = binom.cdf(outcomes, count, grid)  # (count + 1, g)
     at_least = binom.sf(outcomes - 1, count, grid)  # (count + 1, g)
     points = np.arange(len(grid))  # (g,)
-    tails = np.minimum(at_most[below, points], at_least[below, points])  # (r, g)
-    scores = 2 * tails.min(axis=1)  # (r,)
+    tails = np.minimum(at_most[below, points], at_least[below, points])  # (sims, g)
+    scores = 2 * tails.min(axis=1)  # (sims,)
     return float(np.quantile(scores, 1 - level))
 
 
@@ -186,7 +186,7 @@ def _simulate_gamma(count: int, grid: np.ndarray, level: float, rng: np.random.G
 
 def coverage(
     ranks: np.ndarray,  # (b, p)
-    levels: np.ndarray,  # (l,)
+    levels: np.ndarray,  # (levels,)
 ) -> np.ndarray:
     """Returns the share of datasets whose ground truth lies inside the posterior's central CI
     at each level. It equals the level for a calibrated method.
@@ -197,13 +197,13 @@ def coverage(
     """
     # instead of computing the CI bounds, we check if the rank lies within level/2 of 1/2
     distances = np.abs(ranks - 1 / 2)  # (b, p)
-    inside = distances <= levels[:, None, None] / 2 + EDGE_TOLERANCE  # (l, b, p)
+    inside = distances <= levels[:, None, None] / 2 + EDGE_TOLERANCE  # (levels, b, p)
     # NaN ranks of absent parameters are neither inside nor counted as datasets
     datasets = np.count_nonzero(~np.isnan(ranks), axis=0)  # (p,)
-    covered = inside.sum(axis=1)  # (l, p)
+    covered = inside.sum(axis=1)  # (levels, p)
     # a parameter absent from every dataset gets 0 / 0, i.e. no coverage
     with np.errstate(invalid='ignore'):
-        return covered / datasets  # (l, p)
+        return covered / datasets  # (levels, p)
 
 
 def coverage_error(
@@ -235,4 +235,4 @@ def absolute_coverage_error(
 
 def _measure_coverage_errors(ranks: np.ndarray) -> np.ndarray:
     """Returns observed minus nominal coverage at every reported level."""
-    return coverage(ranks, REPORTED_LEVELS) - REPORTED_LEVELS[:, None]  # (l, p)
+    return coverage(ranks, REPORTED_LEVELS) - REPORTED_LEVELS[:, None]  # (levels, p)

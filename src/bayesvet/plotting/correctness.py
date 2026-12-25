@@ -46,7 +46,7 @@ def posterior_pit_from_scores(
     edges = np.concatenate([bands.lower, bands.upper])[:, present]  # (2g, p)
     _, firsts = np.unique(edges, axis=1, return_index=True)
     distinct = present[np.sort(firsts)]
-    distinct_bands = (bands.lower[:, distinct], bands.upper[:, distinct])  # (g, e) each
+    distinct_bands = (bands.lower[:, distinct], bands.upper[:, distinct])  # (g, bands) each
     look.plot_ecdf(ax, bands.grid, bands.ecdf, names, delta, distinct_bands)
     look.annotate(ax, annotations, corner)
 
@@ -75,8 +75,8 @@ def posterior_pit(
 
 def coverage_from_scores(
     ax: Axes,
-    shares: np.ndarray,  # (l, p)
-    levels: np.ndarray,  # (l,)
+    shares: np.ndarray,  # (levels, p)
+    levels: np.ndarray,  # (levels,)
     names: list[str] | None = None,
     annotations: dict[str, float] | None = None,
     corner: look.Corner = 'upper left',
@@ -111,7 +111,7 @@ def posterior_coverage(
         'ECE': float(np.nanmean(correctness.coverage_error(ranks))),
         'EACE': float(np.nanmean(correctness.absolute_coverage_error(ranks))),
     }
-    levels = correctness.REPORTED_LEVELS  # (l,)
+    levels = correctness.REPORTED_LEVELS  # (levels,)
     coverage_from_scores(ax, correctness.coverage(ranks, levels), levels, names, annotations)
 
 

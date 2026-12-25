@@ -251,13 +251,13 @@ def _measure_interval_coverage(
     """The share of ground truths inside the draws' central intervals,
     whose ends are the draws' inverted-CDF quantiles.
     """
-    shares = np.empty((len(levels), ground_truth.shape[1]))  # (l, p)
+    shares = np.empty((len(levels), ground_truth.shape[1]))  # (levels, p)
     for index, level in enumerate(levels):
         lower = np.quantile(draws, (1 - level) / 2, axis=1, method='inverted_cdf')  # (b, p)
         upper = np.quantile(draws, (1 + level) / 2, axis=1, method='inverted_cdf')  # (b, p)
         inside = (lower <= ground_truth) & (ground_truth <= upper)  # (b, p)
         shares[index] = inside.mean(axis=0)
-    return shares  # (l, p)
+    return shares  # (levels, p)
 
 
 def test_coverage_equals_the_share_of_ground_truths_inside_the_central_intervals() -> None:
@@ -267,7 +267,7 @@ def test_coverage_equals_the_share_of_ground_truths_inside_the_central_intervals
     rng = np.random.default_rng(4)
     draws = rng.standard_normal((200, 20, 2))  # (b, s, p)
     ground_truth = rng.standard_normal((200, 2)) * np.array([1.0, 2.0])  # (b, p)
-    levels = np.array([0.55, 0.75, 0.95])  # (l,)
+    levels = np.array([0.55, 0.75, 0.95])  # (levels,)
     ranks = calibration.fractional_ranks(draws, ground_truth)
     shares = calibration.coverage(ranks, levels)
     np.testing.assert_allclose(shares, _measure_interval_coverage(draws, ground_truth, levels))
@@ -285,20 +285,21 @@ def test_ranks_on_the_edges_of_the_levels_count_inside(weights: np.ndarray | Non
     where roundoff would put some of them outside.
     """
     s = 1000
-    percents = np.arange(50, 100)  # (l,)
+    percents = np.arange(50, 100)  # (levels,)
     # the edge (1 ± level)/2 of level i/100 is the rank k/s for k = 5(100 ± i)
-    edges = np.stack([5 * (100 - percents), 5 * (100 + percents)])  # (2, l)
-    draws = np.broadcast_to(np.arange(s)[:, None], (2, s, len(percents))).astype(float)  # (2, s, l)
+    edges = np.stack([5 * (100 - percents), 5 * (100 + percents)])  # (2, levels)
+    indices = np.broadcast_to(np.arange(s)[:, None], (2, s, len(percents)))
+    draws = indices.astype(float)  # (2, s, levels)
     # half a draw below draw k leaves exactly k draws below
-    ranks = calibration.fractional_ranks(draws, edges - 0.5, weights)  # (2, l)
-    shares = calibration.coverage(ranks, percents / 100)  # (l, l)
+    ranks = calibration.fractional_ranks(draws, edges - 0.5, weights)  # (2, levels)
+    shares = calibration.coverage(ranks, percents / 100)  # (levels, levels)
     np.testing.assert_array_equal(np.diag(shares), 1.0)
 
 
 def test_coverage_counts_only_the_datasets_that_hold_the_parameter(
     posteriors: tuple[np.ndarray, np.ndarray], absent: tuple[np.ndarray, np.ndarray]
 ) -> None:
-    levels = np.array([0.5, 0.8])  # (l,)
+    levels = np.array([0.5, 0.8])  # (levels,)
     shares = calibration.coverage(calibration.fractional_ranks(*absent), levels)
     ranks = calibration.fractional_ranks(*posteriors)
     held = calibration.coverage(ranks[[0, 2, 3, 4]], levels)
@@ -310,7 +311,7 @@ def test_coverage_counts_only_the_datasets_that_hold_the_parameter(
 def test_coverage_of_a_parameter_absent_from_every_dataset_is_nan_without_a_warning() -> None:
     """Prediction meets this case as a dataset without a present outcome."""
     ranks = np.array([[0.5, np.nan], [0.2, np.nan]])  # (b, p)
-    shares = calibration.coverage(ranks, np.array([0.5, 0.9]))  # (l, p)
+    shares = calibration.coverage(ranks, np.array([0.5, 0.9]))  # (levels, p)
     assert np.all(np.isnan(shares[:, 1]))
     assert np.all(np.isfinite(shares[:, 0]))
 

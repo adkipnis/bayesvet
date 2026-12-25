@@ -48,7 +48,7 @@ def test_four_chains_split_three_ways_with_chain_0_always_in_the_candidate_half(
 @pytest.mark.parametrize('count', [pytest.param(3, id='three'), pytest.param(5, id='five')])
 def test_the_chain_split_null_refuses_another_count_of_chains_than_four(count: int) -> None:
     """Three chains cannot split two against two, and a fifth would be left out unnoticed."""
-    chains = np.zeros((1, count, 2, 1))  # (b, c, s, p)
+    chains = np.zeros((1, count, 2, 1))  # (b, chains, s, p)
     with pytest.raises(ValueError, match='four chains'):
         nulls.chain_split_null(agreement.bias, chains)
 

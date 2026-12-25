@@ -78,8 +78,8 @@ def predictive_coverage(
         'ECE': float(prediction.coverage_error(pooled)[0]),
         'EACE': float(prediction.absolute_coverage_error(pooled)[0]),
     }
-    levels = correctness.REPORTED_LEVELS  # (l,)
-    shares = prediction.coverage(pooled, levels)  # (1, l)
+    levels = correctness.REPORTED_LEVELS  # (levels,)
+    shares = prediction.coverage(pooled, levels)  # (1, levels)
     coverage_from_scores(ax, shares.T, levels, [_POOLED], annotations)
 
 

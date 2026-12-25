@@ -184,7 +184,7 @@ def plot_ecdf(
     ecdf: np.ndarray,  # (g, p)
     names: list[str] | None,
     delta: bool,
-    bands: tuple[np.ndarray, np.ndarray] | None = None,  # (g, e) each
+    bands: tuple[np.ndarray, np.ndarray] | None = None,  # (g, bands) each
 ) -> None:
     """Plots each column of `ecdf` against the `grid` of fractional ranks, inside the `bands` if
     given. A dashed line marks the CDF of the uniform distribution, and `delta=True` subtracts it

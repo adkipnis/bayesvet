@@ -259,7 +259,7 @@ def _permute_columns(
     rng: np.random.Generator,
 ) -> np.ndarray:
     """Shuffles each column on its own within a random share of the rows."""
-    rows = _draw_rows(candidate, share, rng)  # (r,)
+    rows = _draw_rows(candidate, share, rng)  # (rows,)
     permuted = candidate.copy()  # (s, p)
     permuted[rows] = rng.permuted(candidate[rows], axis=0)
     return permuted  # (s, p)
@@ -272,7 +272,7 @@ def _draw_rows(
 ) -> np.ndarray:
     """Draws the indices of a random share of the rows."""
     s = len(candidate)
-    return rng.choice(s, size=round(share * s), replace=False)  # (r,)
+    return rng.choice(s, size=round(share * s), replace=False)  # (rows,)
 
 
 def _shrink_correlations(
@@ -316,10 +316,10 @@ def _swap_copula(
     correlations of their normal scores. Thus, the linear correlations stay, while any curved
     dependence is lost.
     """
-    rows = _draw_rows(candidate, share, rng)  # (r,)
+    rows = _draw_rows(candidate, share, rng)  # (rows,)
     correlations = np.corrcoef(_compute_normal_scores(candidate[rows]), rowvar=False)  # (p, p)
     means = np.zeros(len(correlations))  # (p,)
-    gaussian = rng.multivariate_normal(means, correlations, size=len(rows))  # (r, p)
+    gaussian = rng.multivariate_normal(means, correlations, size=len(rows))  # (rows, p)
     swapped = candidate.copy()  # (s, p)
     swapped[rows] = _reorder_columns(candidate[rows], gaussian)
     return swapped  # (s, p)

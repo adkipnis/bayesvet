@@ -127,13 +127,13 @@ def test_posterior_pit_plots_its_scores_through_posterior_pit_from_scores(
 # =====================================================================================
 
 
-LEVELS = np.array([0.5, 0.8, 0.9, 0.95])  # (l,)
+LEVELS = np.array([0.5, 0.8, 0.9, 0.95])  # (levels,)
 
 
 def test_coverage_from_scores_plots_each_present_parameter_against_the_levels(ax: Axes) -> None:
     ranks = np.random.default_rng(2).random((40, 3))  # (b, p)
     ranks[:, 1] = np.nan
-    shares = correctness.coverage(ranks, LEVELS)  # (l, p)
+    shares = correctness.coverage(ranks, LEVELS)  # (levels, p)
     plotting.coverage_from_scores(ax, shares, LEVELS)
     lines = _read_lines(ax)
     assert list(lines) == ['0', '2']
@@ -146,7 +146,7 @@ def test_coverage_from_scores_plots_predictions_coverage_transposed_one_line_per
 ) -> None:
     """Prediction reads coverage per dataset off its outcomes' PITs, so a line is a dataset."""
     pit = np.random.default_rng(3).random((3, 25))  # (b, n)
-    shares = prediction.coverage(pit, LEVELS)  # (b, l)
+    shares = prediction.coverage(pit, LEVELS)  # (b, levels)
     plotting.coverage_from_scores(ax, shares.T, LEVELS)
     lines = _read_lines(ax)
     assert list(lines) == ['0', '1', '2']
@@ -157,8 +157,8 @@ def test_coverage_from_scores_plots_predictions_coverage_transposed_one_line_per
 def test_coverage_from_scores_ticks_the_levels_every_10_percent(ax: Axes) -> None:
     """A small cell's automatic ticks fall to every 20%, too coarse for levels from 50% to 99%."""
     ax.figure.set_size_inches(3, 3)
-    levels = correctness.REPORTED_LEVELS  # (l,)
-    shares = correctness.coverage(np.random.default_rng(2).random((40, 3)), levels)  # (l, p)
+    levels = correctness.REPORTED_LEVELS  # (levels,)
+    shares = correctness.coverage(np.random.default_rng(2).random((40, 3)), levels)  # (levels, p)
     plotting.coverage_from_scores(ax, shares, levels)
     np.testing.assert_allclose(np.diff(ax.get_xticks()), 0.1)
 
@@ -177,8 +177,8 @@ def test_posterior_coverage_plots_its_scores_through_coverage_from_scores(
         'ECE': float(np.mean(correctness.coverage_error(ranks))),
         'EACE': float(np.mean(correctness.absolute_coverage_error(ranks))),
     }
-    levels = correctness.REPORTED_LEVELS  # (l,)
-    shares = correctness.coverage(ranks, levels)  # (l, p)
+    levels = correctness.REPORTED_LEVELS  # (levels,)
+    shares = correctness.coverage(ranks, levels)  # (levels, p)
     plotting.coverage_from_scores(expected_ax, shares, levels, NAMES, annotations)
     assert_same_plot(ax, expected_ax)
 

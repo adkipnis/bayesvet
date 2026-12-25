@@ -126,7 +126,7 @@ def _split_chains(
 
 def _average_folded(
     metric: Metric,
-    scores: np.ndarray,  # (K, ...), the K scores stacked on axis 0
+    scores: np.ndarray,  # (scores, ...), the scores stacked on axis 0
 ) -> np.ndarray:
     """The mean of the metric's K scores. A signed metric's scores are folded first.
     If we used a naive average, deviations in opposite directions would cancel.

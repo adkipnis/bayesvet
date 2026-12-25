@@ -119,7 +119,7 @@ def pit(
 
 def coverage(
     pit: np.ndarray,  # (b, n)
-    levels: np.ndarray,  # (l,)
+    levels: np.ndarray,  # (levels,)
 ) -> np.ndarray:
     """The share of a dataset's outcomes inside the central predictive interval at each level.
     It equals the level for a calibrated prediction. An outcome on the edge of an interval counts
@@ -129,7 +129,7 @@ def coverage(
     α the level (e.g. 0.95).
     """
     # correctness reads coverage off the ranks of b datasets, here the PITs of n outcomes
-    return calibration.coverage(pit.T, levels).T  # (b, l)
+    return calibration.coverage(pit.T, levels).T  # (b, levels)
 
 
 def coverage_error(
@@ -163,8 +163,8 @@ def absolute_coverage_error(
 
 
 def predictive_p_value(
-    statistics: np.ndarray,  # (b, s, t)
-    observed: np.ndarray,  # (b, t)
+    statistics: np.ndarray,  # (b, s, stats)
+    observed: np.ndarray,  # (b, stats)
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
     """The predictive p-value of each statistic, i.e. the weighted share of its replicated values at
@@ -176,4 +176,4 @@ def predictive_p_value(
     p = P(T(X) > T(y)) + P(T(X) = T(y))/2, with X a replicated dataset, y the observed one and T
     the statistic.
     """
-    return 1 - calibration.fractional_ranks(statistics, observed, weights)  # (b, t)
+    return 1 - calibration.fractional_ranks(statistics, observed, weights)  # (b, stats)

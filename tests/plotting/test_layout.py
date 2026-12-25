@@ -13,7 +13,7 @@ from bayesvet.plotting import look
 
 METHODS = ['NUTS', 'ADVI']
 TITLES = ['Coverage', 'SBC', 'Recovery']
-LEVELS = np.array([0.5, 0.9])  # (l,)
+LEVELS = np.array([0.5, 0.9])  # (levels,)
 
 
 def _read_x_tick_labels(ax: Axes) -> list[str]:
@@ -55,7 +55,7 @@ def test_comparison_keeps_the_x_tick_labels_of_the_upper_rows() -> None:
 def test_legend_holds_each_label_of_the_grid_once() -> None:
     """Both methods plot the same parameters, and the second leaves parameter 1 out as absent."""
     figure, axes = plotting.comparison(METHODS, ['Coverage'])
-    full = np.tile(LEVELS[:, None], (1, 3))  # (l, p)
+    full = np.tile(LEVELS[:, None], (1, 3))  # (levels, p)
     partial = full.copy()
     partial[:, 1] = np.nan
     plotting.coverage_from_scores(axes[0, 0], full, LEVELS, names=['α', 'β', 'σ'])
@@ -69,7 +69,7 @@ def test_legend_makes_its_handles_opaque_and_leaves_the_plots_alone() -> None:
     overlapping ones still show.
     """
     figure, axes = plotting.comparison(['NUTS'], ['Coverage'])
-    shares = np.tile(LEVELS[:, None], (1, 2))  # (l, p)
+    shares = np.tile(LEVELS[:, None], (1, 2))  # (levels, p)
     plotting.coverage_from_scores(axes[0, 0], shares, LEVELS, names=['α', 'β'])
     plotting.legend(figure)
     handles, _ = axes[0, 0].get_legend_handles_labels()

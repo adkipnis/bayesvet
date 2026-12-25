@@ -148,11 +148,13 @@ def _measure_quantile_areas(
         candidate_ordered = np.sort(candidate[pair_datasets, :, pair_parameters])  # (chunk, s)
         reference_ordered = np.sort(reference[pair_datasets, :, pair_parameters])  # (chunk, s')
         # gather the values for both quantile functions by indexing
-        candidate_quantiles = candidate_ordered[:, i_candidate]  # (chunk, u)
-        reference_quantiles = reference_ordered[:, i_reference]  # (chunk, u)
+        candidate_quantiles = candidate_ordered[:, i_candidate]  # (chunk, steps)
+        reference_quantiles = reference_ordered[:, i_reference]  # (chunk, steps)
         # get Q_c - Q_r on each interval (row by row, so chunking doesn't change W1)
-        differences = np.subtract(candidate_quantiles, reference_quantiles, order='C')  # (chunk, u)
-        gaps = np.abs(differences, out=differences)  # (chunk, u)
+        differences = np.subtract(
+            candidate_quantiles, reference_quantiles, order='C'
+        )  # (chunk, steps)
+        gaps = np.abs(differences, out=differences)  # (chunk, steps)
         # finally, get the area of rectangles between both quantile functions
         w1[chunk] = np.einsum('ku,u->k', gaps, widths)
     return w1  # (pairs,)
@@ -174,15 +176,15 @@ def _align_quantile_functions(
     candidate_levels = np.arange(1, s_candidate + 1) * s_reference  # (s,)
     reference_levels = np.arange(1, s_reference + 1) * s_candidate  # (s',)
     # the probability levels are thus whole units
-    # now take the u unique levels at which either of the quantile functions has a step
-    common_levels = np.union1d(candidate_levels, reference_levels)  # (u,)
+    # now take the unique levels at which either of the quantile functions has a step
+    common_levels = np.union1d(candidate_levels, reference_levels)  # (steps,)
     # from the common levels we can recover the corresponding indices exactly
     # - 1 makes a level that ends a bin stay in that bin
-    i_candidate = (common_levels - 1) // s_reference  # (u,)
-    i_reference = (common_levels - 1) // s_candidate  # (u,)
+    i_candidate = (common_levels - 1) // s_reference  # (steps,)
+    i_reference = (common_levels - 1) // s_candidate  # (steps,)
     # the interval widths are the normalized deltas between the levels
-    widths = np.diff(common_levels, prepend=0) / (s_candidate * s_reference)  # (u,)
-    return i_candidate, i_reference, widths  # (u,) each
+    widths = np.diff(common_levels, prepend=0) / (s_candidate * s_reference)  # (steps,)
+    return i_candidate, i_reference, widths  # (steps,) each
 
 
 def _measure_ecdf_areas(

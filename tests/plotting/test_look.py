@@ -14,7 +14,7 @@ from matplotlib.lines import Line2D
 
 from bayesvet import correctness, plotting
 
-LEVELS = np.array([0.5, 0.9])  # (l,)
+LEVELS = np.array([0.5, 0.9])  # (levels,)
 
 # =====================================================================================
 # the variants from scores
@@ -31,7 +31,7 @@ def _plot_posterior_pit(ax: Axes, **options) -> None:
 
 def _plot_coverage(ax: Axes, **options) -> None:
     """Calibrated coverage."""
-    shares = np.tile(LEVELS[:, None], (1, 4))  # (l, p)
+    shares = np.tile(LEVELS[:, None], (1, 4))  # (levels, p)
     shares[:, 0] = np.nan
     plotting.coverage_from_scores(ax, shares, LEVELS, **options)
 
