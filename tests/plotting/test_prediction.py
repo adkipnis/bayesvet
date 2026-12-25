@@ -30,6 +30,11 @@ WEIGHTS = [
 ]
 
 
+# =====================================================================================
+# probability integral transform
+# =====================================================================================
+
+
 def _read_lines(ax: Axes) -> dict[str, np.ndarray]:
     """The (x, y) points of each labeled line, by its label; the diagonal has none."""
     lines = {}
@@ -83,6 +88,47 @@ def test_predictive_pit_from_scores_plots_no_band(ax: Axes) -> None:
     """
     plotting.predictive_pit_from_scores(ax, np.random.default_rng(0).random((2, 30)))
     assert not ax.collections
+
+
+@pytest.mark.parametrize('weights', WEIGHTS)
+def test_predictive_pit_plots_its_scores_through_predictive_pit_from_scores(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_plot: Callable[[Axes, Axes], None],
+    weights: np.ndarray | None,
+) -> None:
+    replications, outcomes = _build_replications()
+    plotting.predictive_pit(ax, replications, outcomes, np.random.default_rng(33), weights)
+    rng = np.random.default_rng(33)
+    pooled = prediction.pit(replications, outcomes, rng, weights).reshape(1, -1)  # (1, b · n)
+    plotting.predictive_pit_from_scores(expected_ax, pooled, ['all outcomes'])
+    assert_same_plot(ax, expected_ax)
+
+
+@pytest.mark.parametrize('weights', WEIGHTS)
+def test_predictive_coverage_plots_its_scores_through_coverage_from_scores(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_plot: Callable[[Axes, Axes], None],
+    weights: np.ndarray | None,
+) -> None:
+    replications, outcomes = _build_replications()
+    plotting.predictive_coverage(ax, replications, outcomes, np.random.default_rng(32), weights)
+    rng = np.random.default_rng(32)
+    pooled = prediction.pit(replications, outcomes, rng, weights).reshape(1, -1)  # (1, b · n)
+    annotations = {
+        'ECE': float(prediction.coverage_error(pooled)[0]),
+        'EACE': float(prediction.absolute_coverage_error(pooled)[0]),
+    }
+    levels = correctness.REPORTED_LEVELS  # (l,)
+    shares = prediction.coverage(pooled, levels)  # (1, l)
+    plotting.coverage_from_scores(expected_ax, shares.T, levels, ['all outcomes'], annotations)
+    assert_same_plot(ax, expected_ax)
+
+
+# =====================================================================================
+# predictive checks
+# =====================================================================================
 
 
 def _read_intervals(ax: Axes) -> np.ndarray:
@@ -159,11 +205,12 @@ def test_predictive_check_plots_its_scores_through_predictive_check_from_scores(
     assert_same_plot: Callable[[Axes, Axes], None],
     weights: np.ndarray | None,
 ) -> None:
+    """The interval at 90%, which a plot that ignored its level would plot at 95%."""
     replications, outcomes = _build_replications()
     replicated = replications.std(axis=2, ddof=1)  # (b, s)
     observed = outcomes.std(axis=1, ddof=1)  # (b,)
-    plotting.predictive_check(ax, replicated, observed, weights, statistic='Outcome SD')
-    lower, upper = summaries.measure_intervals(replicated[..., None], 0.95, weights)  # (b, 1) each
+    plotting.predictive_check(ax, replicated, observed, weights, statistic='Outcome SD', level=0.9)
+    lower, upper = summaries.measure_intervals(replicated[..., None], 0.9, weights)  # (b, 1) each
     outside = (observed < lower[:, 0]) | (observed > upper[:, 0])  # (b,)
     p_values = prediction.predictive_p_value(replicated[..., None], observed[:, None], weights)
     annotations = {'outside': float(outside.mean()), 'p-value': float(p_values.mean())}
@@ -175,42 +222,6 @@ def test_predictive_check_plots_its_scores_through_predictive_check_from_scores(
         statistic='Outcome SD',
         annotations=annotations,
     )
-    assert_same_plot(ax, expected_ax)
-
-
-@pytest.mark.parametrize('weights', WEIGHTS)
-def test_predictive_coverage_plots_its_scores_through_predictive_coverage_from_scores(
-    ax: Axes,
-    expected_ax: Axes,
-    assert_same_plot: Callable[[Axes, Axes], None],
-    weights: np.ndarray | None,
-) -> None:
-    replications, outcomes = _build_replications()
-    plotting.predictive_coverage(ax, replications, outcomes, np.random.default_rng(32), weights)
-    rng = np.random.default_rng(32)
-    pooled = prediction.pit(replications, outcomes, rng, weights).reshape(1, -1)  # (1, b · n)
-    annotations = {
-        'ECE': float(prediction.coverage_error(pooled)[0]),
-        'EACE': float(prediction.absolute_coverage_error(pooled)[0]),
-    }
-    levels = correctness.REPORTED_LEVELS  # (l,)
-    shares = prediction.coverage(pooled, levels)  # (1, l)
-    plotting.coverage_from_scores(expected_ax, shares.T, levels, ['all outcomes'], annotations)
-    assert_same_plot(ax, expected_ax)
-
-
-@pytest.mark.parametrize('weights', WEIGHTS)
-def test_predictive_pit_plots_its_scores_through_predictive_pit_from_scores(
-    ax: Axes,
-    expected_ax: Axes,
-    assert_same_plot: Callable[[Axes, Axes], None],
-    weights: np.ndarray | None,
-) -> None:
-    replications, outcomes = _build_replications()
-    plotting.predictive_pit(ax, replications, outcomes, np.random.default_rng(33), weights)
-    rng = np.random.default_rng(33)
-    pooled = prediction.pit(replications, outcomes, rng, weights).reshape(1, -1)  # (1, b · n)
-    plotting.predictive_pit_from_scores(expected_ax, pooled, ['all outcomes'])
     assert_same_plot(ax, expected_ax)
 
 
