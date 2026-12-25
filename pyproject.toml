@@ -39,7 +39,7 @@ dev = [
     "ruff",
 ]
 experiments = [
-    "matplotlib>=3.11",
+    "bayesvet[plotting]",
     "ipykernel",
     "nbconvert",
     "pandas>=3.1",

@@ -74,8 +74,8 @@ dev = [
     { name = "ruff" },
 ]
 experiments = [
+    { name = "bayesvet", extra = ["plotting"] },
     { name = "ipykernel" },
-    { name = "matplotlib" },
     { name = "nbconvert" },
     { name = "pandas" },
     { name = "pyarrow" },
@@ -99,8 +99,8 @@ dev = [
     { name = "ruff" },
 ]
 experiments = [
+    { name = "bayesvet", extras = ["plotting"] },
     { name = "ipykernel" },
-    { name = "matplotlib", specifier = ">=3.11" },
     { name = "nbconvert" },
     { name = "pandas", specifier = ">=3.1" },
     { name = "pyarrow", specifier = ">=26" },
