@@ -155,14 +155,14 @@ def test_coverage_from_scores_plots_predictions_coverage_transposed_one_line_per
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
-def test_coverage_plots_its_scores_through_coverage_from_scores(
+def test_posterior_coverage_plots_its_scores_through_coverage_from_scores(
     ax: Axes,
     expected_ax: Axes,
     assert_same_plot: Callable[[Axes, Axes], None],
     weights: np.ndarray | None,
 ) -> None:
     draws, ground_truth = _build_posteriors()
-    plotting.coverage(ax, draws, ground_truth, weights, NAMES)
+    plotting.posterior_coverage(ax, draws, ground_truth, weights, NAMES)
     ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
     annotations = {
         'ECE': float(np.mean(correctness.coverage_error(ranks))),
@@ -250,7 +250,7 @@ def _plot_posterior_pit(ax: Axes, draws: np.ndarray, ground_truth: np.ndarray) -
     'plot',
     [
         pytest.param(_plot_posterior_pit, id='posterior PIT'),
-        pytest.param(plotting.coverage, id='coverage'),
+        pytest.param(plotting.posterior_coverage, id='posterior coverage'),
         pytest.param(plotting.recovery, id='recovery'),
     ],
 )

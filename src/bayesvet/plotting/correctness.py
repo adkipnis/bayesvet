@@ -10,7 +10,7 @@ contents:
 posterior_pit_from_scores   plots the ECDF of each parameter's ranks inside its simultaneous bands
 posterior_pit               scores and plots the ECDF of each parameter's ranks inside its bands
 coverage_from_scores        plots each parameter's coverage against the levels
-coverage                    scores and plots each parameter's coverage at the reported levels
+posterior_coverage          scores and plots each parameter's coverage at the reported levels
 recovery_from_scores        plots each parameter's estimates against its ground truth
 recovery                    scores and plots each parameter's means against its ground truth
 """
@@ -93,7 +93,7 @@ def coverage_from_scores(
     look.annotate(ax, annotations, corner)
 
 
-def coverage(
+def posterior_coverage(
     ax: Axes,
     draws: np.ndarray,  # (b, s, p)
     ground_truth: np.ndarray,  # (b, p)
