@@ -287,8 +287,8 @@ def test_four_equal_chains_score_their_floor_at_the_null_by_every_metric_per_par
         assert per_parameter[split].to_numpy() == pytest.approx(floors)
 
 
-# forms records W1 and the bias by their size and the sigma ratio by the size of its log,
-# as the chain-split null folds them before it averages the three splits
+# forms records the bias by its size and the sigma ratio by the size of its log, as the
+# chain-split null folds them, but the null returns the sigma ratio as a ratio, hence its log
 FOLDED_NULLS = [
     pytest.param('w1', agreement.w1_distance, np.abs, id='W1'),
     pytest.param('bias', agreement.bias, np.abs, id='the bias'),
@@ -296,16 +296,16 @@ FOLDED_NULLS = [
 ]
 
 
-@pytest.mark.parametrize(('metric', 'scorer', 'fold'), FOLDED_NULLS)
+@pytest.mark.parametrize(('metric', 'scorer', 'rescale'), FOLDED_NULLS)
 def test_the_three_nulls_average_to_the_chain_split_null(
-    metric: forms.PerParameter, scorer: nulls.Metric, fold: Callable[[np.ndarray], np.ndarray]
+    metric: forms.PerParameter, scorer: nulls.Metric, rescale: Callable[[np.ndarray], np.ndarray]
 ) -> None:
     """Pins that forms splits the chains as the chain-split null does, but keeps the splits apart."""
     chains = np.random.default_rng(0).standard_normal((4, 50, 2))  # (4, s, p)
     table = forms.score_null(chains, ['a', 'b'], np.random.default_rng(1))
     means = table.loc[table['metric'] == metric, list(forms.NULLS)].mean(axis=1)  # (p,)
     null = nulls.chain_split_null(scorer, chains[None])[0]  # (p,)
-    assert means.to_numpy() == pytest.approx(fold(null))
+    assert means.to_numpy() == pytest.approx(rescale(null))
 
 
 # a sample against its own copy moved by 0.2 reference SDs scores 0.2 by W1
