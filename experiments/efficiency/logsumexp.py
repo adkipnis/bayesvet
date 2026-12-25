@@ -32,7 +32,7 @@ SETUP = {**efficiency.SETUP, 'kinds': KINDS}
 def sum_by_scipy(values: np.ndarray, weights: np.ndarray | None = None) -> np.ndarray:
     """The log-sum-exp by scipy's `logsumexp`, as `likelihood` called it (commit 34401dd)."""
     scipy_weights = None if weights is None else weights[..., None]  # (..., s, 1)
-    return logsumexp(values, axis=-2, b=scipy_weights)  # (..., k)
+    return logsumexp(values, axis=-2, b=scipy_weights)  # (..., n)
 
 
 def score_nll_by_scipy(log_likelihood: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
