@@ -25,7 +25,8 @@ from collections.abc import Callable
 import numpy as np
 from sklearn.metrics import r2_score, roc_auc_score, root_mean_squared_error
 
-from bayesvet.utils import average_present, find_absent_in_targets, measure_mean
+from bayesvet.summaries import measure_mean
+from bayesvet.utils import average_present, find_absent_in_targets
 
 # =====================================================================================
 # continuous outcomes

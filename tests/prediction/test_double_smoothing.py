@@ -77,7 +77,7 @@ class _Arms:
 
     once: prediction.Loo
     twice: prediction.Loo
-    changed: np.ndarray  # (r,), whether the first smoothing changed the weights
+    changed: np.ndarray  # (seeds,), whether the first smoothing changed the weights
 
 
 @cache
@@ -88,11 +88,11 @@ def _run_arms(draws: int, scale: float, shift: float) -> _Arms:
     """
     regression = _simulate_regression()
     log_ratios, log_likelihood = _draw_proposal(regression, draws, scale, shift)
-    raw = np.exp(log_ratios - log_ratios.max(axis=1, keepdims=True))  # (r, s)
+    raw = np.exp(log_ratios - log_ratios.max(axis=1, keepdims=True))  # (seeds, s)
     # psislw smooths the log weights -ary
-    log_smoothed, _ = array_stats.psislw(-log_ratios, axis=-1)  # (r, s)
-    log_raw = log_ratios - np.log(raw.sum(axis=1, keepdims=True))  # (r, s)
-    changed = np.abs(log_smoothed - log_raw).max(axis=1) > 1e-9  # (r,)
+    log_smoothed, _ = array_stats.psislw(-log_ratios, axis=-1)  # (seeds, s)
+    log_raw = log_ratios - np.log(raw.sum(axis=1, keepdims=True))  # (seeds, s)
+    changed = np.abs(log_smoothed - log_raw).max(axis=1) > 1e-9  # (seeds,)
     once = prediction.loo(log_likelihood, raw, pointwise=True)
     twice = prediction.loo(log_likelihood, np.exp(log_smoothed), pointwise=True)
     return _Arms(once, twice, changed)
@@ -103,17 +103,17 @@ def _draw_proposal(
 ) -> tuple[np.ndarray, np.ndarray]:
     # one generator per count of draws, so every proposal reuses the same standard normals
     rng = np.random.default_rng(draws)
-    normals = rng.standard_normal((SEEDS, draws, 3))  # (r, s, d)
+    normals = rng.standard_normal((SEEDS, draws, 3))  # (seeds, s, d)
     offset = np.zeros(3)  # (d,)
     offset[1] = shift * np.sqrt(regression.covariance[1, 1])
     center = regression.mean + offset  # (d,)
     root = np.linalg.cholesky(regression.covariance)  # (d, d)
-    thetas = center + scale * normals @ root.T  # (r, s, d)
+    thetas = center + scale * normals @ root.T  # (seeds, s, d)
     log_posterior = multivariate_normal(regression.mean, regression.covariance).logpdf(thetas)
     log_proposal = multivariate_normal(center, scale**2 * regression.covariance).logpdf(thetas)
-    log_ratios = log_posterior - log_proposal  # (r, s)
-    predictions = thetas @ regression.features.T  # (r, s, n)
-    log_likelihood = norm.logpdf(regression.outcomes, loc=predictions)  # (r, s, n)
+    log_ratios = log_posterior - log_proposal  # (seeds, s)
+    predictions = thetas @ regression.features.T  # (seeds, s, n)
+    log_likelihood = norm.logpdf(regression.outcomes, loc=predictions)  # (seeds, s, n)
     return log_ratios, log_likelihood
 
 
@@ -144,13 +144,13 @@ def test_raw_ratios_as_weights_give_loo_approximate_posterior_on_the_log_ratios(
     """
     regression = _simulate_regression()
     log_ratios, log_likelihood = _draw_proposal(regression, draws=100, scale=0.8, shift=1.0)
-    raw = np.exp(log_ratios - log_ratios.max(axis=1, keepdims=True))  # (r, s)
+    raw = np.exp(log_ratios - log_ratios.max(axis=1, keepdims=True))  # (seeds, s)
     scores = prediction.loo(log_likelihood, raw, pointwise=True)
-    log_targets = np.broadcast_to(log_ratios[:, :, None], log_likelihood.shape)  # (r, s, n)
-    log_proposals = np.zeros_like(log_likelihood)  # (r, s, n)
+    log_targets = np.broadcast_to(log_ratios[:, :, None], log_likelihood.shape)  # (seeds, s, n)
+    log_proposals = np.zeros_like(log_likelihood)  # (seeds, s, n)
     reference, _, _ = array_stats.loo_approximate_posterior(
         log_likelihood, log_targets, log_proposals, chain_axis=None, draw_axis=1
-    )  # (r, n)
+    )  # (seeds, n)
     np.testing.assert_allclose(scores.elpd, reference, atol=1e-10)
 
 
@@ -164,8 +164,8 @@ def test_smoothing_twice_moves_the_elpd_little_against_the_error_of_smoothing_on
     """
     regression = _simulate_regression()
     arms = _run_arms(draws, scale, shift)
-    changes = arms.twice.elpd - arms.once.elpd  # (r, n)
-    errors = arms.once.elpd - regression.exact  # (r, n)
+    changes = arms.twice.elpd - arms.once.elpd  # (seeds, n)
+    errors = arms.once.elpd - regression.exact  # (seeds, n)
     assert _measure_rms(changes.sum(axis=1)) <= 0.5 * _measure_rms(errors.sum(axis=1))
     assert _measure_rms(changes[:, PLANTED]) <= 0.5 * _measure_rms(errors[:, PLANTED])
 
@@ -178,8 +178,8 @@ def test_smoothing_twice_shifts_the_mean_elpd_by_less_than_its_spread_over_seeds
     the mean total ELPD of smoothing once.
     """
     arms = _run_arms(draws, scale, shift)
-    once = arms.once.elpd.sum(axis=1)  # (r,)
-    twice = arms.twice.elpd.sum(axis=1)  # (r,)
+    once = arms.once.elpd.sum(axis=1)  # (seeds,)
+    twice = arms.twice.elpd.sum(axis=1)  # (seeds,)
     assert abs(twice.mean() - once.mean()) <= once.std(ddof=1)
 
 

@@ -48,9 +48,9 @@ def test_four_chains_split_three_ways_with_chain_0_always_in_the_candidate_half(
 @pytest.mark.parametrize('count', [pytest.param(3, id='three'), pytest.param(5, id='five')])
 def test_the_chain_split_null_refuses_another_count_of_chains_than_four(count: int) -> None:
     """Three chains cannot split two against two, and a fifth would be left out unnoticed."""
-    chains = np.zeros((1, count, 2, 1))  # (b, c, s, p)
+    chains = np.zeros((1, count, 2, 1))  # (b, chains, s, p)
     with pytest.raises(ValueError, match='four chains'):
-        nulls.chain_split_null(agreement.mean_difference, chains)
+        nulls.chain_split_null(agreement.bias, chains)
 
 
 def _grand_mean_gap(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
@@ -60,22 +60,22 @@ def _grand_mean_gap(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
     return candidate.mean(axis=(1, 2)) - reference.mean(axis=(1, 2))  # (b,)
 
 
-def _wrap_mean_difference(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
-    """The mean difference, wrapped so that the null cannot recognize it."""
-    return agreement.mean_difference(candidate, reference)  # (b, p)
+def _wrap_bias(candidate: np.ndarray, reference: np.ndarray) -> np.ndarray:
+    """The bias, wrapped so that the null cannot recognize it."""
+    return agreement.bias(candidate, reference)  # (b, p)
 
 
 # one dataset of four chains of one draw at 0, 1, 2 and 4, split {0, 1} against {2, 4},
-# {0, 2} against {1, 4} and {0, 4} against {1, 2}, worked by hand: mean differences -5/(2√2),
-# -1/√2 and 1/√2, sigma ratios 1/2, 2/3 and 4, W1s 5/(2√2), 1/√2 and 3/√2, PIT distances 1, 1/2
-# and 1/2, grand mean gaps -5/2, -3/2 and 1/2
+# {0, 2} against {1, 4} and {0, 4} against {1, 2}, worked by hand: biases -5/(2√2),
+# -1/√2 and 1/√2, sigma ratios 1/2, 2/3 and 4, W1s 5/(2√2), 1/√2 and 3/√2, PIT distances 1/2,
+# 1/4 and 1/4, grand mean gaps -5/2, -3/2 and 1/2
 HAND_CHAINS = np.array([[[[0.0]], [[1.0]], [[2.0]], [[4.0]]]])  # (b, 4, s, p)
 
 CHAIN_SPLIT_NULLS = [
     pytest.param(
-        agreement.mean_difference,
+        agreement.bias,
         3 / (2 * np.sqrt(2)),
-        id='mean difference: by its absolute size, though the splits differ in sign',
+        id='bias: by its absolute size, though the splits differ in sign',
     ),
     pytest.param(
         agreement.sigma_ratio,
@@ -83,11 +83,11 @@ CHAIN_SPLIT_NULLS = [
         id='sigma ratio: by its absolute logarithm, though two ratios lie below 1',
     ),
     pytest.param(agreement.w1_distance, 13 / (6 * np.sqrt(2)), id='W1: as it is'),
-    pytest.param(agreement.pit_distance, 2 / 3, id='PIT distance: as it is'),
+    pytest.param(agreement.pit_distance, 1 / 3, id='PIT distance: as it is'),
     pytest.param(
-        _wrap_mean_difference,
+        _wrap_bias,
         -5 / (6 * np.sqrt(2)),
-        id='a wrapped mean difference: as it is, since only identity is recognized',
+        id='a wrapped bias: as it is, since only identity is recognized',
     ),
     pytest.param(_grand_mean_gap, -7 / 6, id='a score per dataset BayesVet lacks: as it is'),
 ]
@@ -105,7 +105,7 @@ def test_the_chain_split_null_averages_the_three_splits_scored_by_hand(
 
 
 PER_PARAMETER = [
-    pytest.param(agreement.mean_difference, id='mean difference'),
+    pytest.param(agreement.bias, id='bias'),
     pytest.param(agreement.sigma_ratio, id='sigma ratio'),
     pytest.param(agreement.w1_distance, id='W1'),
     pytest.param(agreement.pit_distance, id='PIT distance'),
@@ -179,8 +179,8 @@ def test_the_random_split_null_draws_its_splits_before_a_metric_that_shares_its_
 # the metrics whose random-split null averages the absolute sizes of its halves' scores
 RANDOM_SPLIT_METRICS = [
     pytest.param(
-        agreement.mean_difference,
-        id='mean difference: some halves lie below 0, so only their absolute sizes give the null',
+        agreement.bias,
+        id='bias: some halves lie below 0, so only their absolute sizes give the null',
     ),
     pytest.param(
         agreement.pit_distance, id='PIT distance: never negative, so its sizes are its scores'
@@ -298,8 +298,8 @@ def test_the_permutation_null_keeps_the_sample_sizes() -> None:
 DEVIATIONS = [
     pytest.param(agreement.w1_distance, 1.0, 1.0, id='W1: shifted up'),
     pytest.param(agreement.pit_distance, 1.0, 1.0, id='PIT distance: shifted up'),
-    pytest.param(agreement.mean_difference, 1.0, 1.0, id='mean difference: shifted up'),
-    pytest.param(agreement.mean_difference, -1.0, 1.0, id='mean difference: shifted down'),
+    pytest.param(agreement.bias, 1.0, 1.0, id='bias: shifted up'),
+    pytest.param(agreement.bias, -1.0, 1.0, id='bias: shifted down'),
     pytest.param(agreement.sigma_ratio, 0.0, 3.0, id='sigma ratio: three times as wide'),
     pytest.param(agreement.sigma_ratio, 0.0, 1 / 3, id='sigma ratio: a third as wide'),
 ]
@@ -327,11 +327,9 @@ def test_only_the_deviating_parameter_of_the_deviating_dataset_gets_the_smallest
 
 
 # one dataset of a candidate at 0 and 1 against a reference at 2 and 4, worked by hand:
-# mean difference -5/(2√2), sigma ratio 1/2
+# bias -5/(2√2), sigma ratio 1/2
 FOLDED_STATISTICS = [
-    pytest.param(
-        agreement.mean_difference, 5 / (2 * np.sqrt(2)), id='mean difference: by its absolute size'
-    ),
+    pytest.param(agreement.bias, 5 / (2 * np.sqrt(2)), id='bias: by its absolute size'),
     pytest.param(
         agreement.sigma_ratio, 2.0, id='sigma ratio: by its absolute logarithm, as a ratio'
     ),

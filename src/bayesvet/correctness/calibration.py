@@ -10,6 +10,11 @@ through its own cumulative distribution function (CDF) is uniformly distributed.
 The fractional rank r_i of dataset i is exactly the empirical CDF (ECDF) of its posterior
 evaluated at the ground truth.
 
+Posterior SBC checks calibration conditional on one observed dataset instead: it draws the ground
+truth from the method's posterior given that dataset, simulates new data from it and fits the
+observed and the new data together (Säilynoja et al., 2025). The ranks and bands below serve it
+unchanged.
+
 Coverage counts how often the ground truth falls inside the posterior's central x% credible
 interval (CI). For example, the ground truth should be inside the 90% CI in 90% of the datasets.
 Note that SBC already answers the question of coverage: the ground truth lies inside the central
@@ -38,13 +43,20 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.stats import binom
 
-from bayesvet.utils import find_absent_in_targets, mask_absent, measure_mean, split_chunks
+from bayesvet.summaries import measure_mean
+from bayesvet.utils import (
+    compute_ecdf,
+    find_absent_in_targets,
+    mask_absent,
+    refuse_non_finite,
+    split_chunks,
+)
 
 # the rounding margin, under which a rank on an interval's edge counts as inside
 EDGE_TOLERANCE = 1e-9
 
 # average the coverage error for every CI from 50% to 99%
-REPORTED_LEVELS = np.arange(50, 100) / 100  # (l,)
+REPORTED_LEVELS = np.arange(50, 100) / 100  # (levels,)
 
 # number of samples to determine the ECDF bands under uniformity (Säilynoja et al., 2022)
 SIMULATIONS = 2000
@@ -59,20 +71,23 @@ def fractional_ranks(
     ground_truth: np.ndarray,  # (b, p)
     weights: np.ndarray | None = None,  # (b, s)
 ) -> np.ndarray:
-    """The share of each posterior's draws below its ground truth.
+    """Returns the share of each posterior's draws below its ground truth.
     It is 0 for a ground truth below every draw and 1 for one above every draw.
-    Optionally takes weights from importance sampling.
+    Optionally takes weights (e.g. from importance sampling).
     An absent parameter gets a NaN rank and is ignored by later functions.
 
-    r_i = Σ_s w_s ([θ_is < θ*_i] + [θ_is = θ*_i]/2), with θ_is the draw s and θ*_i the ground truth
-    of dataset i. The draws are weighted by the normalized weights w_s (1/s without weights).
+    r_i = Σ_s w_s ([θ_is < θ*_i] + [θ_is = θ*_i]/2),
+    with θ_is the draw s and θ*_i the ground truth of dataset i.
+    The draws are weighted by the normalized weights w_s (1/s without weights).
     """
     absent = find_absent_in_targets(ground_truth)  # (b, p)
     ranks = np.empty(ground_truth.shape)  # (b, p)
-    for chunk in split_chunks(len(draws), math.prod(draws.shape[1:])):
+    count = len(draws)
+    size = math.prod(draws.shape[1:])
+    for chunk in split_chunks(count, size):
         block = draws[chunk]  # (chunk, s, p)
         # ensure the draws of present parameters are finite, also at a weight of 0
-        measure_mean(block, absent=absent[chunk])
+        refuse_non_finite(block.sum(axis=1), absent[chunk])
         # compare the draws with the ground truth in one byte each: 2 below, 1 tied, 0 above
         block_truth = ground_truth[chunk, None, :]  # (chunk, 1, p)
         doubled = np.add(block < block_truth, block <= block_truth, dtype=np.int8)  # (chunk, s, p)
@@ -105,26 +120,29 @@ def simultaneous_bands(
     rng: np.random.Generator,
     level: float = 0.95,
 ) -> Bands:
-    """Simultaneous bands at the given level around the ECDF of each parameter's ranks from s draws
-    (Säilynoja et al., 2022). Weighted ranks leave the lattice and are not exactly uniform under
-    importance sampling, which makes their bands approximate.
+    """Returns simultaneous bands at the given level around the ECDF of each parameter's ranks
+    from s draws (Säilynoja et al., 2022).
+    Weighted ranks leave the lattice and are not exactly uniform under importance sampling,
+    which makes their bands approximate.
 
     The ECDF is the share of ranks at or below each point of the grid.
     F̂(x_j) = 1/N Σ_i [r_i <= x_j], with x_j = j/(s + 1) the grid points and N the datasets that
     hold the parameter. For uniform ranks, N F̂(x_j) ~ Binomial(N, x_j), with Q(q; N, x_j) denoting
     its q-quantile. The bands are thus Q(γ/2; N, x_j)/N and Q(1 - γ/2; N, x_j)/N.
-    We simulate the pointwise level γ from 2,000 samples of N uniform ranks, so that the ECDF of
-    uniform ranks leaves the bands at some grid point with probability 1 - level.
+    We simulate the pointwise level γ from `SIMULATIONS` samples of N uniform ranks,
+    so that the ECDF of uniform ranks leaves the bands at some grid point with probability
+    1 - level.
     """
     grid = _build_grid(s)  # (g,)
-    datasets = np.sum(~np.isnan(ranks), axis=0)  # (p,)
-    ecdf = _read_ecdf(ranks, grid) / datasets  # (g, p)
-    gamma = np.empty(len(datasets))  # (p,)
-    lower = np.empty_like(ecdf)  # (g, p)
-    upper = np.empty_like(ecdf)  # (g, p)
+    datasets = np.count_nonzero(~np.isnan(ranks), axis=0)  # (p,)
+    # a parameter absent from every dataset gets no ECDF and no bands
+    ecdf = compute_ecdf(ranks, grid)  # (g, p)
+    gamma = np.full(len(datasets), np.nan)  # (p,)
+    lower = np.full_like(ecdf, np.nan)  # (g, p)
+    upper = np.full_like(ecdf, np.nan)  # (g, p)
     # parameters may differ in how many of the b datasets they appear in
     # for every unique count, we need a separate simulation
-    counts = np.unique(datasets).tolist()
+    counts = np.unique(datasets[datasets > 0]).tolist()
     for count in counts:
         columns = datasets == count
         pointwise = _simulate_gamma(count, grid, level, rng)
@@ -135,40 +153,30 @@ def simultaneous_bands(
 
 
 def _build_grid(s: int) -> np.ndarray:
-    """The inner points j/(s + 1) of the ranks' lattice, thinned to at most 999 as in bayesplot."""
+    """Returns the inner points j/(s + 1) of the ranks' lattice,
+    thinned to at most 999 as in bayesplot.
+    """
     step = s // 1000 + 1
     return np.arange(step, s + 1, step) / (s + 1)  # (g,)
 
 
-def _read_ecdf(ranks: np.ndarray, grid: np.ndarray) -> np.ndarray:
-    """How many of each parameter's ranks lie at or below each point of the grid."""
-    p = ranks.shape[1]
-    g = len(grid)
-    # np.sort puts NaN last, above every point
-    ordered = np.sort(ranks, axis=0)  # (b, p)
-    counts = np.empty((g, p))
-    for parameter in range(p):
-        position = np.searchsorted(ordered[:, parameter], grid, side='right')
-        counts[:, parameter] = position
-    return counts  # (g, p)
-
-
 def _simulate_gamma(count: int, grid: np.ndarray, level: float, rng: np.random.Generator) -> float:
-    """The pointwise level at which bands around the ECDF of `count` uniform values hold the
+    """Returns the pointwise level at which bands around the ECDF of `count` uniform values hold the
     chosen simultaneous level on the grid. It simulates many uniform samples and scores each
     by its most extreme point on the grid, the smallest two-sided binomial tail of its ECDF.
     Gamma is the (1 - level) quantile of these scores, so a share `level` of the samples stays
     inside bands at gamma on the whole grid.
     """
     widths = np.diff(grid, prepend=0.0, append=1.0)  # (g + 1,)
-    bins = rng.multinomial(count, widths, size=SIMULATIONS)  # (r, g + 1)
-    below = np.cumsum(bins[:, :-1], axis=1)  # (r, g)
-    counts = np.arange(count + 1)[:, None]  # (count + 1, 1)
-    at_most = binom.cdf(counts, count, grid)  # (count + 1, g)
-    at_least = binom.sf(counts - 1, count, grid)  # (count + 1, g)
+    bins = rng.multinomial(count, widths, size=SIMULATIONS)  # (sims, g + 1)
+    below = np.cumsum(bins[:, :-1], axis=1)  # (sims, g)
+    outcomes = np.arange(count + 1)[:, None]  # (count + 1, 1)
+    at_most = binom.cdf(outcomes, count, grid)  # (count + 1, g)
+    at_least = binom.sf(outcomes - 1, count, grid)  # (count + 1, g)
     points = np.arange(len(grid))  # (g,)
-    tails = np.minimum(at_most[below, points], at_least[below, points])  # (r, g)
-    return float(np.quantile(2 * tails.min(axis=1), 1 - level))
+    tails = np.minimum(at_most[below, points], at_least[below, points])  # (sims, g)
+    scores = 2 * tails.min(axis=1)  # (sims,)
+    return float(np.quantile(scores, 1 - level))
 
 
 # =====================================================================================
@@ -178,30 +186,31 @@ def _simulate_gamma(count: int, grid: np.ndarray, level: float, rng: np.random.G
 
 def coverage(
     ranks: np.ndarray,  # (b, p)
-    levels: np.ndarray,  # (l,)
+    levels: np.ndarray,  # (levels,)
 ) -> np.ndarray:
-    """The share of datasets whose ground truth lies inside the posterior's central CI at each
-    level. It equals the level for a calibrated method. A ground truth on the edge of a CI counts
-    as inside. An absent parameter is ignored.
+    """Returns the share of datasets whose ground truth lies inside the posterior's central CI
+    at each level. It equals the level for a calibrated method.
+    A ground truth on the edge of a CI counts as inside. An absent parameter is ignored.
 
-    coverage(α) = 1/N Σ_i [(1 - α)/2 <= r_i <= (1 + α)/2], with α the level (e.g. 0.95) and N the
-    datasets that hold the parameter.
+    coverage(α) = 1/N Σ_i [(1 - α)/2 <= r_i <= (1 + α)/2],
+    with α the level (e.g. 0.95) and N the datasets that hold the parameter.
     """
     # instead of computing the CI bounds, we check if the rank lies within level/2 of 1/2
     distances = np.abs(ranks - 1 / 2)  # (b, p)
-    inside = distances <= levels[:, None, None] / 2 + EDGE_TOLERANCE  # (l, b, p)
+    inside = distances <= levels[:, None, None] / 2 + EDGE_TOLERANCE  # (levels, b, p)
     # NaN ranks of absent parameters are neither inside nor counted as datasets
-    datasets = np.sum(~np.isnan(ranks), axis=0)  # (p,)
-    counts = inside.sum(axis=1)  # (l, p)
+    datasets = np.count_nonzero(~np.isnan(ranks), axis=0)  # (p,)
+    covered = inside.sum(axis=1)  # (levels, p)
     # a parameter absent from every dataset gets 0 / 0, i.e. no coverage
     with np.errstate(invalid='ignore'):
-        return counts / datasets  # (l, p)
+        return covered / datasets  # (levels, p)
 
 
 def coverage_error(
     ranks: np.ndarray,  # (b, p)
 ) -> np.ndarray:
-    """The mean difference between observed and nominal coverage over every CI from 50% to 99%.
+    """Returns the mean difference between observed and nominal coverage
+    over every CI from 50% to 99%.
     It is 0 for a calibrated method, negative for CIs that are too narrow and positive for CIs
     that are too wide. Errors of opposite sign cancel.
 
@@ -214,9 +223,10 @@ def coverage_error(
 def absolute_coverage_error(
     ranks: np.ndarray,  # (b, p)
 ) -> np.ndarray:
-    """The mean absolute difference between observed and nominal coverage over the same CIs, so
-    errors of opposite sign do not cancel. Even a calibrated method scores above 0, and more so
-    on fewer datasets, so compare methods at equal b.
+    """Returns the mean absolute difference between observed and nominal coverage
+    over the same CIs, so errors of opposite sign do not cancel.
+    Even a calibrated method scores above 0, and more so on fewer datasets,
+    so compare methods at equal b.
 
     absolute-coverage-error = 1/L Σ_α |c_α - α|, over the same L levels as `coverage_error`.
     """
@@ -224,5 +234,5 @@ def absolute_coverage_error(
 
 
 def _measure_coverage_errors(ranks: np.ndarray) -> np.ndarray:
-    """Observed minus nominal coverage at every reported level."""
-    return coverage(ranks, REPORTED_LEVELS) - REPORTED_LEVELS[:, None]  # (l, p)
+    """Returns observed minus nominal coverage at every reported level."""
+    return coverage(ranks, REPORTED_LEVELS) - REPORTED_LEVELS[:, None]  # (levels, p)

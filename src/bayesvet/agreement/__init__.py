@@ -2,8 +2,8 @@
 
 from bayesvet.agreement.joint import Classifier, c2st
 from bayesvet.agreement.marginals import (
+    bias,
     correlation,
-    mean_difference,
     pit_distance,
     sigma_ratio,
     w1_distance,
@@ -11,9 +11,9 @@ from bayesvet.agreement.marginals import (
 
 __all__ = [
     'Classifier',
+    'bias',
     'c2st',
     'correlation',
-    'mean_difference',
     'pit_distance',
     'sigma_ratio',
     'w1_distance',

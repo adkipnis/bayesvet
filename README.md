@@ -21,7 +21,7 @@ BayesVet is built for efficiently evaluating Bayesian inference methods over man
 
 ## Panels
 
-**Agreement** offers the signed mean difference, the sigma ratio, the Wasserstein-1 distance (W1),
+**Agreement** offers the bias, the sigma ratio, the Wasserstein-1 distance (W1),
 the probability integral transform (PIT) distance, and a classifier two-sample test (C2ST). A null
 from chain splits, random splits or permutations gives each its floor.
 
@@ -76,6 +76,12 @@ prediction.crps(replications, outcomes).mean()  # 0.56
 
 ```
 pip install bayesvet
+```
+
+To use [BayesVet's plotting functions](https://github.com/adkipnis/bayesvet/blob/main/examples/plotting.ipynb), instead use
+
+```
+pip install 'bayesvet[plotting]'
 ```
 
 ## Related libraries

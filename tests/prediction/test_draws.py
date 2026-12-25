@@ -99,10 +99,14 @@ def _share_inside(replications: np.ndarray, outcomes: np.ndarray, levels: np.nda
     """The share of each dataset's outcomes inside the replications' central intervals, whose
     ends are the replications' inverted-CDF quantiles at (1 - level)/2 and (1 + level)/2.
     """
-    starts = np.quantile(replications, (1 - levels) / 2, axis=1, method='inverted_cdf')  # (l, b, n)
-    ends = np.quantile(replications, (1 + levels) / 2, axis=1, method='inverted_cdf')  # (l, b, n)
-    inside = (starts <= outcomes) & (outcomes <= ends)  # (l, b, n)
-    return inside.mean(axis=2).T  # (b, l)
+    starts = np.quantile(
+        replications, (1 - levels) / 2, axis=1, method='inverted_cdf'
+    )  # (levels, b, n)
+    ends = np.quantile(
+        replications, (1 + levels) / 2, axis=1, method='inverted_cdf'
+    )  # (levels, b, n)
+    inside = (starts <= outcomes) & (outcomes <= ends)  # (levels, b, n)
+    return inside.mean(axis=2).T  # (b, levels)
 
 
 def test_coverage_is_the_share_of_outcomes_inside_the_central_intervals() -> None:
@@ -113,9 +117,9 @@ def test_coverage_is_the_share_of_outcomes_inside_the_central_intervals() -> Non
     rng = np.random.default_rng(0)
     outcomes = rng.normal(0.0, 1.5, size=(2, 200))  # (b, n)
     replications = rng.normal(0.0, 1.0, size=(2, 99, 200))  # (b, s, n)
-    levels = np.array([0.5, 0.8, 0.9])  # (l,)
+    levels = np.array([0.5, 0.8, 0.9])  # (levels,)
     pits = prediction.pit(replications, outcomes, rng)  # (b, n)
-    expected = _share_inside(replications, outcomes, levels)  # (b, l)
+    expected = _share_inside(replications, outcomes, levels)  # (b, levels)
     np.testing.assert_allclose(prediction.coverage(pits, levels), expected)
 
 
@@ -135,8 +139,8 @@ def test_too_narrow_intervals_give_a_negative_coverage_error_and_too_wide_a_posi
 
 
 # four replicated values of one statistic, whose observed value 3 ties with the third
-STATISTICS = np.array([[[1.0], [2.0], [3.0], [4.0]]])  # (b, s, t)
-OBSERVED = np.array([[3.0]])  # (b, t)
+STATISTICS = np.array([[[1.0], [2.0], [3.0], [4.0]]])  # (b, s, stats)
+OBSERVED = np.array([[3.0]])  # (b, stats)
 
 HAND_P_VALUES = [
     pytest.param(None, 0.375, id='unweighted: 1/4 above + 1/4 tied/2'),
@@ -173,7 +177,7 @@ def _pit(
 
 
 def _coverage(replications: np.ndarray, outcomes: np.ndarray) -> np.ndarray:
-    return prediction.coverage(_pit(replications, outcomes), np.array([0.5, 0.9]))  # (b, l)
+    return prediction.coverage(_pit(replications, outcomes), np.array([0.5, 0.9]))  # (b, levels)
 
 
 def _coverage_error(replications: np.ndarray, outcomes: np.ndarray) -> np.ndarray:
@@ -231,7 +235,7 @@ def test_a_dataset_without_a_present_outcome_scores_nan_without_a_warning(score)
 
 
 def test_an_absent_observed_value_gets_a_nan_p_value() -> None:
-    observed = np.array([[np.nan]])  # (b, t)
+    observed = np.array([[np.nan]])  # (b, stats)
     assert np.isnan(prediction.predictive_p_value(STATISTICS, observed)[0, 0])
 
 

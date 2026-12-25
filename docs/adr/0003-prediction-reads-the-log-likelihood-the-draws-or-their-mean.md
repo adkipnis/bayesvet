@@ -198,3 +198,10 @@ Its three modules split the metrics by what they read.
 19. **The draws of the outcomes:**
     - `crps` and `pit` read only replications, which their argument names.
     - `means` also reads conditional means (option 5), so it keeps `draws`.
+
+## Amendment 2026-12-24: the in-sample sum named lpd
+
+- **Decision:** `lpd` replaces `elpd` for the sum of the log predictive over the outcomes used for
+  fitting, from 0.7.0 on and without an alias. `Loo.elpd` keeps its name.
+- **Why:** Vehtari et al. (2017) call this sum the log pointwise predictive density (lpd). They
+  keep the expected log predictive density (elpd) for new outcomes, which `loo` estimates.

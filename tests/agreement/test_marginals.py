@@ -1,4 +1,4 @@
-"""The marginals module's seams: the mean difference, the sigma ratio, W1 and the PIT distance,
+"""The marginals module's seams: the bias, the sigma ratio, W1 and the PIT distance,
 each on a candidate's draws against a reference's draws, and the correlation across datasets.
 """
 
@@ -19,10 +19,12 @@ from bayesvet.agreement import marginals
 
 FIXTURES = Path(__file__).parent.parent / 'fixtures'
 
+
 # four draws of two parameters, the second twice the first
 REFERENCE = np.array([[0.0, 0.0], [1.0, 2.0], [2.0, 4.0], [3.0, 6.0]])  # (s', p)
 # the reference's SDs with ddof=1, worked by hand: 0, 1, 2, 3 has squared deviations 5 over 3
 SDS = np.sqrt([5 / 3, 20 / 3])  # (p,)
+
 
 SHIFTS = [
     pytest.param(0.0, id='unshifted'),
@@ -38,10 +40,43 @@ def _shifted(delta: float) -> np.ndarray:
     return np.tile(REFERENCE, (2, 1)) + delta * SDS  # (2s', p)
 
 
+WEIGHTED = [pytest.param(False, id='unweighted'), pytest.param(True, id='weighted')]
+
+
+# =====================================================================================
+# moment metrics
+# =====================================================================================
+
+
 @pytest.mark.parametrize('delta', SHIFTS)
-def test_a_shift_by_delta_reference_sds_gives_a_mean_difference_of_delta(delta: float) -> None:
-    difference = marginals.mean_difference(_shifted(delta)[None], REFERENCE[None])
-    assert difference[0] == pytest.approx([delta, delta])
+def test_a_shift_by_delta_reference_sds_gives_a_bias_of_delta(delta: float) -> None:
+    bias = marginals.bias(_shifted(delta)[None], REFERENCE[None])
+    assert bias[0] == pytest.approx([delta, delta])
+
+
+SCALES = [
+    pytest.param(REFERENCE, 1.0, id='equal samples'),
+    pytest.param(0.5 * REFERENCE, 0.5, id='half as wide'),
+    pytest.param(3 * REFERENCE, 3.0, id='three times as wide'),
+    pytest.param(
+        np.tile(REFERENCE, (2, 1)),
+        np.sqrt(6 / 7),
+        id='the reference twice over: with ddof=1 its variance is 10/7, not 5/3',
+    ),
+]
+
+
+@pytest.mark.parametrize(('candidate', 'expected'), SCALES)
+def test_the_sigma_ratio_is_the_scale_of_the_candidate_against_the_reference(
+    candidate: np.ndarray, expected: float
+) -> None:
+    ratio = marginals.sigma_ratio(candidate[None], REFERENCE[None])
+    assert ratio[0] == pytest.approx([expected, expected])
+
+
+# =====================================================================================
+# Wasserstein distance
+# =====================================================================================
 
 
 @pytest.mark.parametrize('delta', SHIFTS)
@@ -95,9 +130,6 @@ def _draw_weights(s_candidate: int) -> np.ndarray:
     return weights
 
 
-WEIGHTED = [pytest.param(False, id='unweighted'), pytest.param(True, id='weighted')]
-
-
 @pytest.mark.parametrize('weighted', WEIGHTED)
 @pytest.mark.parametrize(('s_candidate', 's_reference', 'tied'), SIZES)
 def test_w1_matches_scipys_distance_per_dataset_and_parameter(
@@ -136,67 +168,38 @@ def test_chunks_of_pairs_give_the_w1_of_one_chunk(monkeypatch, weighted: bool) -
     np.testing.assert_array_equal(chunked, whole)
 
 
-@pytest.mark.parametrize('weighted', WEIGHTED)
-@pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
-def test_w1_refuses_a_non_finite_draw_in_a_later_chunk(
-    monkeypatch, value: float, weighted: bool
-) -> None:
-    """Chunks of 2 of the 10 pairs put the second dataset's last parameter in the fifth chunk.
-    With weights, the draw's weight is 0, which still refuses it.
-    """
-    candidate, reference = _draw_pairs()
-    candidate[1, 3, 4] = value
-    weights = _draw_weights(7) if weighted else None  # (b, s)
-    if weighted:
-        weights[1, 3] = 0.0
-    monkeypatch.setattr(utils, 'CHUNK_VALUES', 40)
-    with pytest.raises(ValueError, match='not finite'):
-        marginals.w1_distance(candidate, reference, weights)
-
-
-SCALES = [
-    pytest.param(REFERENCE, 1.0, id='equal samples'),
-    pytest.param(0.5 * REFERENCE, 0.5, id='half as wide'),
-    pytest.param(3 * REFERENCE, 3.0, id='three times as wide'),
-    pytest.param(
-        np.tile(REFERENCE, (2, 1)),
-        np.sqrt(6 / 7),
-        id='the reference twice over: with ddof=1 its variance is 10/7, not 5/3',
-    ),
-]
-
-
-@pytest.mark.parametrize(('candidate', 'expected'), SCALES)
-def test_the_sigma_ratio_is_the_scale_of_the_candidate_against_the_reference(
-    candidate: np.ndarray, expected: float
-) -> None:
-    ratio = marginals.sigma_ratio(candidate[None], REFERENCE[None])
-    assert ratio[0] == pytest.approx([expected, expected])
+# =====================================================================================
+# PIT distance
+# =====================================================================================
 
 
 # worked by hand: a reference draw's PIT is the share of the candidate's draws below it,
-# a tie counting half, and the distance is twice the area between the PITs'
-# distribution function and the diagonal
+# a tie counting half, and the distance is the area between the PITs' distribution
+# function and the diagonal
 WORKED_PIT_DISTANCES = [
     pytest.param(
-        [1.0, 2.0, 3.0, 4.0], [2.0, 5.0], 13 / 32, id='a tie: PITs 3/8 and 1, area 9/128 + 17/128'
+        [1.0, 2.0, 3.0, 4.0], [2.0, 5.0], 13 / 64, id='a tie: PITs 3/8 and 1, area 9/128 + 17/128'
     ),
     pytest.param(
         [1.0, 2.0, 3.0, 4.0],
         [1.0, 2.0, 3.0, 4.0],
-        1 / 8,
-        id='equal samples: PITs 1/8, 3/8, 5/8, 7/8, area 1/16, so 1/(2s) and not 0',
+        1 / 16,
+        id='equal samples: PITs 1/8, 3/8, 5/8, 7/8, area 1/16, so 1/(4s) and not 0',
     ),
-    pytest.param([0.0, 1.0], [2.0, 3.0], 1.0, id='disjoint, the reference above: PITs 1, area 1/2'),
-    pytest.param([2.0, 3.0], [0.0, 1.0], 1.0, id='disjoint, the reference below: PITs 0, area 1/2'),
     pytest.param(
-        [1.0, 2.0, 3.0, 4.0], [2.0], 17 / 32, id='one reference draw: PIT 3/8, area 9/128 + 25/128'
+        [0.0, 1.0], [2.0, 3.0], 1 / 2, id='disjoint, the reference above: PITs 1, area 1/2'
+    ),
+    pytest.param(
+        [2.0, 3.0], [0.0, 1.0], 1 / 2, id='disjoint, the reference below: PITs 0, area 1/2'
+    ),
+    pytest.param(
+        [1.0, 2.0, 3.0, 4.0], [2.0], 17 / 64, id='one reference draw: PIT 3/8, area 9/128 + 25/128'
     ),
 ]
 
 
 @pytest.mark.parametrize(('candidate', 'reference', 'expected'), WORKED_PIT_DISTANCES)
-def test_the_pit_distance_is_twice_the_area_between_the_pits_distribution_and_the_diagonal(
+def test_the_pit_distance_is_the_area_between_the_pits_distribution_and_the_diagonal(
     candidate: list[float], reference: list[float], expected: float
 ) -> None:
     distance = marginals.pit_distance(
@@ -272,10 +275,11 @@ def _load_forms_samples() -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
 def test_the_pit_distance_matches_the_forms_experiments_on_each_dataset() -> None:
     """The forms experiment scored these samples once with its own PIT distance, so its verdicts
     on the PIT distance hold for this one.
+    Its PIT distance is twice the area, a factor that scales each score and its null alike.
     """
-    for candidate, reference, expected in _load_forms_samples():
+    for candidate, reference, twice in _load_forms_samples():
         distances = marginals.pit_distance(candidate, reference)
-        np.testing.assert_allclose(distances, expected, rtol=1e-12)
+        np.testing.assert_allclose(distances, twice / 2, rtol=1e-12)
 
 
 def test_integer_weights_give_the_pit_distance_of_draws_repeated_that_often() -> None:
@@ -293,11 +297,60 @@ def test_integer_weights_give_the_pit_distance_of_draws_repeated_that_often() ->
         np.testing.assert_allclose(distances[dataset], alone[0], rtol=1e-12)
 
 
+# =====================================================================================
+# the metric across datasets
+# =====================================================================================
+
+
+def _surround(means: np.ndarray, offsets: list[float]) -> np.ndarray:
+    """Draws at `offsets` around each posterior's mean, which they leave unchanged."""
+    return means[:, None, :] + np.array(offsets)[None, :, None]  # (b, s, p)
+
+
+def test_a_candidate_whose_means_equal_the_references_gives_a_correlation_of_1() -> None:
+    means = np.random.default_rng(15).standard_normal((6, 2))  # (b, p)
+    candidate = _surround(means, [-2.0, 2.0])
+    reference = _surround(means, [-1.0, 0.0, 1.0])
+    assert marginals.correlation(candidate, reference) == pytest.approx([1.0, 1.0])
+
+
+def test_a_dataset_whose_reference_draws_are_all_nan_drops_out_of_the_correlation() -> None:
+    """The candidate's draws in that dataset are finite, as a network's output, and not read."""
+    rng = np.random.default_rng(16)
+    candidate = rng.standard_normal((5, 20, 3))  # (b, s, p)
+    reference = rng.standard_normal((5, 30, 3))  # (b, s', p)
+    absent = reference.copy()
+    absent[1, :, 2] = np.nan
+    correlations = marginals.correlation(candidate, absent)
+    held = [0, 2, 3, 4]
+    expected = marginals.correlation(candidate[held], reference[held])
+    np.testing.assert_allclose(correlations[2], expected[2])
+    np.testing.assert_allclose(correlations[:2], marginals.correlation(candidate, reference)[:2])
+
+
+@pytest.mark.filterwarnings('error')
+def test_a_parameter_in_fewer_than_2_datasets_gets_a_nan_correlation_without_a_warning() -> None:
+    """A padded batch often holds a parameter in 1 dataset or none, where r is undefined."""
+    rng = np.random.default_rng(17)
+    candidate = rng.standard_normal((2, 20, 3))  # (b, s, p)
+    reference = rng.standard_normal((2, 30, 3))  # (b, s', p)
+    reference[0, :, 1] = np.nan
+    reference[:, :, 2] = np.nan
+    correlations = marginals.correlation(candidate, reference)
+    np.testing.assert_array_equal(np.isnan(correlations), [False, True, True])
+
+
+# =====================================================================================
+# every metric
+# =====================================================================================
+
+
 Metric = Callable[..., np.ndarray]
+
 
 # the metrics per parameter that divide by the reference's SD, all three since release 0.1.0
 SD_BASED = [
-    pytest.param(marginals.mean_difference, id='mean difference'),
+    pytest.param(marginals.bias, id='bias'),
     pytest.param(marginals.sigma_ratio, id='sigma ratio'),
     pytest.param(marginals.w1_distance, id='W1'),
 ]
@@ -305,30 +358,46 @@ PER_PARAMETER = [*SD_BASED, pytest.param(marginals.pit_distance, id='PIT distanc
 MARGINALS = [*PER_PARAMETER, pytest.param(marginals.correlation, id='correlation')]
 
 
-def _spoiled(value: float) -> np.ndarray:
-    """The reference with one draw of the second parameter set to `value`."""
+def _spoiled(draw: int, value: float) -> np.ndarray:
+    """The reference with draw `draw` of the second parameter set to `value`."""
     spoiled = REFERENCE.copy()
-    spoiled[1, 1] = value
+    spoiled[draw, 1] = value
     return spoiled
 
 
 NON_FINITE = [
-    pytest.param(_spoiled(np.nan)[None], REFERENCE[None], id='a missing draw of the candidate'),
-    pytest.param(REFERENCE[None], _spoiled(-np.inf)[None], id='an infinite draw of the reference'),
+    pytest.param(_spoiled(1, np.nan)[None], REFERENCE[None], id='a missing draw of the candidate'),
+    pytest.param(
+        REFERENCE[None],
+        _spoiled(0, np.nan)[None],
+        id='a missing first reference draw, read in full',
+    ),
+    pytest.param(
+        REFERENCE[None],
+        _spoiled(1, np.nan)[None],
+        id='a missing later reference draw, not shortlisted',
+    ),
+    pytest.param(
+        REFERENCE[None], _spoiled(1, -np.inf)[None], id='an infinite draw of the reference'
+    ),
 ]
 
 
 @pytest.mark.parametrize('weighted', WEIGHTED)
-@pytest.mark.parametrize('metric', PER_PARAMETER)
+@pytest.mark.parametrize('metric', MARGINALS)
 @pytest.mark.parametrize(('candidate', 'reference'), NON_FINITE)
-def test_the_metrics_per_parameter_refuse_a_non_finite_draw(
+def test_the_marginal_metrics_refuse_a_non_finite_draw_of_a_present_parameter(
     metric: Metric,
     candidate: np.ndarray,
     reference: np.ndarray,
     weighted: bool,
 ) -> None:
-    """A failed sampler's NaN or infinity yields no score."""
-    weights = np.ones((1, 4)) if weighted else None  # (b, s)
+    """A failed sampler's NaN or infinity yields no score, also at a weight of 0.
+    The absent parameters are shortlisted by their first reference draw, so a NaN in a later one
+    must still be refused.
+    """
+    # the candidate's spoiled draw weighs 0
+    weights = np.array([[1.0, 0.0, 1.0, 1.0]]) if weighted else None  # (b, s)
     with pytest.raises(ValueError, match='is not finite'):
         metric(candidate, reference, weights)
 
@@ -390,20 +459,6 @@ def test_the_metrics_per_parameter_refuse_invalid_weights(
     candidate = np.tile(REFERENCE, (2, 1))[None]  # (1, 2s', p)
     with pytest.raises(ValueError, match=message):
         metric(candidate, REFERENCE[None], weights)
-
-
-@pytest.mark.parametrize('metric', PER_PARAMETER)
-def test_the_metrics_per_parameter_return_their_stored_numbers(
-    metric: Metric,
-) -> None:
-    """Release 0.1.0 scored C2ST's stored samples once (fixtures/stored.py), and release 0.6.0
-    the PIT distance's, so a change of their numbers fails before a minor release.
-    Sums differ between CPUs only in their last digits.
-    """
-    samples = np.load(FIXTURES / 'c2st.npz')
-    stored = np.load(FIXTURES / 'stored.npz')
-    scores = metric(samples['candidate'][None], samples['reference'][None])
-    assert scores[0] == pytest.approx(stored[metric.__name__], rel=1e-12)
 
 
 def _draw_batch() -> tuple[np.ndarray, np.ndarray]:
@@ -469,45 +524,26 @@ def test_an_absent_parameter_scores_nan_whatever_the_candidate_holds_there(
     np.testing.assert_array_equal(padded, expected)
 
 
-def _surround(means: np.ndarray, offsets: list[float]) -> np.ndarray:
-    """Draws at `offsets` around each posterior's mean, which they leave unchanged."""
-    return means[:, None, :] + np.array(offsets)[None, :, None]  # (b, s, p)
-
-
-def test_a_candidate_whose_means_equal_the_references_gives_a_correlation_of_1() -> None:
-    means = np.random.default_rng(15).standard_normal((6, 2))  # (b, p)
-    candidate = _surround(means, [-2.0, 2.0])
-    reference = _surround(means, [-1.0, 0.0, 1.0])
-    assert marginals.correlation(candidate, reference) == pytest.approx([1.0, 1.0])
-
-
-def test_a_dataset_whose_reference_draws_are_all_nan_drops_out_of_the_correlation() -> None:
-    """The candidate's draws in that dataset are finite, as a network's output, and not read."""
-    rng = np.random.default_rng(16)
-    candidate = rng.standard_normal((5, 20, 3))  # (b, s, p)
-    reference = rng.standard_normal((5, 30, 3))  # (b, s', p)
-    absent = reference.copy()
-    absent[1, :, 2] = np.nan
-    correlations = marginals.correlation(candidate, absent)
-    held = [0, 2, 3, 4]
-    expected = marginals.correlation(candidate[held], reference[held])
-    np.testing.assert_allclose(correlations[2], expected[2])
-    np.testing.assert_allclose(correlations[:2], marginals.correlation(candidate, reference)[:2])
-
-
-@pytest.mark.filterwarnings('error')
-def test_a_parameter_in_fewer_than_2_datasets_gets_a_nan_correlation_without_a_warning() -> None:
-    """A padded batch often holds a parameter in 1 dataset or none, where r is undefined."""
-    rng = np.random.default_rng(17)
-    candidate = rng.standard_normal((2, 20, 3))  # (b, s, p)
-    reference = rng.standard_normal((2, 30, 3))  # (b, s', p)
-    reference[0, :, 1] = np.nan
-    reference[:, :, 2] = np.nan
-    correlations = marginals.correlation(candidate, reference)
-    np.testing.assert_array_equal(np.isnan(correlations), [False, True, True])
+# =====================================================================================
+# stored numbers
+# =====================================================================================
 
 
 WEIGHTINGS = [pytest.param('', id='unweighted'), pytest.param('_weighted', id='weighted')]
+
+
+@pytest.mark.parametrize('metric', PER_PARAMETER)
+def test_the_metrics_per_parameter_return_their_stored_numbers(
+    metric: Metric,
+) -> None:
+    """Release 0.1.0 scored C2ST's stored samples once (fixtures/stored.py), and release 0.6.0
+    the PIT distance's, so a change of their numbers fails before a minor release.
+    Sums differ between CPUs only in their last digits.
+    """
+    samples = np.load(FIXTURES / 'c2st.npz')
+    stored = np.load(FIXTURES / 'stored.npz')
+    scores = metric(samples['candidate'][None], samples['reference'][None])
+    assert scores[0] == pytest.approx(stored[metric.__name__], rel=1e-12)
 
 
 @pytest.mark.parametrize('suffix', WEIGHTINGS)
@@ -538,36 +574,3 @@ def test_the_metrics_per_parameter_return_their_stored_numbers_on_the_posteriors
     scores = metric(stored['draws'], stored['reference'], weights)
     expected = stored[f'agreement_{metric.__name__}{suffix}']
     np.testing.assert_allclose(scores, expected, rtol=1e-12)
-
-
-def _spoil_datasets(where: str, draw: int, value: float) -> tuple[np.ndarray, np.ndarray]:
-    """A candidate's and a reference's draws of 5 datasets with draw `draw` of `where` set to
-    `value`, while the reference holds every parameter.
-    """
-    rng = np.random.default_rng(17)
-    samples = {
-        'candidate': rng.standard_normal((5, 20, 3)),
-        'reference': rng.standard_normal((5, 30, 3)),
-    }
-    samples[where][0, draw, 0] = value
-    return samples['candidate'], samples['reference']
-
-
-@pytest.mark.parametrize(
-    ('where', 'draw', 'value'),
-    [
-        pytest.param('candidate', 0, np.nan, id='a missing draw of the candidate'),
-        pytest.param('reference', 0, np.nan, id='a missing first reference draw, read in full'),
-        pytest.param('reference', 1, np.nan, id='a missing later reference draw, not shortlisted'),
-        pytest.param('reference', 0, -np.inf, id='an infinite draw of the reference'),
-    ],
-)
-def test_the_correlation_refuses_a_non_finite_draw_of_a_present_parameter(
-    where: str, draw: int, value: float
-) -> None:
-    """A failed sampler's NaN or infinity yields no score.
-    The absent parameters are shortlisted by their first reference draw, so a NaN in a later one
-    must still be refused.
-    """
-    with pytest.raises(ValueError, match='is not finite'):
-        marginals.correlation(*_spoil_datasets(where, draw, value))

@@ -1,0 +1,217 @@
+"""The look's seams: every public plot labels its parameters or datasets by the names given, each in
+the color of its index, writes only the scores given, and sets its look on its own Axes, never
+through matplotlib's global rcParams, so a caller's other figures keep theirs.
+"""
+
+from __future__ import annotations
+
+import matplotlib
+import numpy as np
+import pytest
+from matplotlib.axes import Axes
+from matplotlib.colors import to_hex
+from matplotlib.lines import Line2D
+
+from bayesvet import correctness, plotting
+
+LEVELS = np.array([0.5, 0.9])  # (levels,)
+
+# =====================================================================================
+# the variants from scores
+# =====================================================================================
+# each plots four parameters or datasets, the first of them absent
+
+
+def _plot_posterior_pit(ax: Axes, **options) -> None:
+    ranks = np.random.default_rng(0).random((20, 4))  # (b, p)
+    ranks[:, 0] = np.nan
+    bands = correctness.simultaneous_bands(ranks, 99, np.random.default_rng(1))
+    plotting.posterior_pit_from_scores(ax, bands, **options)
+
+
+def _plot_coverage(ax: Axes, **options) -> None:
+    """Calibrated coverage."""
+    shares = np.tile(LEVELS[:, None], (1, 4))  # (levels, p)
+    shares[:, 0] = np.nan
+    plotting.coverage_from_scores(ax, shares, LEVELS, **options)
+
+
+def _plot_recovery(ax: Axes, **options) -> None:
+    """Perfect estimates."""
+    ground_truth = np.random.default_rng(2).normal(size=(10, 4))  # (b, p)
+    ground_truth[:, 0] = np.nan
+    plotting.recovery_from_scores(ax, ground_truth, ground_truth, **options)
+
+
+def _plot_location_scale(ax: Axes, **options) -> None:
+    """A candidate in agreement with its reference."""
+    rng = np.random.default_rng(3)
+    bias = rng.normal(scale=0.1, size=(10, 4))  # (b, p)
+    sigma_ratio = np.exp(rng.normal(scale=0.1, size=(10, 4)))  # (b, p)
+    bias[:, 0] = np.nan
+    sigma_ratio[:, 0] = np.nan
+    plotting.location_scale_from_scores(ax, bias, sigma_ratio, **options)
+
+
+def _plot_distance(ax: Axes, **options) -> None:
+    """Without a null, whose line takes its own label, not a name."""
+    distances = np.random.default_rng(5).uniform(0.02, 0.1, size=(10, 4))  # (b, p)
+    distances[:, 0] = np.nan
+    plotting.distance_from_scores(ax, distances, **options)
+
+
+def _plot_marginal(ax: Axes) -> None:
+    """One parameter of a candidate in agreement with its reference, which takes no names and
+    places its own box.
+    """
+    rng = np.random.default_rng(6)
+    plotting.marginal(ax, rng.normal(size=50), rng.normal(size=50))
+
+
+def _plot_predictive_pit(ax: Axes, **options) -> None:
+    pit = np.random.default_rng(4).random((4, 30))  # (b, n)
+    pit[0] = np.nan
+    plotting.predictive_pit_from_scores(ax, pit, **options)
+
+
+def _plot_predictive_check(ax: Axes, **options) -> None:
+    """One statistic of three datasets, which takes no names."""
+    observed = np.array([1.0, 2.0, 3.0])  # (b,)
+    plotting.predictive_check_from_scores(ax, observed, observed - 1, observed + 1, **options)
+
+
+NAMED = [
+    pytest.param(_plot_posterior_pit, id='posterior_pit_from_scores'),
+    pytest.param(_plot_coverage, id='coverage_from_scores'),
+    pytest.param(_plot_recovery, id='recovery_from_scores'),
+    pytest.param(_plot_location_scale, id='location_scale_from_scores'),
+    pytest.param(_plot_distance, id='distance_from_scores'),
+    pytest.param(_plot_predictive_pit, id='predictive_pit_from_scores'),
+]
+
+FROM_SCORES = NAMED + [
+    pytest.param(_plot_predictive_check, id='predictive_check_from_scores'),
+]
+
+
+def _read_legend(ax: Axes) -> list[tuple[str, str]]:
+    """Each label with the color of its line or points, without their alpha."""
+    handles, labels = ax.get_legend_handles_labels()
+    legend = []
+    for handle, label in zip(handles, labels):
+        if isinstance(handle, Line2D):
+            color = handle.get_color()
+        else:
+            color = handle.get_facecolor()[0]
+        legend += [(label, to_hex(color))]
+    return legend
+
+
+@pytest.mark.parametrize('plot', NAMED)
+def test_the_names_label_the_present_parameters_or_datasets_each_in_its_own_color(
+    ax: Axes, plot
+) -> None:
+    """The color follows a parameter's index, not the order of plotting, so a parameter keeps one
+    color in every cell of a grid, also where an earlier one is absent.
+    """
+    plot(ax, names=['α', 'β₁', 'β₂', 'σ'])
+    tab10 = matplotlib.colormaps['tab10'].colors
+    expected = [('β₁', to_hex(tab10[1])), ('β₂', to_hex(tab10[2])), ('σ', to_hex(tab10[3]))]
+    assert _read_legend(ax) == expected
+
+
+@pytest.mark.parametrize('plot', FROM_SCORES)
+def test_the_annotations_are_written_with_their_values(ax: Axes, plot) -> None:
+    """No plot annotates by default, so every number written is one the caller passed."""
+    plot(ax, annotations={'coverage error': -0.0123, 'absolute coverage error': 0.0456})
+    text = '\n'.join(written.get_text() for written in ax.texts)
+    assert 'coverage error = -0.012' in text
+    assert 'absolute coverage error = 0.046' in text
+
+
+@pytest.mark.parametrize('plot', FROM_SCORES)
+def test_no_annotations_write_no_text(ax: Axes, plot) -> None:
+    plot(ax)
+    assert not ax.texts
+
+
+def _read_quarter(ax: Axes) -> str:
+    """The quarter of the Axes that holds the center of the box of scores, as matplotlib names
+    its corners.
+    """
+    ax.figure.draw_without_rendering()
+    (text,) = ax.texts
+    extent = text.get_window_extent().transformed(ax.transAxes.inverted())
+    vertical = 'upper' if extent.y0 + extent.y1 > 1 else 'lower'
+    horizontal = 'right' if extent.x0 + extent.x1 > 1 else 'left'
+    return f'{vertical} {horizontal}'
+
+
+@pytest.mark.parametrize('plot', FROM_SCORES)
+def test_the_box_sits_at_the_upper_left_by_default(ax: Axes, plot) -> None:
+    plot(ax, annotations={'error': 0.01})
+    assert _read_quarter(ax) == 'upper left'
+
+
+@pytest.mark.parametrize('corner', ['upper left', 'upper right', 'lower left', 'lower right'])
+@pytest.mark.parametrize('plot', FROM_SCORES)
+def test_the_box_sits_in_the_specified_corner(ax: Axes, plot, corner: str) -> None:
+    """No corner stays free in every cell, e.g. where a distance's steps run up both sides."""
+    plot(ax, annotations={'error': 0.01}, corner=corner)
+    assert _read_quarter(ax) == corner
+
+
+@pytest.mark.parametrize(
+    'plot',
+    [
+        pytest.param(_plot_distance, id='distance_from_scores'),
+        pytest.param(_plot_marginal, id='marginal'),
+    ],
+)
+def test_an_ecdf_leaves_a_margin_beyond_0_and_1(ax: Axes, plot) -> None:
+    """matplotlib's ecdf pins the y-axis to [0, 1], unlike the axes of every other cell."""
+    plot(ax)
+    bottom, top = ax.get_ylim()
+    assert bottom < 0
+    assert top > 1
+
+
+# =====================================================================================
+# global settings
+# =====================================================================================
+
+
+@pytest.mark.parametrize('plot', FROM_SCORES)
+def test_each_form_from_scores_leaves_the_rcparams_unchanged(ax: Axes, plot) -> None:
+    before = dict(matplotlib.rcParams)
+    plot(ax, annotations={'error': 0.01})
+    assert dict(matplotlib.rcParams) == before
+
+
+def test_marginal_leaves_the_rcparams_unchanged(ax: Axes) -> None:
+    before = dict(matplotlib.rcParams)
+    _plot_marginal(ax)
+    assert dict(matplotlib.rcParams) == before
+
+
+def _plot_comparison() -> None:
+    plotting.comparison(['NUTS', 'ADVI'], ['Coverage'])
+
+
+def _plot_legend() -> None:
+    figure, axes = plotting.comparison(['NUTS'], ['Coverage'])
+    _plot_coverage(axes[0, 0])
+    plotting.legend(figure)
+
+
+@pytest.mark.parametrize(
+    'plot',
+    [
+        pytest.param(_plot_comparison, id='comparison'),
+        pytest.param(_plot_legend, id='legend'),
+    ],
+)
+def test_the_layout_leaves_the_rcparams_unchanged(plot) -> None:
+    before = dict(matplotlib.rcParams)
+    plot()
+    assert dict(matplotlib.rcParams) == before

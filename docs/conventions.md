@@ -152,9 +152,10 @@ After Ousterhout, *A Philosophy of Software Design*.
   (`np.full((b, n), np.nan)`).
 - **Reshaping:** `einops` where the package depends on it; never mutate a reused array in place.
 - **Vectorization:** broadcasting and advanced indexing, not loops; batch over datasets.
-- **Shape letters:** one lowercase letter per counted quantity, in shape comments and count
-  variables: `b` datasets (the batch), `n` rows, `m` groups, `s` draws, `d` columns or fixed
-  effects, `q` random effects, `p` model parameters, `k` a categorical column's levels. No
+- **Shape letters:** one lowercase letter per counted quantity that recurs across modules and
+  reads clearly, in shape comments and count variables: `b` datasets (the batch), `n` rows, `m`
+  groups, `s` draws, `d` columns or fixed effects, `q` random effects, `p` model parameters, `k`
+  a categorical column's levels. Any other count takes a short name (`chunk`, `levels`). No
   letter counts two quantities; a repository lists its own letters in its part. A name a file
   format or outside convention fixes (Stan's `N` and `J`, a file's `K` column) keeps its
   spelling.
@@ -204,8 +205,8 @@ Prior             draws fixed effects and variance components
 
 - **Sentences:** short and plain, one idea each, with a subject and a verb. Comments start in
   lower case; docstrings are capitalized.
-- **Line breaks:** a sentence that continues the previous one runs on in its line, and a new idea
-  starts a new line. A line breaks between phrases, within the column limit.
+- **Line breaks:** a docstring parts its ideas into paragraphs, and the sentences of a paragraph
+  run on. A line breaks between phrases, within the column limit.
 - **Docstrings:** only where behavior or design is not obvious: one or two plain sentences that
   start with what the function does or returns and leave out what the code shows, never a chain
   of `;` clauses. Detail goes into inline comments that say why.
@@ -314,12 +315,13 @@ The words are [`CONTEXT.md`](../CONTEXT.md)'s.
 The modules form layers. Each arrow points to a module that imports it, and no import points back.
 
 ```
-utils -> agreement.joint
-utils -> agreement.marginals -> nulls
-utils -> correctness.calibration -> prediction.draws
-utils -> correctness.recovery
+utils -> summaries -> agreement.joint
+utils -> summaries -> agreement.marginals -> nulls -> plotting.agreement
+utils -> summaries -> correctness.calibration -> prediction.draws -> plotting.prediction
+utils -> summaries -> correctness.calibration -> plotting.correctness -> plotting.prediction
+utils -> summaries -> correctness.recovery -> plotting.correctness
 utils -> prediction.likelihood
-utils -> prediction.means
+utils -> summaries -> prediction.means
 ```
 
 Each module owns one part of the scores, and its docstring states the decisions it takes:
@@ -331,7 +333,12 @@ Each module owns one part of the scores, and its docstring states the decisions 
 - **`prediction.draws`:** the scores of the replications.
 - **`prediction.means`:** the scores of the predictive mean.
 - **`nulls`:** the three nulls and `Comparison`.
-- **`utils`:** the weights, moments, absence checks, refusals and chunks that the panels share.
+- **`plotting`:** the plots, which score the draws first, and their `_from_scores` variants, which
+  visualize the panels' outputs. It has one module per panel, plus `look` and `layout`, and
+  nothing in `bayesvet` imports it.
+- **`summaries`:** each posterior's mean, SD and central credible interval, weighted or not.
+- **`utils`:** the weights, absence checks, refusals, chunks and ECDF that the panels and the
+  plots share.
 
 ### Changing code
 
@@ -346,15 +353,17 @@ Each module owns one part of the scores, and its docstring states the decisions 
 
 - **Roles:** two arguments of one kind are named by role (`candidate`, `reference`), not by kind
   (`draws`).
+- **Draws:** the noun for posterior samples. A plotting function plots or visualizes, never
+  draws (`plot_lines`, not `draw_lines`).
+- **Grids:** a grid of plots keeps matplotlib's rows and columns, since it holds no data.
 - **Intermediates:** named for what they hold (`starts`, `heights`, `features`), not for their
   place in a formula (`upper`, `lower`).
 
 ### Arrays and tensors
 
-- **Shape letters:** beside the shared letters, `c` counts a reference's chains and `s'` its
-  draws, `g` the points of the bands' grid, `l` the levels of the intervals, `u` the levels where
-  W1's quantile functions step, `r` the simulations and `t` the statistics of a predictive check
-  (the test quantities T(y) of Gelman et al., 2013).
+- **Shape letters:** beside the shared letters, `s'` counts a reference's draws and `g` the points
+  of a line's grid (e.g. the bands' grid). Any other count takes a short name (e.g. `levels`,
+  `sims`, `stats`).
 - **Input shapes:** commented on the line of each array parameter of a public function, one
   parameter per line.
 

@@ -56,7 +56,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import StratifiedKFold, cross_validate
 from sklearn.neural_network import MLPClassifier
 
-from bayesvet import agreement, nulls
+from bayesvet import agreement
 
 # =====================================================================================
 # the grid and the metrics
@@ -117,13 +117,16 @@ FACTORS: tuple[Axis, ...] = ('inflate', 'deflate')
 # the joint axes reorder the draws within each column, which no metric per parameter can see
 JOINT_AXES: tuple[Axis, ...] = ('permute', 'shrink', 'copula')
 
-# W1 and the PIT distance compete, while the mean difference and the sigma ratio are read beside
-PerParameter = Literal['w1', 'pit', 'mean_difference', 'sigma_ratio']
+# W1 and the PIT distance compete, while the bias and the sigma ratio are read beside
+PerParameter = Literal['w1', 'pit', 'bias', 'sigma_ratio']
 PER_PARAMETER: tuple[PerParameter, ...] = typing.get_args(PerParameter)
 
 # the classifiers of C2ST, each scored by its AUC and its balanced accuracy
 Classifier = Literal['forest', 'mlp']
 CLASSIFIERS: tuple[Classifier, ...] = typing.get_args(Classifier)
+
+# the chains of the candidate half and of the reference half in each split, as the nulls split them
+SPLITS = (((0, 1), (2, 3)), ((0, 2), (1, 3)), ((0, 3), (1, 2)))
 
 # the scores of a metric on the three unchanged chain splits
 NULLS = ('null_0', 'null_1', 'null_2')
@@ -256,7 +259,7 @@ def _permute_columns(
     rng: np.random.Generator,
 ) -> np.ndarray:
     """Shuffles each column on its own within a random share of the rows."""
-    rows = _draw_rows(candidate, share, rng)  # (r,)
+    rows = _draw_rows(candidate, share, rng)  # (rows,)
     permuted = candidate.copy()  # (s, p)
     permuted[rows] = rng.permuted(candidate[rows], axis=0)
     return permuted  # (s, p)
@@ -269,7 +272,7 @@ def _draw_rows(
 ) -> np.ndarray:
     """Draws the indices of a random share of the rows."""
     s = len(candidate)
-    return rng.choice(s, size=round(share * s), replace=False)  # (r,)
+    return rng.choice(s, size=round(share * s), replace=False)  # (rows,)
 
 
 def _shrink_correlations(
@@ -313,10 +316,10 @@ def _swap_copula(
     correlations of their normal scores. Thus, the linear correlations stay, while any curved
     dependence is lost.
     """
-    rows = _draw_rows(candidate, share, rng)  # (r,)
+    rows = _draw_rows(candidate, share, rng)  # (rows,)
     correlations = np.corrcoef(_compute_normal_scores(candidate[rows]), rowvar=False)  # (p, p)
     means = np.zeros(len(correlations))  # (p,)
-    gaussian = rng.multivariate_normal(means, correlations, size=len(rows))  # (r, p)
+    gaussian = rng.multivariate_normal(means, correlations, size=len(rows))  # (rows, p)
     swapped = candidate.copy()  # (s, p)
     swapped[rows] = _reorder_columns(candidate[rows], gaussian)
     return swapped  # (s, p)
@@ -444,10 +447,24 @@ def score_null(
     rng: np.random.Generator,
 ) -> pd.DataFrame:
     """Scores the three unchanged chain splits by every metric, one row per metric and parameter."""
-    scores = _score_splits(nulls.split_chains(chains), parameters, PER_PARAMETER, rng)
+    scores = _score_splits(_split_chains(chains), parameters, PER_PARAMETER, rng)
     table = scores.set_index(['metric', 'parameter', 'split'])['score'].unstack('split')
     table.columns = list(NULLS)
     return table.reset_index()
+
+
+def _split_chains(
+    chains: np.ndarray,  # (4, s, p)
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Splits the four chains two against two in each of the three ways, as (candidate, reference)
+    pairs, which the records keep apart.
+    """
+    splits = []
+    for candidate_chains, reference_chains in SPLITS:
+        candidate = np.concatenate(chains[list(candidate_chains)])  # (2s, p)
+        reference = np.concatenate(chains[list(reference_chains)])  # (2s, p)
+        splits.append((candidate, reference))
+    return splits
 
 
 def _score_splits(
@@ -505,15 +522,17 @@ def _score_per_parameter(
     reference: np.ndarray,  # (s', p)
 ) -> np.ndarray:
     """Scores each parameter by the metric, a signed metric by its size (as its null reads it)."""
+    # agreement scores a batch of datasets, here a batch of one
+    batch = (candidate[None], reference[None])
     match metric:
         case 'w1':
-            return agreement.w1_distance(candidate, reference)  # (p,)
+            return agreement.w1_distance(*batch)[0]  # (p,)
         case 'pit':
             return pit_distance(candidate, reference)  # (p,)
-        case 'mean_difference':
-            return np.abs(agreement.mean_difference(candidate, reference))  # (p,)
+        case 'bias':
+            return np.abs(agreement.bias(*batch)[0])  # (p,)
         case 'sigma_ratio':
-            return np.abs(np.log(agreement.sigma_ratio(candidate, reference)))  # (p,)
+            return np.abs(np.log(agreement.sigma_ratio(*batch)[0]))  # (p,)
 
 
 def score_axis(
@@ -526,7 +545,7 @@ def score_axis(
     """Scores each size of the axis by every metric, averaged over the three chain splits, with the
     CPU seconds of each classifier.
     """
-    splits = nulls.split_chains(chains)
+    splits = _split_chains(chains)
     readers = () if axis in JOINT_AXES else PER_PARAMETER
     tables = []
     for size in sizes:

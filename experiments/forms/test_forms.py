@@ -18,7 +18,7 @@ from scipy import stats
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import StratifiedKFold
 
-from bayesvet import agreement
+from bayesvet import agreement, nulls
 
 sys.path.insert(0, str(Path(__file__).parent))  # forms.py is a script, not a package module
 
@@ -30,6 +30,15 @@ def _halves(rng: np.random.Generator, s: int = 2_000) -> tuple[np.ndarray, np.nd
     normal = rng.standard_normal((2 * s, 2))  # (2s, 2)
     draws = np.column_stack([np.exp(normal[:, 0]), normal[:, 0] + normal[:, 1]])  # (2s, 2)
     return draws[:s], draws[s:]
+
+
+def _score_dataset(
+    metric: nulls.Metric,
+    candidate: np.ndarray,  # (s, p)
+    reference: np.ndarray,  # (s', p)
+) -> np.ndarray:
+    """Scores one dataset by a metric of agreement, which takes a batch of datasets."""
+    return metric(candidate[None], reference[None])[0]  # (p,)
 
 
 # =====================================================================================
@@ -46,14 +55,13 @@ def test_an_axis_has_six_sizes_each_double_the_last(axis: forms.Axis) -> None:
     assert doubled == pytest.approx(sizes[1:])
 
 
-def test_a_shift_moves_the_mean_difference_by_its_size() -> None:
-    """The shift is measured in reference SDs, the unit of the mean difference."""
+def test_a_shift_moves_the_bias_by_its_size() -> None:
+    """The shift is measured in reference SDs, the unit of the bias."""
     candidate, reference = _halves(np.random.default_rng(0))
     shifted = forms.perturb(candidate, reference, 'shift', 0.2, np.random.default_rng(1))
-    moved = agreement.mean_difference(shifted, reference) - agreement.mean_difference(
-        candidate, reference
-    )
-    assert moved == pytest.approx([0.2, 0.2])
+    bias = _score_dataset(agreement.bias, candidate, reference)  # (p,)
+    shifted_bias = _score_dataset(agreement.bias, shifted, reference)  # (p,)
+    assert shifted_bias - bias == pytest.approx([0.2, 0.2])
 
 
 @pytest.mark.parametrize(
@@ -65,8 +73,9 @@ def test_a_scale_multiplies_the_sigma_ratio_and_keeps_the_mean(
 ) -> None:
     candidate, reference = _halves(np.random.default_rng(0))
     scaled = forms.perturb(candidate, reference, axis, 1.5, np.random.default_rng(1))
-    ratio = agreement.sigma_ratio(scaled, reference) / agreement.sigma_ratio(candidate, reference)
-    assert ratio == pytest.approx([factor, factor])
+    ratio = _score_dataset(agreement.sigma_ratio, candidate, reference)  # (p,)
+    scaled_ratio = _score_dataset(agreement.sigma_ratio, scaled, reference)  # (p,)
+    assert scaled_ratio / ratio == pytest.approx([factor, factor])
     assert scaled.mean(axis=0) == pytest.approx(candidate.mean(axis=0))
 
 
@@ -240,7 +249,9 @@ def test_c2st_with_each_classifier_returns_agreements_c2st(classifier: forms.Cla
     model.set_params(random_state=int(seeds.integers(2**32)))
     folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=int(seeds.integers(2**32)))
     auc, _, _ = forms.score_c2st(model, candidate, reference, folds)
-    assert auc == agreement.c2st(candidate, reference, np.random.default_rng(1), classifier)
+    batch = (candidate[None], reference[None])
+    expected = agreement.c2st(*batch, np.random.default_rng(1), classifier=classifier)[0]
+    assert auc == expected
 
 
 def test_c2st_scores_disjoint_samples_1_by_both_statistics() -> None:
@@ -265,7 +276,7 @@ def _equal_chains() -> np.ndarray:
 
 # equal halves score 0 by every metric per parameter but the PIT distance,
 # whose floor on equal samples is 1/(2s'), here 1/100, since a half holds 50 draws twice
-EQUAL_HALVES = {'w1': 0.0, 'pit': 0.01, 'mean_difference': 0.0, 'sigma_ratio': 0.0}
+EQUAL_HALVES = {'w1': 0.0, 'pit': 0.01, 'bias': 0.0, 'sigma_ratio': 0.0}
 
 
 def test_four_equal_chains_score_their_floor_at_the_null_by_every_metric_per_parameter() -> None:
@@ -276,12 +287,33 @@ def test_four_equal_chains_score_their_floor_at_the_null_by_every_metric_per_par
         assert per_parameter[split].to_numpy() == pytest.approx(floors)
 
 
+# forms records the bias by its size and the sigma ratio by the size of its log, as the
+# chain-split null folds them, but the null returns the sigma ratio as a ratio, hence its log
+FOLDED_NULLS = [
+    pytest.param('w1', agreement.w1_distance, np.abs, id='W1'),
+    pytest.param('bias', agreement.bias, np.abs, id='the bias'),
+    pytest.param('sigma_ratio', agreement.sigma_ratio, np.log, id='the sigma ratio'),
+]
+
+
+@pytest.mark.parametrize(('metric', 'scorer', 'rescale'), FOLDED_NULLS)
+def test_the_three_nulls_average_to_the_chain_split_null(
+    metric: forms.PerParameter, scorer: nulls.Metric, rescale: Callable[[np.ndarray], np.ndarray]
+) -> None:
+    """Pins that forms splits the chains as the chain-split null does, but keeps the splits apart."""
+    chains = np.random.default_rng(0).standard_normal((4, 50, 2))  # (4, s, p)
+    table = forms.score_null(chains, ['a', 'b'], np.random.default_rng(1))
+    means = table.loc[table['metric'] == metric, list(forms.NULLS)].mean(axis=1)  # (p,)
+    null = nulls.chain_split_null(scorer, chains[None])[0]  # (p,)
+    assert means.to_numpy() == pytest.approx(rescale(null))
+
+
 # a sample against its own copy moved by 0.2 reference SDs scores 0.2 by W1
-# and by the absolute mean difference, and against its copy scaled by 1.1 either way,
+# and by the absolute bias, and against its copy scaled by 1.1 either way,
 # log 1.1 = 0.0953 by the absolute log sigma ratio
 SIZED_SCORES = [
     pytest.param('w1', 'shift', 0.2, 0.2, id='W1 of a shift'),
-    pytest.param('mean_difference', 'shift', 0.2, 0.2, id='the mean difference of a shift'),
+    pytest.param('bias', 'shift', 0.2, 0.2, id='the bias of a shift'),
     pytest.param('sigma_ratio', 'inflate', 1.1, 0.0953, id='the sigma ratio of an inflation'),
     pytest.param('sigma_ratio', 'deflate', 1.1, 0.0953, id='the sigma ratio of a deflation'),
 ]

@@ -15,6 +15,11 @@ from bayesvet.correctness import calibration
 
 FIXTURES = Path(__file__).parent.parent / 'fixtures'
 
+
+# =====================================================================================
+# fractional ranks
+# =====================================================================================
+
 # four draws of two parameters in one dataset, each ground truth tied with one draw
 DRAWS = np.array([[[0.0, 0.0], [1.0, 1.0], [2.0, 2.0], [3.0, 3.0]]])  # (b, s, p)
 GROUND_TRUTH = np.array([[2.0, 3.0]])  # (b, p)
@@ -107,106 +112,30 @@ def test_the_ranks_refuse_a_non_finite_draw_of_weight_0_in_a_later_chunk(
         calibration.fractional_ranks(draws, ground_truth, weights)
 
 
-def _measure_interval_coverage(
-    draws: np.ndarray, ground_truth: np.ndarray, levels: np.ndarray
-) -> np.ndarray:
-    """The share of ground truths inside the draws' central intervals,
-    whose ends are the draws' inverted-CDF quantiles.
-    """
-    shares = np.empty((len(levels), ground_truth.shape[1]))  # (l, p)
-    for index, level in enumerate(levels):
-        lower = np.quantile(draws, (1 - level) / 2, axis=1, method='inverted_cdf')  # (b, p)
-        upper = np.quantile(draws, (1 + level) / 2, axis=1, method='inverted_cdf')  # (b, p)
-        inside = (lower <= ground_truth) & (ground_truth <= upper)  # (b, p)
-        shares[index] = inside.mean(axis=0)
-    return shares  # (l, p)
-
-
-def test_coverage_equals_the_share_of_ground_truths_inside_the_central_intervals() -> None:
-    """Continuous draws hold no ties, and at s = 20 these levels put each end between draws,
-    where reading the ranks and reading the quantiles agree.
-    """
-    rng = np.random.default_rng(4)
-    draws = rng.standard_normal((200, 20, 2))  # (b, s, p)
-    ground_truth = rng.standard_normal((200, 2)) * np.array([1.0, 2.0])  # (b, p)
-    levels = np.array([0.55, 0.75, 0.95])  # (l,)
-    ranks = calibration.fractional_ranks(draws, ground_truth)
-    shares = calibration.coverage(ranks, levels)
-    np.testing.assert_allclose(shares, _measure_interval_coverage(draws, ground_truth, levels))
-
-
-@pytest.mark.parametrize(
-    'weights',
-    [
-        pytest.param(None, id='unweighted: the roundoff of k/s and of the level'),
-        pytest.param(np.ones((2, 1000)), id="equal weights: a weighted sum's roundoff besides"),
-    ],
-)
-def test_ranks_on_the_edges_of_the_levels_count_inside(weights: np.ndarray | None) -> None:
-    """At s = 1,000 the ranks k/s land on both edges of every level 0.50, 0.51, ..., 0.99,
-    where roundoff would put some of them outside.
-    """
-    s = 1000
-    percents = np.arange(50, 100)  # (l,)
-    # the edge (1 ± level)/2 of level i/100 is the rank k/s for k = 5(100 ± i)
-    edges = np.stack([5 * (100 - percents), 5 * (100 + percents)])  # (2, l)
-    draws = np.broadcast_to(np.arange(s)[:, None], (2, s, len(percents))).astype(float)  # (2, s, l)
-    # half a draw below draw k leaves exactly k draws below
-    ranks = calibration.fractional_ranks(draws, edges - 0.5, weights)  # (2, l)
-    shares = calibration.coverage(ranks, percents / 100)  # (l, l)
-    np.testing.assert_array_equal(np.diag(shares), 1.0)
-
-
-def test_coverage_counts_only_the_datasets_that_hold_the_parameter(
+def test_an_absent_parameter_ranks_nan_and_the_other_datasets_rank_as_without_it(
     posteriors: tuple[np.ndarray, np.ndarray], absent: tuple[np.ndarray, np.ndarray]
 ) -> None:
-    levels = np.array([0.5, 0.8])  # (l,)
-    shares = calibration.coverage(calibration.fractional_ranks(*absent), levels)
-    ranks = calibration.fractional_ranks(*posteriors)
-    held = calibration.coverage(ranks[[0, 2, 3, 4]], levels)
-    np.testing.assert_array_equal(shares[:, 2], held[:, 2])
-    np.testing.assert_array_equal(shares[:, :2], calibration.coverage(ranks, levels)[:, :2])
+    draws, ground_truth = posteriors
+    ranks = calibration.fractional_ranks(*absent)
+    held = [0, 2, 3, 4]
+    assert np.isnan(ranks[1, 2])
+    without = calibration.fractional_ranks(draws[held], ground_truth[held])
+    whole = calibration.fractional_ranks(draws, ground_truth)
+    np.testing.assert_allclose(ranks[held, 2], without[:, 2])
+    np.testing.assert_allclose(ranks[:, :2], whole[:, :2])
 
 
-@pytest.mark.filterwarnings('error')
-def test_coverage_of_a_parameter_absent_from_every_dataset_is_nan_without_a_warning() -> None:
-    """Prediction meets this case as a dataset without a present outcome."""
-    ranks = np.array([[0.5, np.nan], [0.2, np.nan]])  # (b, p)
-    shares = calibration.coverage(ranks, np.array([0.5, 0.9]))  # (l, p)
-    assert np.all(np.isnan(shares[:, 1]))
-    assert np.all(np.isfinite(shares[:, 0]))
-
-
-def _place_ranks(centered: int, outside: int) -> np.ndarray:
-    """Ranks of one parameter: `centered` at 1/2, inside every interval,
-    and `outside` at 0, outside every interval below level 1.
-    """
-    return np.repeat([0.5, 0.0], [centered, outside])[:, None]  # (b, 1)
-
-
-@pytest.mark.parametrize(
-    ('ranks', 'signed', 'absolute'),
-    [
-        pytest.param(
-            _place_ranks(1, 0), 0.255, 0.255, id='coverage 1: 1 minus the mean level 0.745'
-        ),
-        pytest.param(
-            _place_ranks(1, 1), -0.245, 0.245, id='coverage 0.5: below every level by 0 to 0.49'
-        ),
-        pytest.param(
-            _place_ranks(149, 51),
-            0.0,
-            0.125,
-            id='coverage 0.745 crosses the diagonal: off by 0.005 to 0.245 twice over',
-        ),
-    ],
-)
-def test_the_coverage_errors_match_their_values_worked_by_hand(
-    ranks: np.ndarray, signed: float, absolute: float
+def test_invalid_inputs_raise(
+    spoiled: tuple[tuple[np.ndarray, np.ndarray, np.ndarray], str],
 ) -> None:
-    """The errors average over the levels 0.50, 0.51, ..., 0.99, whose mean is 0.745."""
-    assert calibration.coverage_error(ranks) == pytest.approx([signed], abs=1e-12)
-    assert calibration.absolute_coverage_error(ranks) == pytest.approx([absolute])
+    inputs, message = spoiled
+    with pytest.raises(ValueError, match=message):
+        calibration.fractional_ranks(*inputs)
+
+
+# =====================================================================================
+# simultaneous bands
+# =====================================================================================
 
 
 @pytest.mark.parametrize(
@@ -275,6 +204,18 @@ def test_the_bands_count_only_the_datasets_that_hold_the_parameter() -> None:
     np.testing.assert_array_equal(bands.ecdf[:, 0], whole.ecdf[:, 0])
 
 
+@pytest.mark.filterwarnings('error')
+def test_the_bands_of_a_parameter_absent_from_every_dataset_are_nan_without_a_warning() -> None:
+    """A padded batch meets this case, and the other parameter keeps the bands of its own."""
+    ranks = np.random.default_rng(12).integers(0, 100, (30, 2)) / 99  # (b, p)
+    ranks[:, 1] = np.nan
+    bands = calibration.simultaneous_bands(ranks, 99, np.random.default_rng(13))
+    held = calibration.simultaneous_bands(ranks[:, [0]], 99, np.random.default_rng(13))
+    for field in ('ecdf', 'lower', 'upper', 'gamma'):
+        assert np.all(np.isnan(getattr(bands, field)[..., 1]))
+        np.testing.assert_array_equal(getattr(bands, field)[..., 0], getattr(held, field)[..., 0])
+
+
 def _leave_bands(b: int, s: int, rng: np.random.Generator) -> bool:
     """Whether the ECDF of b calibrated ranks from s draws leaves its bands anywhere."""
     ranks = rng.integers(0, s + 1, (b, 1)) / s  # (b, p)
@@ -299,25 +240,117 @@ def test_calibrated_ranks_leave_the_bands_in_about_1_minus_level_of_seeds(b: int
     assert share == pytest.approx(0.05, abs=0.0327)
 
 
-def test_an_absent_parameter_ranks_nan_and_the_other_datasets_rank_as_without_it(
+# =====================================================================================
+# coverage
+# =====================================================================================
+
+
+def _measure_interval_coverage(
+    draws: np.ndarray, ground_truth: np.ndarray, levels: np.ndarray
+) -> np.ndarray:
+    """The share of ground truths inside the draws' central intervals,
+    whose ends are the draws' inverted-CDF quantiles.
+    """
+    shares = np.empty((len(levels), ground_truth.shape[1]))  # (levels, p)
+    for index, level in enumerate(levels):
+        lower = np.quantile(draws, (1 - level) / 2, axis=1, method='inverted_cdf')  # (b, p)
+        upper = np.quantile(draws, (1 + level) / 2, axis=1, method='inverted_cdf')  # (b, p)
+        inside = (lower <= ground_truth) & (ground_truth <= upper)  # (b, p)
+        shares[index] = inside.mean(axis=0)
+    return shares  # (levels, p)
+
+
+def test_coverage_equals_the_share_of_ground_truths_inside_the_central_intervals() -> None:
+    """Continuous draws hold no ties, and at s = 20 these levels put each end between draws,
+    where reading the ranks and reading the quantiles agree.
+    """
+    rng = np.random.default_rng(4)
+    draws = rng.standard_normal((200, 20, 2))  # (b, s, p)
+    ground_truth = rng.standard_normal((200, 2)) * np.array([1.0, 2.0])  # (b, p)
+    levels = np.array([0.55, 0.75, 0.95])  # (levels,)
+    ranks = calibration.fractional_ranks(draws, ground_truth)
+    shares = calibration.coverage(ranks, levels)
+    np.testing.assert_allclose(shares, _measure_interval_coverage(draws, ground_truth, levels))
+
+
+@pytest.mark.parametrize(
+    'weights',
+    [
+        pytest.param(None, id='unweighted: the roundoff of k/s and of the level'),
+        pytest.param(np.ones((2, 1000)), id="equal weights: a weighted sum's roundoff besides"),
+    ],
+)
+def test_ranks_on_the_edges_of_the_levels_count_inside(weights: np.ndarray | None) -> None:
+    """At s = 1,000 the ranks k/s land on both edges of every level 0.50, 0.51, ..., 0.99,
+    where roundoff would put some of them outside.
+    """
+    s = 1000
+    percents = np.arange(50, 100)  # (levels,)
+    # the edge (1 ± level)/2 of level i/100 is the rank k/s for k = 5(100 ± i)
+    edges = np.stack([5 * (100 - percents), 5 * (100 + percents)])  # (2, levels)
+    indices = np.broadcast_to(np.arange(s)[:, None], (2, s, len(percents)))
+    draws = indices.astype(float)  # (2, s, levels)
+    # half a draw below draw k leaves exactly k draws below
+    ranks = calibration.fractional_ranks(draws, edges - 0.5, weights)  # (2, levels)
+    shares = calibration.coverage(ranks, percents / 100)  # (levels, levels)
+    np.testing.assert_array_equal(np.diag(shares), 1.0)
+
+
+def test_coverage_counts_only_the_datasets_that_hold_the_parameter(
     posteriors: tuple[np.ndarray, np.ndarray], absent: tuple[np.ndarray, np.ndarray]
 ) -> None:
-    draws, ground_truth = posteriors
-    ranks = calibration.fractional_ranks(*absent)
-    held = [0, 2, 3, 4]
-    assert np.isnan(ranks[1, 2])
-    without = calibration.fractional_ranks(draws[held], ground_truth[held])
-    whole = calibration.fractional_ranks(draws, ground_truth)
-    np.testing.assert_allclose(ranks[held, 2], without[:, 2])
-    np.testing.assert_allclose(ranks[:, :2], whole[:, :2])
+    levels = np.array([0.5, 0.8])  # (levels,)
+    shares = calibration.coverage(calibration.fractional_ranks(*absent), levels)
+    ranks = calibration.fractional_ranks(*posteriors)
+    held = calibration.coverage(ranks[[0, 2, 3, 4]], levels)
+    np.testing.assert_array_equal(shares[:, 2], held[:, 2])
+    np.testing.assert_array_equal(shares[:, :2], calibration.coverage(ranks, levels)[:, :2])
 
 
-def test_invalid_inputs_raise(
-    spoiled: tuple[tuple[np.ndarray, np.ndarray, np.ndarray], str],
+@pytest.mark.filterwarnings('error')
+def test_coverage_of_a_parameter_absent_from_every_dataset_is_nan_without_a_warning() -> None:
+    """Prediction meets this case as a dataset without a present outcome."""
+    ranks = np.array([[0.5, np.nan], [0.2, np.nan]])  # (b, p)
+    shares = calibration.coverage(ranks, np.array([0.5, 0.9]))  # (levels, p)
+    assert np.all(np.isnan(shares[:, 1]))
+    assert np.all(np.isfinite(shares[:, 0]))
+
+
+def _place_ranks(centered: int, outside: int) -> np.ndarray:
+    """Ranks of one parameter: `centered` at 1/2, inside every interval,
+    and `outside` at 0, outside every interval below level 1.
+    """
+    return np.repeat([0.5, 0.0], [centered, outside])[:, None]  # (b, 1)
+
+
+@pytest.mark.parametrize(
+    ('ranks', 'signed', 'absolute'),
+    [
+        pytest.param(
+            _place_ranks(1, 0), 0.255, 0.255, id='coverage 1: 1 minus the mean level 0.745'
+        ),
+        pytest.param(
+            _place_ranks(1, 1), -0.245, 0.245, id='coverage 0.5: below every level by 0 to 0.49'
+        ),
+        pytest.param(
+            _place_ranks(149, 51),
+            0.0,
+            0.125,
+            id='coverage 0.745 crosses the diagonal: off by 0.005 to 0.245 twice over',
+        ),
+    ],
+)
+def test_the_coverage_errors_match_their_values_worked_by_hand(
+    ranks: np.ndarray, signed: float, absolute: float
 ) -> None:
-    inputs, message = spoiled
-    with pytest.raises(ValueError, match=message):
-        calibration.fractional_ranks(*inputs)
+    """The errors average over the levels 0.50, 0.51, ..., 0.99, whose mean is 0.745."""
+    assert calibration.coverage_error(ranks) == pytest.approx([signed], abs=1e-12)
+    assert calibration.absolute_coverage_error(ranks) == pytest.approx([absolute])
+
+
+# =====================================================================================
+# stored numbers
+# =====================================================================================
 
 
 @pytest.mark.parametrize(

@@ -11,6 +11,8 @@ with and without weights, and their random-split nulls, whose keys start with `a
 and C2ST with each classifier on the first datasets.
 Release 0.6.0 scored the PIT distance as releases 0.1.0 and 0.5.0 scored the other metrics per
 parameter.
+Release 0.7.0 halved the PIT distance's numbers, since it no longer doubles the area, and kept
+its p-values.
 
 It runs once, from the repository root at the latest release commit:
     uv run python tests/fixtures/stored.py
@@ -30,7 +32,7 @@ SEED = 1
 
 # the metrics of agreement per parameter
 PER_PARAMETER = (
-    agreement.mean_difference,
+    agreement.bias,
     agreement.sigma_ratio,
     agreement.w1_distance,
     agreement.pit_distance,
@@ -180,7 +182,7 @@ def score_predictives(
     pits = prediction.pit(replications, outcomes, np.random.default_rng(SEED), weights)
     return {
         'prediction_nll': prediction.nll(log_likelihood, weights),
-        'prediction_elpd': prediction.elpd(log_likelihood, weights),
+        'prediction_lpd': prediction.lpd(log_likelihood, weights),
         'prediction_loo_nll': left_out.nll,
         'prediction_loo_elpd': left_out.elpd,
         'prediction_loo_khat': left_out.khat,

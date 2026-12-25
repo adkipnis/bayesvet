@@ -1,7 +1,6 @@
-"""utils.py defines the helpers the panels share.
+"""utils.py defines the helpers the panels and the plots share.
 
 Each posterior holds s draws and optionally one weight per draw (from importance sampling).
-The mean and standard deviation (SD) take the draws on axis -2 and their weights on axis -1.
 A NaN marks a parameter or outcome absent from a dataset.
 
 contents:
@@ -9,21 +8,19 @@ contents:
 split_chunks             splits datasets, parameters or outcomes into chunks of a fixed size
 normalize_weights        divides each posterior's weights by their sum
 log_normalize_weights    takes the log of each posterior's normalized weights
-measure_mean             averages each posterior's draws
-measure_moments          measures the mean and SD of each posterior's draws
 correlate                returns Pearson's r over the datasets where neither value is NaN
 find_absent_in_targets   finds the absent parameters or outcomes and raises on an infinite one
 find_absent_in_draws     finds the absent parameters, where every draw is NaN
-refuse_invalid           raises on a non-finite draw of a present value or an infinite ground truth
+refuse_non_finite        raises on a present parameter's non-finite sum over draws
+refuse_invalid           raises on a non-finite draw of a present value or an infinite target
 refuse_different_shapes  raises on a candidate and a reference of different datasets or parameters
 mask_absent              sets a score to NaN wherever its parameter or outcome is absent
 sum_present              sums each dataset's scores over its present outcomes
 average_present          averages each dataset's scores over its present outcomes
+compute_ecdf             computes the share of each column's values at or below each grid point
 """
 
 from __future__ import annotations
-
-import math
 
 import numpy as np
 from scipy.stats import pearsonr
@@ -39,8 +36,8 @@ CHUNK_VALUES = 2**20
 
 
 def split_chunks(count: int, size: int) -> list[slice]:
-    """Returns the slices that split `count` datasets, parameters or outcomes of `size` values
-    each into chunks of at most `CHUNK_VALUES` values.
+    """Returns the slices that split `count` items of `size` values each into chunks
+    of at most `CHUNK_VALUES` values (or of one item if it holds more on its own).
     """
     chunk = max(1, CHUNK_VALUES // max(1, size))
     slices = []
@@ -83,43 +80,23 @@ def log_normalize_weights(
     return np.log(normalized, out=np.full(shape, -np.inf), where=normalized > 0)  # (..., s)
 
 
-def measure_mean(
-    draws: np.ndarray,  # (..., s, p)
-    weights: np.ndarray | None = None,  # (..., s)
-    absent: np.ndarray | bool = False,  # (..., p)
-) -> np.ndarray:
-    """Returns the weighted mean over s draws.
-    Raises if a draw of a parameter that is not `absent` is NaN or infinite.
-    """
-    means, _ = _measure_chunks(draws, weights, absent, spread=False)
-    return means  # (..., p)
-
-
-def measure_moments(
-    draws: np.ndarray,  # (..., s, p)
-    weights: np.ndarray | None = None,  # (..., s)
-    absent: np.ndarray | bool = False,  # (..., p)
-) -> tuple[np.ndarray, np.ndarray]:
-    """Returns the weighted mean and SD over s draws.
-    Raises if a draw of a parameter that is not `absent` is NaN or infinite.
-    """
-    if weights is None and draws.shape[-2] == 1:
-        raise ValueError('each posterior holds one draw, which leaves no SD')
-    return _measure_chunks(draws, weights, absent, spread=True)  # (..., p), (..., p)
+# =====================================================================================
+# correlation across datasets
+# =====================================================================================
 
 
 def correlate(
     estimates: np.ndarray,  # (b, p)
     targets: np.ndarray,  # (b, p)
 ) -> np.ndarray:
-    """Pearson's r of the estimates and the targets (over the datasets where neither is NaN).
-    NaN for a parameter in fewer than 2 such datasets.
+    """Returns the Pearson correlation over datasets between `estimates` and `targets`.
+    Requires presence in at least 2 datasets, otherwise NaN for that parameter.
     """
     present = ~np.isnan(estimates) & ~np.isnan(targets)  # (b, p)
     correlations = np.full(estimates.shape[1], np.nan)  # (p,)
     for parameter in range(estimates.shape[1]):
         rows = present[:, parameter]
-        # r needs 2 datasets, and scipy raises below that
+        # r needs at least 2 datasets (scipy raises otherwise)
         if np.count_nonzero(rows) < 2:
             continue
         result = pearsonr(estimates[rows, parameter], targets[rows, parameter])
@@ -160,17 +137,25 @@ def find_absent_in_draws(
     return absent  # (b, p)
 
 
+def refuse_non_finite(
+    values: np.ndarray,  # (..., p)
+    absent: np.ndarray,  # (..., p)
+) -> None:
+    """Raises if a present parameter's sum over its draws would be non-finite."""
+    if not np.all(np.isfinite(values) | absent):
+        raise ValueError('a draw of a present parameter or outcome is not finite')
+
+
 def refuse_invalid(
     draws: np.ndarray,  # (b, s, p)
-    ground_truth: np.ndarray,  # (b, p)
+    targets: np.ndarray,  # (b, p)
 ) -> None:
-    """Raises if a parameter is present in `ground_truth` but NaN or infinite in `draws`.
-    Raises if a parameter in `ground_truth` is infinite. The draws of an absent parameter
-    are skipped.
+    """Raises if a parameter or outcome is present in `targets` but NaN or infinite in `draws`.
+    Raises if a target is infinite. The draws of an absent parameter or outcome are skipped.
     """
-    absent = find_absent_in_targets(ground_truth)  # (b, p)
+    absent = find_absent_in_targets(targets)  # (b, p)
     # a NaN or infinite draw makes its sum NaN or infinite
-    _refuse_non_finite(draws.sum(axis=1), absent)
+    refuse_non_finite(draws.sum(axis=1), absent)
 
 
 def refuse_different_shapes(
@@ -188,10 +173,10 @@ def refuse_different_shapes(
 
 def mask_absent(
     scores: np.ndarray,  # (b, p)
-    ground_truth: np.ndarray,  # (b, p)
+    targets: np.ndarray,  # (b, p)
 ) -> np.ndarray:
     """Returns scores with NaN for absent parameters or outcomes."""
-    return np.where(np.isnan(ground_truth), np.nan, scores)  # (b, p)
+    return np.where(np.isnan(targets), np.nan, scores)  # (b, p)
 
 
 def sum_present(
@@ -212,62 +197,27 @@ def average_present(
 
 
 # =====================================================================================
-# shared steps
+# empirical cumulative distribution function
 # =====================================================================================
 
 
-def _measure_chunks(
-    draws: np.ndarray,
-    weights: np.ndarray | None,
-    absent: np.ndarray | bool,
-    *,
-    spread: bool,
-) -> tuple[np.ndarray, np.ndarray | None]:
-    """Measures the mean and, if `spread=True`, the SD on chunks of whole datasets.
-    Uses chunking such that the deviations from the mean never take more memory than a chunk.
-    If weights are supplied, the SD divides the weighted sum of squares by 1 - Σw²
-    for normalized w. See https://www.gnu.org/software/gsl/doc/html/statistics.html.
+def compute_ecdf(
+    values: np.ndarray,  # (b, p)
+    grid: np.ndarray,  # (g,)
+) -> np.ndarray:
+    """Returns the share of each column's present `values` at or below each point of the `grid`.
+    Based on the eponymous function in ArviZ:
+    https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/ecdf_utils.py
     """
-    # the total weight Σw is 1 after normalization and s without weights,
-    # so that the mean of a count is an exact k/s
-    if weights is None:
-        weights = np.broadcast_to(1.0, draws.shape[:-1])  # (..., s)
-        total = float(draws.shape[-2])
-    else:
-        weights = normalize_weights(weights, draws.shape[:-1])  # (..., s)
-        total = 1.0
-    means = np.empty(draws.shape[:-2] + draws.shape[-1:])  # (..., p)
-    sds = np.empty(means.shape) if spread else None  # (..., p)
-    absent = np.broadcast_to(absent, means.shape)  # (..., p)
-    # one posterior without a leading axis is one chunk
-    if draws.ndim > 2:
-        chunks = split_chunks(len(draws), math.prod(draws.shape[1:]))
-    else:
-        chunks = [slice(None)]
-    for chunk in chunks:
-        block = draws[chunk]  # (chunk, ..., s, p)
-        block_weights = weights[chunk]  # (chunk, ..., s)
-        sums = np.einsum('...s,...sp->...p', block_weights, block)  # (chunk, ..., p)
-        means[chunk] = sums / total
-        # a NaN or infinite draw makes its mean NaN or infinite, also at a weight of 0
-        _refuse_non_finite(means[chunk], absent[chunk])
-        if not spread:
-            continue
-        # only an absent parameter's infinite draw can have an infinite mean here
-        with np.errstate(invalid='ignore'):
-            deviations = block - means[chunk][..., None, :]  # (chunk, ..., s, p)
-        squares = np.square(deviations, out=deviations)  # (chunk, ..., s, p)
-        sums_of_squares = np.einsum('...s,...sp->...p', block_weights, squares)  # (chunk, ..., p)
-        # Σw - Σw²/Σw is s - 1 without weights, else 1 - Σw²
-        corrections = total - np.sum(block_weights**2, axis=-1) / total  # (chunk, ...)
-        sds[chunk] = np.sqrt(sums_of_squares / corrections[..., None])
-    return means, sds  # (..., p), (..., p) or None
-
-
-def _refuse_non_finite(
-    values: np.ndarray,  # (..., p)
-    absent: np.ndarray,  # (..., p)
-) -> None:
-    """Raises if a present parameter's sum or mean over its draws is not finite."""
-    if not np.all(np.isfinite(values) | absent):
-        raise ValueError('a draw of a present parameter or outcome is not finite')
+    p = values.shape[1]
+    g = len(grid)
+    positions = np.empty((g, p))
+    counts = np.count_nonzero(~np.isnan(values), axis=0)  # (p,)
+    # sort each column separately. np.sort puts NaN at the tail (above all numeric values)
+    ordered = np.sort(values, axis=0)  # (b, p)
+    for column in range(p):
+        # get each `grid` point's position if it were inserted in `ordered`
+        positions[:, column] = np.searchsorted(ordered[:, column], grid, side='right')
+    # a column without a present value gets 0 / 0, i.e. no ECDF
+    with np.errstate(invalid='ignore'):
+        return positions / counts  # (g, p)

@@ -49,8 +49,8 @@ Three rules keep the scores trustworthy:
   release (0.1 to 0.2), after an issue, since benchmarks freeze their nulls on them.
 - **Written from scratch:** sbi, BayesFlow and metabeta's `evaluation` are read for ideas and never
   copied, and a function they inspired says so in a comment.
-- **Arrays in, numbers out:** `src/` knows no model, likelihood, prior or pass mark, and imports
-  none of the packages that use BayesVet.
+- **Arrays in, numbers out, and plots of them:** `src/` knows no model, likelihood, prior or pass
+  mark. Plotting functions come in two variants: The standard variant (e.g. `posterior_coverage`) takes the draws, computes the scores and calls its `_from_scores` variant. The latter does all the visualization work and can be used on its own to avoid computing the same scores multiple times.
 
 ## License
 

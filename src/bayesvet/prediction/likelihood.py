@@ -1,16 +1,16 @@
-"""likelihood.py defines functions to score a posterior predictive
-by the density it assigns to observed outcomes.
+"""likelihood.py defines functions to score a posterior predictive by the density it assigns to
+observed outcomes.
 
 The log predictive of an observed outcome is the log of its likelihood averaged over the
 posterior draws. On the outcomes used for fitting the method, the log predictive is optimistic.
-Leave-one-out cross-validation (LOO) scores each outcome under a posterior that was fit without it.
-Pareto-smoothed importance sampling (PSIS) approximates this posterior by reweighting the draws,
-as refitting the method once per outcome is too inefficient (Vehtari et al., 2017).
+Leave-one-out cross-validation (LOO) scores each outcome under a posterior that was fit without
+it. Pareto-smoothed importance sampling (PSIS) approximates this posterior by reweighting the
+draws, as refitting the method once per outcome is too inefficient (Vehtari et al., 2017).
 
 contents:
 ---------
 nll           averages the negative log predictive over a dataset's outcomes
-elpd          sums the log predictive over a dataset's outcomes
+lpd           sums the log predictive over a dataset's outcomes
 Loo           holds the log predictive of PSIS-LOO and its diagnostic k̂
 loo           estimates each outcome's log predictive as if it were left out of the fit
 """
@@ -40,10 +40,9 @@ def nll(
     weights: np.ndarray | None = None,  # (b, s)
     pointwise: bool = False,
 ) -> np.ndarray:
-    """The negative log predictive density (NLL), averaged over a dataset's outcomes.
-    Gets smaller as the observed outcomes are likelier under the posterior.
-    Inf if an outcome is impossible under the posterior.
-    Optimistic when used in-sample, corrected by LOO.
+    """Returns the negative log predictive density (NLL), averaged over a dataset's outcomes. It
+    gets smaller as the observed outcomes are likelier under the posterior (inf if an outcome is
+    impossible under it). It is optimistic on the outcomes used for fitting, which `loo` corrects.
 
     NLL = -1/n Σ_i log(Σ_s w_s p(y_i | θ_s)), with p(y_i | θ_s) the likelihood of outcome y_i under
     draw θ_s and w_s the normalized weight of that draw (1/s without weights).
@@ -56,21 +55,21 @@ def nll(
     return -average_present(log_densities)  # (b,)
 
 
-def elpd(
+def lpd(
     log_likelihood: np.ndarray,  # (b, s, n)
     weights: np.ndarray | None = None,  # (b, s)
     pointwise: bool = False,
 ) -> np.ndarray:
-    """The expected log predictive density (ELPD), summed over a dataset's outcomes, as the
-    literature on LOO reports it.
-    Gets larger as the observed outcomes are likelier under the posterior.
-    -Inf if an outcome is impossible under the posterior.
-    Optimistic when used in-sample, corrected by LOO.
+    """Returns the log pointwise predictive density (LPD), summed over a dataset's outcomes, as
+    the literature on LOO reports it. It gets larger as the observed outcomes are likelier under
+    the posterior (-inf if an outcome is impossible under it). It is optimistic on the outcomes
+    used for fitting, so `loo` estimates the expected log predictive density (ELPD) of new
+    outcomes instead (Vehtari et al., 2017).
 
-    ELPD = Σ_i log(Σ_s w_s p(y_i | θ_s)), with p(y_i | θ_s) the likelihood of outcome y_i under
+    LPD = Σ_i log(Σ_s w_s p(y_i | θ_s)), with p(y_i | θ_s) the likelihood of outcome y_i under
     draw θ_s and w_s the normalized weight of that draw (1/s without weights).
 
-    `pointwise=True` returns the ELPD per outcome instead.
+    `pointwise=True` returns the LPD per outcome instead.
     """
     log_densities = _measure_log_densities(log_likelihood, weights)  # (b, n)
     if pointwise:
@@ -85,7 +84,7 @@ def elpd(
 
 @dataclass(frozen=True)
 class Loo:
-    """The NLL and ELPD after PSIS correction to approximate their behavior under LOO fits."""
+    """The NLL and ELPD of PSIS-LOO and each outcome's k̂."""
 
     nll: np.ndarray  # (b,), or (b, n) per outcome
     elpd: np.ndarray  # (b,), or (b, n) per outcome
@@ -97,22 +96,21 @@ def loo(
     weights: np.ndarray | None = None,  # (b, s)
     pointwise: bool = False,
 ) -> Loo:
-    """The log predictive of each outcome as if that outcome were left out of the fit.
+    """Returns the log predictive of each outcome as if that outcome were left out of the fit.
     Leaving an outcome out reweights each draw by the inverse of its likelihood. PSIS smooths
-    these importance ratios by replacing the largest ones by the quantiles of a fitted Pareto tail.
-    The shape k̂ of that tail is high where a few draws dominate. Vehtari et al. (2024) recommend
-    a k̂ below min(1 - 1/log10 s, 0.7). A tail that PSIS cannot fit gets k̂ = inf.
-
-    The supplied `weights` are multiplied with the new ones. Supplied weights that PSIS already
-    smoothed are thus effectively smoothed a second time, which lowers k̂ slightly.
+    these importance ratios by replacing the largest ones by the quantiles of a fitted Pareto
+    tail. The shape k̂ of that tail is high where a few draws dominate. Vehtari et al. (2024)
+    recommend a k̂ below min(1 - 1/log10 s, 0.7). A tail that PSIS cannot fit gets k̂ = inf.
 
     ELPD = Σ_i log(Σ_s r̃_is p(y_i | θ_s)/Σ_s r̃_is) and NLL = -ELPD/n, with r̃_is the smoothed
-    ratios r_is = w_s/p(y_i | θ_s).
+    ratios r_is = w_s/p(y_i | θ_s) and w_s the normalized weight of draw θ_s (1/s without weights).
+
+    The supplied `weights` are multiplied by the new ones. Supplied weights that PSIS already
+    smoothed are thus smoothed a second time, which lowers k̂ slightly.
 
     `pointwise=True` returns the NLL and ELPD per outcome instead.
 
-    Follows the steps of arviz-stats 1.3.3 but operates on chunks of outcomes, so that memory
-    demands don't grow with input.
+    Follows the steps of arviz-stats 1.3.3, but runs on chunks of outcomes to bound its memory.
 
     See https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/diagnostics.py.
     """
@@ -144,9 +142,9 @@ def loo(
 
 
 def _run_psis_loo(rows: np.ndarray, corrections: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Runs PSIS-LOO on each row of a chunk based on its log-likelihood.
-    The optional importance weights enter as corrections, i.e. their logs minus the largest one
-    (0 where no weights were provided). Returns the log predictive and k̂ per row.
+    """Runs PSIS-LOO on each row of a chunk based on its log-likelihood. The optional importance
+    weights enter as corrections, i.e. their logs minus the largest one (0 where no weights were
+    provided). Returns the log predictive and k̂ per row.
     """
     positive = corrections > -np.inf  # (chunk, s)
     # leaving out outcome i reweights draw s by w_s / p(y_i | θ_s), which a density of 0 makes inf
@@ -154,6 +152,7 @@ def _run_psis_loo(rows: np.ndarray, corrections: np.ndarray) -> tuple[np.ndarray
         raise ValueError(
             'LOO needs a finite log-likelihood in every draw of positive weight, not -inf'
         )
+    # a draw of weight 0 keeps a ratio of 0, even where its log-likelihood is -inf
     rows = np.where(positive, rows, 0.0)  # (chunk, s)
     log_ratios = corrections - rows  # (chunk, s)
     log_ratios -= log_ratios.max(axis=1, keepdims=True)
@@ -251,12 +250,12 @@ def _fit_pareto(exceedances: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 # =====================================================================================
 # shared steps
 # =====================================================================================
-# an outcome is absent if its log-likelihood is NaN in every draw (then it's ignored by sums)
+# an outcome is absent if its log-likelihood is NaN in every draw (the sums over outcomes skip it)
 
 
 def _find_present(log_likelihood: np.ndarray) -> np.ndarray:
-    """Returns which outcomes are present.
-    Raises if a log-likelihood is NaN in only some draws or +inf.
+    """Returns which outcomes are present. Raises if a log-likelihood is NaN in only some draws
+    or +inf.
     """
     # fmax skips a NaN, so its largest value is NaN only where every draw is NaN
     largest = np.fmax.reduce(log_likelihood, axis=1)  # (b, n)
@@ -269,7 +268,7 @@ def _find_present(log_likelihood: np.ndarray) -> np.ndarray:
 
 
 def _measure_log_densities(log_likelihood: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
-    _find_present(log_likelihood)
+    _find_present(log_likelihood)  # for its refusals
     weights_shape = log_likelihood.shape[:-1]
     normalized = normalize_weights(weights, weights_shape)  # (b, s)
     return _log_sum_exp(log_likelihood, normalized)  # (b, n)
@@ -285,8 +284,8 @@ def _log_sum_exp(
     weights: np.ndarray | None = None,  # (..., s)
 ) -> np.ndarray:
     """Returns log Σ_s w_s exp(x_s) over the s draws on axis -2, or log Σ_s exp(x_s) without
-    weights. Runs on chunks of the n columns for memory efficiency.
-    Follows the steps of PyTorch's logsumexp.
+    weights. Runs on chunks of the n columns for memory efficiency. Follows the steps of
+    PyTorch's logsumexp.
 
     See https://github.com/pytorch/pytorch/blob/main/aten/src/ATen/native/ReduceOps.cpp.
     """
@@ -305,9 +304,9 @@ def _sum_chunk(
     values: np.ndarray,  # (s, chunk)
     weights: np.ndarray,  # (s,)
 ) -> np.ndarray:
-    """Returns log Σ_s w_s exp(x_s) of each column of a chunk.
-    We shift each column by its largest value, with log Σ_s w_s exp(x_s - max) + max.
-    This way, exp neither over- nor underflows.
+    """Returns log Σ_s w_s exp(x_s) of each column of a chunk. It shifts each column by its
+    largest value, with log Σ_s w_s exp(x_s - max) + max. This way, exp neither over- nor
+    underflows.
     """
     kept = weights[:, None] > 0  # (s, 1)
     # find the largest value of the kept draws, or 0 for a column of -inf

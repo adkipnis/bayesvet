@@ -54,7 +54,7 @@ Score = Literal[
     'correlation',
     'z_score',
     'contraction',
-    'mean_difference',
+    'agreement_bias',
     'sigma_ratio',
     'agreement_correlation',
 ]
@@ -219,7 +219,7 @@ SCORES = {
     'correlation': (recovery_correlation, recovery.correlation),
     'z_score': (recovery_z_score, recovery.z_score),
     'contraction': (recovery_contraction, recovery.contraction),
-    'mean_difference': (marginals_mean_difference, marginals.mean_difference),
+    'agreement_bias': (marginals_mean_difference, marginals.bias),
     'sigma_ratio': (marginals_sigma_ratio, marginals.sigma_ratio),
     'agreement_correlation': (marginals_correlation, marginals.correlation),
 }
@@ -234,7 +234,7 @@ PREDICTION = {
 def arrange(score: Score, posteriors: efficiency.Posteriors) -> list | None:
     """The arguments of a score on the posteriors, or None if the score takes no weights or no
     absent parameter and the posteriors carry one. Agreement's metrics per parameter score the
-    first dataset alone.
+    first dataset alone, as a batch of one.
     """
     match score:
         case 'bias' | 'rmse' | 'nrmse' | 'correlation' | 'z_score':
@@ -242,11 +242,11 @@ def arrange(score: Score, posteriors: efficiency.Posteriors) -> list | None:
         case 'contraction':
             prior_variances = np.full(posteriors.ground_truth.shape, PRIOR_VARIANCE)  # (b, p)
             return [posteriors.draws, posteriors.ground_truth, prior_variances, posteriors.weights]
-        case 'mean_difference' | 'sigma_ratio':
+        case 'agreement_bias' | 'sigma_ratio':
             absent = bool(np.isnan(posteriors.ground_truth).any())
             if posteriors.weights is not None or absent:
                 return None
-            return [posteriors.draws[0], posteriors.reference[0]]
+            return [posteriors.draws[:1], posteriors.reference[:1]]  # (1, s, p), (1, s', p)
         case 'agreement_correlation':
             return [posteriors.draws, posteriors.reference, posteriors.weights]
 

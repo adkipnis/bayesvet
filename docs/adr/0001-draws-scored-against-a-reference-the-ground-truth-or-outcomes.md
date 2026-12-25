@@ -29,9 +29,10 @@ On 2026-12-14, a [retune on two folds grouped by table](https://github.com/adkip
    - one posterior is (s, p), for s draws of p parameters, and b datasets are (b, s, p).
    - a missing value is NaN.
    - every function that draws takes the caller's generator.
-6. Agreement computes three metrics per parameter:
+6. Agreement computes four metrics per parameter:
    - the Wasserstein-1 distance (W1) to the reference, in reference standard deviations (SDs).
-   - the mean difference: the candidate's posterior mean minus the reference's, in reference SDs.
+   - the PIT distance: the area between the diagonal and the distribution function of the probability integral transforms (PITs), which rank each reference draw among the candidate's draws (a tie counted half).
+   - the bias: the candidate's posterior mean minus the reference's, in reference SDs.
    - the sigma ratio: the candidate's posterior SD over the reference's.
 7. C2ST scores the parameters jointly:
    - it ranks each column over both samples, and a missing draw ties below every observed one.
@@ -42,11 +43,11 @@ On 2026-12-14, a [retune on two folds grouped by table](https://github.com/adkip
 8. Two nulls give a score its floor:
    - the chain-split null serves MCMC draws, and the permutation null serves independent draws.
    - the chain-split null takes the half that holds chain 0 as the candidate.
-   - the chain-split null of the mean difference is its mean absolute size.
+   - the chain-split null of the bias is its mean absolute size.
    - the chain-split null of the sigma ratio is its mean absolute logarithm (reported as a ratio of at least 1).
    - the permutation null's p-value is (k + 1)/(N + 1) for k of N permuted statistics at or above the observed one (see [Phipson and Smyth 2010](https://doi.org/10.2202/1544-6115.1585)).
 9. Two experiments chose agreement's forms:
-   - the [forms experiment](../../experiments/forms/forms.ipynb) dropped the PIT distance and kept both classifiers of C2ST.
+   - the [forms experiment](../../experiments/forms/forms.ipynb) found W1 equally or more sensitive on all posterior perturbations and kept both classifiers of C2ST.
    - the [tuning](../../experiments/tuning/README.md) chose each classifier's settings on two folds grouped by table, and tested each fold's picks on the other fold.
    - agreement's modules name the metric and the classifier they recommend for each difference.
    - their code lives in `experiments/`, never in the package.
@@ -61,7 +62,8 @@ On 2026-12-14, a [retune on two folds grouped by table](https://github.com/adkip
 | model statistics | computed by the caller | computed in BayesVet |
 | arrays | NumPy | PyTorch |
 | moments | the mean and the SD | higher moments, correlations |
-| metrics per parameter | W1, the mean difference, the sigma ratio | the PIT distance |
+| metrics per parameter | W1, the PIT distance, the bias, the sigma ratio | rank-MAD |
+| the PIT distance | the area | twice the area |
 | joint metric | C2ST | maximum mean discrepancy (MMD) |
 | C2ST's statistic | the AUC | the balanced accuracy |
 | C2ST's classifier | an argument of two | one classifier, a switch by p |
@@ -86,9 +88,11 @@ On 2026-12-14, a [retune on two folds grouped by table](https://github.com/adkip
    - C2ST detects broken correlations, and W1 detects a changed shape.
    - Skewness and kurtosis are noisy on autocorrelated draws.
 5. **Metrics per parameter:**
-   - The PIT distance ranks each reference draw among the candidate's draws, which gives its probability integral transform (PIT). It is twice the area between the distribution function of the PITs and the diagonal.
-   - It is 0 only for equal distributions. It stops at 1 once the samples are disjoint, but W1 keeps growing (see the [`pit-distance`](../../experiments/pit-distance/pit-distance.ipynb) notebook).
-   - In the forms experiment, it is better than W1 on no change.
+   - The PIT distance is 0 only for equal distributions. It stops at 1/2 once the samples are disjoint, but W1 keeps growing (see the [`pit-distance`](../../experiments/pit-distance/pit-distance.ipynb) notebook).
+   - In the limit, the PIT distance averages the gap between both distribution functions over the draws of both samples, while W1 integrates the same gap along the parameter.
+   - Rank-MAD, MetaBeta's original metric of a posterior's shape against NUTS, ranks the reference's draws among the candidate's in the same way. It then averages the gap between five quantiles of the PITs (0.10 to 0.90) and their levels, while the PIT distance implicitly averages that gap over all levels.
+   - In the forms experiment, the PIT distance is better than W1 on no change. Thus, agreement's docstring names W1 for every change the PIT distance detects.
+   - Unlike W1, the PIT distance is invariant to monotone transforms of a parameter (e.g. σ, log σ and σ²), and its floor is the same for every shape of the posterior. It is also invariant to the direction of changes to the posterior spread (a halving and a doubling of posterior spread get the same PIT distance).
    - The sigma ratio is better than both on a changed spread.
 6. **Joint metric:**
    - MMD computes its bandwidth from the pooled draws. Thus, the method under test moves its own yardstick.
@@ -159,10 +163,12 @@ importance-sampled candidate by its weights, without resampling it.
 - **Datasets:** every metric takes the candidate as (b, s, p) and the reference as (b, s', p). C2ST
   returns (b,), and the metrics per parameter return (b, p).
 - **Weights:** only the candidate takes weights, as (b, s). The reference is always unweighted.
-- **Moments:** the mean difference and the sigma ratio use the candidate's weighted mean and SD.
+- **Moments:** the bias and the sigma ratio use the candidate's weighted mean and SD.
 - **W1:** without weights, W1 is still the area between the quantile functions, and its numbers do
   not change. With weights, it sums the area between the distribution functions over the pooled
   sorted draws. Equal weights match the unweighted W1 up to roundoff.
+- **PIT distance:** a weighted candidate ranks each reference draw by the weight of its draws
+  below it.
 - **C2ST:** each candidate draw counts by its weight in the classifier's fit and in each fold's
   AUC. Equal weights reach the classifiers as no weights, which reproduces the unweighted C2ST
   bitwise.
@@ -200,22 +206,40 @@ importance-sampled candidate by its weights, without resampling it.
   - With only the upper tail counted, a candidate shifted down by one reference SD had a p-value of
     1.0.
 
-## Amendment 2026-12-20: the PIT distance rejoins agreement
+## Amendment 2026-12-20: plots of the panels' outputs
 
-The PIT distance, which the forms experiment dropped (option 5), returns as a fourth metric per
-parameter. W1 stays the metric that agreement recommends for a changed shape.
-
-- **Decision:** `agreement.pit_distance` ranks each reference draw among the candidate's draws,
-  a tie counted half, and returns twice the area between the distribution function of these PITs
-  and the diagonal. It takes the candidate as (b, s, p) with its weights (b, s) and the reference
-  as (b, s', p), and it returns (b, p), as the other metrics per parameter do. A weighted
-  candidate ranks each reference draw by the weight of its draws below it. The nulls take it like
-  any other metric. W1's function, `agreement.wasserstein`, becomes `agreement.w1_distance`, so
-  both distances are named alike.
+- **Decision:**
+  - `bayesvet.plotting` needs matplotlib, which the extra `bayesvet[plotting]` installs. Nothing
+    else in `bayesvet` imports it, so `import bayesvet` runs without matplotlib, and decision 4
+    still lists every required dependency.
+  - Each plot takes one matplotlib `Axes`. Its variant `_from_scores` (e.g.
+    `recovery_from_scores`) visualizes the arrays it is given and computes no score of its own. The
+    posterior PIT plot's variant plots the `Bands` that `simultaneous_bands` returns.
+  - The plot itself (e.g. `recovery`) scores one method's draws, weighted or not, with the panel
+    and visualizes the scores through its variant. Its box averages the scores over the parameters
+    and leaves an absent one out. `plotting.w1_distance` plots an unweighted candidate beside its
+    permutation null and a weighted one beside the random-split null of the reference.
+  - `bayesvet.summaries` is public. It returns each posterior's mean, SD and central credible
+    interval, weighted or not.
+  - The ECDF of the predictive PITs gets no band, since the PITs of one dataset share one
+    posterior and are dependent.
+  - `plotting.marginal` plots one parameter's marginals in one dataset as the ECDFs of the
+    candidate's and the reference's draws, in reference SDs from the reference's mean, and shades
+    the area between them, which is the W1 that agreement returns. It has no variant `_from_scores`,
+    since it visualizes the draws themselves.
 - **Why:**
-  - Rank-MAD, MetaBeta's metric of a posterior's shape against NUTS, ranks the reference's draws
-    among the candidate's in the same way. It then averages the gap between five quantiles of the
-    PITs (0.10 to 0.90) and their levels, while the PIT distance reads all of them. Thus, a study
-    that reported rank-MAD can move to BayesVet and keep what its scores mean.
-  - In the forms experiment, the PIT distance was better than W1 on no change. Thus, agreement's
-    docstring still names W1 for every change the PIT distance detects.
+  - arviz-plots 1.3.2 takes no precomputed bands, and its main removes its own. A (b, p) array
+    also enters it only as an xarray `Dataset` with named dims.
+  - A plot that recomputes from the draws cannot visualize a saved summary, whose draws are gone.
+  - A caller who scores the draws by hand writes the same steps again for every figure.
+  - A prefix `plot_` would tell the two functions apart by nothing, since both plot. The suffix
+    names what the variant takes, and the bare name goes to the plot that takes the draws.
+  - The permutation null takes no weights, since a weighted candidate's draws are not
+    exchangeable with the reference's.
+  - A recovery scatter needs the posterior means, which only a private helper returned.
+  - arviz-plots 1.3.2 deprecates its band on the PIT for the same reason.
+  - A density of the marginals needs a kernel density estimate, but the `kde` of arviz-stats 1.3.3
+    takes no weights, scipy's `gaussian_kde` corrects no boundary, and either needs a bandwidth.
+    The derivative of an ECDF needs a bandwidth too, since it is a spike at each draw until it is
+    smoothed. The ECDFs need none, and the area between them is W1, while the area between two
+    densities is twice their total variation distance.
