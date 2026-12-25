@@ -154,6 +154,15 @@ def test_coverage_from_scores_plots_predictions_coverage_transposed_one_line_per
         np.testing.assert_allclose(points, np.column_stack([LEVELS, shares[dataset]]))
 
 
+def test_coverage_from_scores_ticks_the_levels_every_10_percent(ax: Axes) -> None:
+    """A small cell's automatic ticks fall to every 20%, too coarse for levels from 50% to 99%."""
+    ax.figure.set_size_inches(3, 3)
+    levels = correctness.REPORTED_LEVELS  # (l,)
+    shares = correctness.coverage(np.random.default_rng(2).random((40, 3)), levels)  # (l, p)
+    plotting.coverage_from_scores(ax, shares, levels)
+    np.testing.assert_allclose(np.diff(ax.get_xticks()), 0.1)
+
+
 @pytest.mark.parametrize('weights', WEIGHTS)
 def test_posterior_coverage_plots_its_scores_through_coverage_from_scores(
     ax: Axes,
