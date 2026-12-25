@@ -234,7 +234,7 @@ PREDICTION = {
 def arrange(score: Score, posteriors: efficiency.Posteriors) -> list | None:
     """The arguments of a score on the posteriors, or None if the score takes no weights or no
     absent parameter and the posteriors carry one. Agreement's metrics per parameter score the
-    first dataset alone.
+    first dataset alone, as a batch of one.
     """
     match score:
         case 'bias' | 'rmse' | 'nrmse' | 'correlation' | 'z_score':
@@ -246,7 +246,7 @@ def arrange(score: Score, posteriors: efficiency.Posteriors) -> list | None:
             absent = bool(np.isnan(posteriors.ground_truth).any())
             if posteriors.weights is not None or absent:
                 return None
-            return [posteriors.draws[0], posteriors.reference[0]]
+            return [posteriors.draws[:1], posteriors.reference[:1]]  # (1, s, p), (1, s', p)
         case 'agreement_correlation':
             return [posteriors.draws, posteriors.reference, posteriors.weights]
 
