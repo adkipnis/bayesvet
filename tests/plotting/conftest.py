@@ -1,6 +1,6 @@
 """The fixtures that every plot's test shares: a fresh Axes under the Agg backend, and every
 figure closed after the test, so none leaks into the next one. A plot's test fills a second
-Axes through its `_from_scores` form and reads back what both plot.
+Axes through its `_from_scores` variant and reads back what both plot.
 """
 
 from __future__ import annotations

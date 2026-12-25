@@ -332,7 +332,7 @@ Each module owns one part of the scores, and its docstring states the decisions 
 - **`prediction.draws`:** the scores of the replications.
 - **`prediction.means`:** the scores of the predictive mean.
 - **`nulls`:** the three nulls and `Comparison`.
-- **`plotting`:** the plots, which score the draws first, and their `_from_scores` forms, which
+- **`plotting`:** the plots, which score the draws first, and their `_from_scores` variants, which
   visualize the panels' outputs. It has one module per panel, plus `look` and `layout`, and
   nothing in `bayesvet` imports it.
 - **`summaries`:** each posterior's mean, SD and central credible interval, weighted or not.

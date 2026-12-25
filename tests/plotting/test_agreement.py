@@ -1,6 +1,6 @@
-"""The seams of agreement's plots: what each `_from_scores` form and `marginal` plot on the Axes
+"""The seams of agreement's plots: what each `_from_scores` variant and `marginal` plot on the Axes
 they are given, read back from its point sets, lines and axes.
-Each plot visualizes the panel's scores of the draws through its `_from_scores` form, weighted
+Each plot visualizes the panel's scores of the draws through its `_from_scores` variant, weighted
 or not, and an absent value as if it were left out.
 """
 

@@ -1,6 +1,6 @@
-"""The seams of correctness's plots: what each `_from_scores` form plots on the Axes it is given,
+"""The seams of correctness's plots: what each `_from_scores` variant plots on the Axes it is given,
 read back from its lines, bands and point sets.
-Each plot visualizes the panel's scores of the draws through its `_from_scores` form, weighted
+Each plot visualizes the panel's scores of the draws through its `_from_scores` variant, weighted
 or not, and an absent value as if it were left out.
 """
 
