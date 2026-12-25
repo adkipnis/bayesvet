@@ -1,14 +1,12 @@
-"""plotting/layout.py defines the grid that compares methods by kinds of plot, and its legend.
+"""plotting/layout.py defines the plot grid that compares inference methods, and the grid's legend.
 
-The cells of one kind share their axes, so the methods read on one scale. The grid is laid out
-compressed, which closes the gaps that square cells leave between them, and each method's name
-stands left of the y label of its first cell, so the plots may label their own axes without
-overwriting it.
+Axes per column are on the same scale for comparability. The grid is compressed
+to reduce whitespace between plots. Each method's name is left of the y label of its first cell.
 
 contents:
 ---------
-comparison   lays out a grid of methods by kinds of plot
-legend       adds one legend beside the grid, holding each label once
+comparison   lays out a grid with inference methods as rows and the caller's titles as columns
+legend       adds one common legend beside the grid
 """
 
 from __future__ import annotations
@@ -31,25 +29,25 @@ _DPI = 300
 _PADDING = 0.1
 
 
-def comparison(methods: list[str], kinds: list[str]) -> tuple[Figure, np.ndarray]:
-    """Returns a figure and its axes, a cell per method and kind, with the kinds as titles on top
-    and the methods' names on the left. The caller fills each cell with a plot, e.g.
-    `posterior_pit`.
+def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarray]:
+    """Returns an empty figure and its axes. Grid rows correspond to inference methods, grid columns
+    correspond to evaluations (named by `titles`). The caller later fills each cell with a plot
+    (e.g. `posterior_pit`).
     """
     figure, axes = plt.subplots(
         len(methods),
-        len(kinds),
-        figsize=(_CELL * len(kinds), _CELL * len(methods)),
+        len(titles),
+        figsize=(_CELL * len(titles), _CELL * len(methods)),
         dpi=_DPI,
         layout='compressed',
         squeeze=False,
         subplot_kw={'box_aspect': 1},
     )
     figure.get_layout_engine().set(w_pad=_PADDING)
-    for ax, kind in zip(axes[0], kinds):
-        ax.set_title(kind)
-    # the name is placed against the y label when the figure is rendered, after a cell has set it,
-    # and set larger, in bold and grey, so it never reads as a second y label
+    for ax, title in zip(axes[0], titles):
+        ax.set_title(title)
+    # the method name is placed against the y label when the figure is rendered
+    # it's set larger, in bold and grey (so it never reads as a second y label)
     for ax, method in zip(axes[:, 0], methods):
         ax.annotate(
             method,
@@ -64,12 +62,12 @@ def comparison(methods: list[str], kinds: list[str]) -> tuple[Figure, np.ndarray
             fontweight='bold',
             color='0.4',
         )
-    # shared one by one, since subplots' own sharing would hide the tick labels of inner cells
-    for cells in axes.T:
-        for ax in cells[1:]:
-            ax.sharex(cells[0])
-            ax.sharey(cells[0])
-    return figure, axes  # (methods, kinds)
+    # shared by hand, since subplots' sharex='col' hides the upper rows' x tick labels
+    for column in axes.T:
+        for ax in column[1:]:
+            ax.sharex(column[0])
+            ax.sharey(column[0])
+    return figure, axes  # (methods, titles)
 
 
 # =====================================================================================
@@ -78,9 +76,7 @@ def comparison(methods: list[str], kinds: list[str]) -> tuple[Figure, np.ndarray
 
 
 def legend(figure: Figure) -> None:
-    """Adds one legend beside the grid that holds each label of its axes once, by its first
-    handle.
-    """
+    """Adds one common legend beside the grid that holds each label once, with its first handle."""
     handles = {}
     for ax in figure.axes:
         for handle, label in zip(*ax.get_legend_handles_labels()):
@@ -92,6 +88,6 @@ def legend(figure: Figure) -> None:
         loc='outside right center',
         fontsize='large',
     )
-    # the points' alpha would wash out their markers, and the legend's handles are its own copies
+    # opaque markers in the legend alone, since its handles are copies
     for handle in box.legend_handles:
         handle.set_alpha(1)
