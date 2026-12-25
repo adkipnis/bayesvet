@@ -182,7 +182,7 @@ def _plot_marginal(
     candidate_ecdf = _compute_ecdf(standardized_candidate, candidate_steps, grid)  # (s + s',)
     reference_ecdf = _compute_ecdf(standardized_reference, reference_steps, grid)  # (s + s',)
     ax.fill_between(
-        grid, candidate_ecdf, reference_ecdf, step='post', color='crimson', alpha=0.25, linewidth=0
+        grid, candidate_ecdf, reference_ecdf, step='post', color='crimson', alpha=0.15, linewidth=0
     )
     # MetaBeta's colors of the marginals
     ax.ecdf(
