@@ -68,6 +68,27 @@ def test_a_filled_grid_labels_each_columns_x_axis_on_its_bottom_row_only() -> No
     assert _read_x_tick_labels(axes[0, 0]) == _read_x_tick_labels(axes[1, 0])
 
 
+def test_a_filled_grid_labels_a_rows_repeated_y_axis_in_its_first_column_only() -> None:
+    """Each column plots one parameter's marginals, whose y labels would repeat across the row.
+    The cells are filled right to left, so the label stays on the leftmost whatever the order.
+    """
+    _, axes = plotting.comparison(METHODS, ['β', 'σ'])
+    rng = np.random.default_rng(1)
+    for row in axes:
+        for ax in reversed(row):
+            plotting.marginal(ax, rng.normal(size=30), rng.normal(size=30))
+    assert [[ax.get_ylabel() for ax in row] for row in axes] == [['ECDF over Draws', '']] * 2
+
+
+def test_a_filled_grid_keeps_the_y_labels_of_a_row_that_differ() -> None:
+    """The columns of a panel's grid plot different scores, each named on its y-axis."""
+    _, axes = plotting.comparison(['NUTS'], ['Recovery', 'Location and scale'])
+    ground_truth = np.random.default_rng(0).normal(size=(10, 2))  # (b, p)
+    plotting.recovery_from_scores(axes[0, 0], ground_truth, ground_truth)
+    plotting.location_scale_from_scores(axes[0, 1], ground_truth, np.exp(ground_truth))
+    assert [ax.get_ylabel() for ax in axes[0]] == ['Estimate', 'Sigma Ratio']
+
+
 def test_legend_holds_each_label_of_the_grid_once() -> None:
     """Both methods plot the same parameters, and the second leaves parameter 1 out as absent."""
     figure, axes = plotting.comparison(METHODS, ['Coverage'])

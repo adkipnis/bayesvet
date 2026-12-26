@@ -20,6 +20,7 @@ annotate            writes the caller's scores in a box in the specified corner
 
 from __future__ import annotations
 
+from operator import itemgetter
 from typing import Literal
 
 import numpy as np
@@ -163,8 +164,8 @@ def plot_scatter(
 
 def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
     """Sets a grid behind the data, hides the top and right spines, leaves a margin around the data
-    and labels the axes. A cell whose x-axis is shared with a cell below it (e.g. in `comparison`'s
-    grid) leaves out its x label, which the lower cell shows.
+    and labels the axes. In a grid (e.g. `comparison`'s), a label shows once among the cells that
+    repeat it: an x label on the lowest cell of its column, a y label on the leftmost of its row.
     """
     ax.grid(True, alpha=0.8)
     ax.set_axisbelow(True)
@@ -173,19 +174,34 @@ def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
     ax.autoscale_view()
     ax.spines['top'].set_visible(False)
     ax.spines['right'].set_visible(False)
-    if not _shares_x_below(ax):
-        ax.set_xlabel(xlabel)
+    ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)
+    _drop_repeated_labels(ax)
 
 
-def _shares_x_below(ax: Axes) -> bool:
-    """Returns whether `ax` shares its x-axis with a cell in a lower row of its grid."""
+def _drop_repeated_labels(ax: Axes) -> None:
+    """Clears each label of the grid that repeats the x label of a lower cell in its column or the
+    y label of a cell further left in its row. Each filled cell checks again, so that the order in
+    which a caller fills the cells doesn't matter.
+    """
     spec = ax.get_subplotspec()
     if spec is None:
-        return False
-    siblings = ax.get_shared_x_axes().get_siblings(ax)
-    rows = [sibling.get_subplotspec().rowspan.start for sibling in siblings]
-    return max(rows) > spec.rowspan.start
+        return
+    column = []  # (row, x-axis) of each cell of the column that shows this x label
+    row = []  # (column, y-axis) of each cell of the row that shows this y label
+    for other in ax.figure.axes:
+        other_spec = other.get_subplotspec()
+        if other_spec is None:
+            continue
+        if other_spec.colspan == spec.colspan and other.get_xlabel() == ax.get_xlabel():
+            column += [(other_spec.rowspan.start, other.xaxis)]
+        if other_spec.rowspan == spec.rowspan and other.get_ylabel() == ax.get_ylabel():
+            row += [(other_spec.colspan.start, other.yaxis)]
+    # the lowest cell keeps the x label, and the leftmost the y label
+    lowest_first = sorted(column, key=itemgetter(0), reverse=True)
+    leftmost_first = sorted(row, key=itemgetter(0))
+    for _, axis in lowest_first[1:] + leftmost_first[1:]:
+        axis.set_label_text('')
 
 
 def set_decimal_ticks(axis: Axis) -> None:

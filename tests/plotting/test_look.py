@@ -172,14 +172,14 @@ def test_the_box_sits_in_the_specified_corner(ax: Axes, plot, corner: str) -> No
     assert _read_quarter(ax) == corner
 
 
-def test_a_grid_whose_rows_share_no_x_axis_keeps_every_x_label() -> None:
-    """Only a shared x-axis makes an upper row's label repeat the lower one's, while the rows of a
-    caller's own grid may plot different quantities.
+def test_a_grid_shows_a_columns_repeated_x_label_on_its_lowest_cell_whatever_the_order() -> None:
+    """A caller's own grid repeats a label too, also where its rows share no x-axis, and fills its
+    cells in any order, here bottom to top.
     """
     _, axes = plt.subplots(2, 1)
-    for ax in axes:
+    for ax in reversed(axes):
         _plot_recovery(ax)
-    assert [ax.get_xlabel() for ax in axes] == ['Ground Truth', 'Ground Truth']
+    assert [ax.get_xlabel() for ax in axes] == ['', 'Ground Truth']
 
 
 @pytest.mark.parametrize(
