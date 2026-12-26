@@ -19,7 +19,7 @@ from __future__ import annotations
 import numpy as np
 
 from bayesvet.summaries import measure_mean, measure_moments
-from bayesvet.utils import correlate, find_absent_in_targets
+from bayesvet.utils import correlate, find_absent_in_targets, measure_dataset_moments
 
 # =====================================================================================
 # scores across datasets
@@ -70,11 +70,7 @@ def nrmse(
     and N the datasets that hold the parameter.
     """
     root_mean_square = rmse(draws, ground_truth, weights)  # (p,)
-    datasets = np.count_nonzero(~np.isnan(ground_truth), axis=0)  # (p,)
-    # the SD with ddof=1 needs at least 2 datasets (numpy warns otherwise)
-    spread = datasets >= 2  # (p,)
-    truth_sds = np.full(ground_truth.shape[1], np.nan)  # (p,)
-    truth_sds[spread] = np.nanstd(ground_truth.compress(spread, axis=1), axis=0, ddof=1)
+    _, truth_sds = measure_dataset_moments(ground_truth)  # (p,)
     return root_mean_square / truth_sds  # (p,)
 
 

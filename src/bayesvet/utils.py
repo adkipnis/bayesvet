@@ -9,6 +9,7 @@ split_chunks             splits datasets, parameters or outcomes into chunks of 
 normalize_weights        divides each posterior's weights by their sum
 log_normalize_weights    takes the log of each posterior's normalized weights
 correlate                returns Pearson's r over the datasets where neither value is NaN
+measure_dataset_moments  returns each column's mean and SD over the datasets that hold it
 find_absent_in_targets   finds the absent parameters or outcomes and raises on an infinite one
 find_absent_in_draws     finds the absent parameters, where every draw is NaN
 refuse_non_finite        raises on a present parameter's non-finite sum over draws
@@ -102,6 +103,23 @@ def correlate(
         result = pearsonr(estimates[rows, parameter], targets[rows, parameter])
         correlations[parameter] = result.statistic
     return correlations  # (p,)
+
+
+def measure_dataset_moments(
+    values: np.ndarray,  # (b, p)
+) -> tuple[np.ndarray, np.ndarray]:
+    """Returns each column's mean and SD (with ddof=1) over the datasets that hold it, both NaN
+    for a column that fewer than 2 datasets hold.
+    """
+    datasets = np.count_nonzero(~np.isnan(values), axis=0)  # (p,)
+    # the SD with ddof=1 needs at least 2 datasets (numpy warns otherwise)
+    spread = datasets >= 2  # (p,)
+    means = np.full(values.shape[1], np.nan)  # (p,)
+    sds = np.full(values.shape[1], np.nan)  # (p,)
+    held = values.compress(spread, axis=1)  # (b, p held by 2 datasets or more)
+    means[spread] = np.nanmean(held, axis=0)
+    sds[spread] = np.nanstd(held, axis=0, ddof=1)
+    return means, sds  # (p,) each
 
 
 # =====================================================================================
