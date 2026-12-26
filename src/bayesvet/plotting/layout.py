@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.collections import PathCollection
 from matplotlib.figure import Figure
 
 from bayesvet.plotting import look
@@ -29,6 +30,9 @@ _DPI = 300
 
 # the space in inches left and right of each cell, which also sets the gap to the legend
 _PADDING = 0.1
+
+# a legend dot's diameter per point of the legend's font size, as in MetaBeta's comparison figure
+_DOT = 0.7
 
 
 def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarray]:
@@ -95,6 +99,10 @@ def legend(figure: Figure) -> None:
     box = figure.legend(
         list(handles.values()), list(handles), loc='outside right center', fontsize=fontsize
     )
-    # opaque markers in the legend alone, since its handles are copies
+    # opaque markers in the legend alone, since its handles are copies, and dots that grow with the
+    # legend's text (a scatter's size is an area)
+    diameter = _DOT * box.prop.get_size_in_points()
     for handle in box.legend_handles:
         handle.set_alpha(1)
+        if isinstance(handle, PathCollection):
+            handle.set_sizes([diameter**2])

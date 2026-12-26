@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pytest
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
@@ -171,3 +172,31 @@ def test_a_filled_grid_takes_a_papers_font_sizes_by_default() -> None:
     sizes = [top.title, bottom.xaxis.label, top.yaxis.label, tick, box, legend, method]
     assert [text.get_fontsize() for text in sizes] == [19, 19, 19, 13, 12, 19, 22]
 
+
+def _read_dot_diameters(rc: dict[str, float] | None) -> np.ndarray:
+    """The diameter of each dot in the legend of a grid of recovery, built inside an rc context
+    of the settings given.
+    """
+    ground_truth = np.random.default_rng(0).normal(size=(10, 2))  # (b, p)
+    with plt.rc_context(rc):
+        figure, axes = plotting.comparison(['NUTS'], ['Recovery'])
+        plotting.recovery_from_scores(axes[0, 0], ground_truth, ground_truth)
+        plotting.legend(figure)
+    dots = figure.legends[0].legend_handles
+    return np.sqrt([dot.get_sizes()[0] for dot in dots])  # the sizes are areas
+
+
+@pytest.mark.parametrize(
+    'rc, diameter',
+    [
+        pytest.param(None, 13.3, id='the legend at its 19 pt'),
+        pytest.param({'legend.fontsize': 30}, 21, id='the legend at 30 pt'),
+    ],
+)
+def test_legend_dots_grow_with_the_legends_text(
+    rc: dict[str, float] | None, diameter: float
+) -> None:
+    """A dot's diameter is 0.7 times the legend's font size, as in MetaBeta's comparison figure,
+    so that a dot stays easy to match beside large text.
+    """
+    np.testing.assert_allclose(_read_dot_diameters(rc), diameter)
