@@ -50,6 +50,8 @@ WEIGHTS = [
 
 NAMES = ['α', 'β', 'σ']
 
+COLORS = ['black', 'firebrick', 'goldenrod']
+
 
 # =====================================================================================
 # bias and sigma ratio
@@ -108,14 +110,14 @@ def test_location_scale_plots_its_scores_through_location_scale_from_scores(
     weights: np.ndarray | None,
 ) -> None:
     candidate, reference = _build_samples()
-    plotting.location_scale(ax, candidate, reference, weights, NAMES)
+    plotting.location_scale(ax, candidate, reference, weights, NAMES, COLORS)
     bias = agreement.bias(candidate, reference, weights)  # (b, p)
     sigma_ratio = agreement.sigma_ratio(candidate, reference, weights)  # (b, p)
     annotations = {
         'bias': float(np.mean(np.median(bias, axis=0))),
         'sigma ratio': float(np.mean(np.median(sigma_ratio, axis=0))),
     }
-    plotting.location_scale_from_scores(expected_ax, bias, sigma_ratio, NAMES, annotations)
+    plotting.location_scale_from_scores(expected_ax, bias, sigma_ratio, NAMES, COLORS, annotations)
     assert_same_plot(ax, expected_ax)
 
 
@@ -179,7 +181,9 @@ def test_w1_distance_plots_an_unweighted_candidate_beside_its_permutation_null(
     and the box sits in the lower right.
     """
     candidate, reference = _build_samples()
-    plotting.w1_distance(ax, candidate, reference, np.random.default_rng(22), names=NAMES)
+    plotting.w1_distance(
+        ax, candidate, reference, np.random.default_rng(22), names=NAMES, colors=COLORS
+    )
     rng = np.random.default_rng(22)
     w1 = nulls.permutation_null(agreement.w1_distance, candidate, reference, rng)
     annotations = {
@@ -191,6 +195,7 @@ def test_w1_distance_plots_an_unweighted_candidate_beside_its_permutation_null(
         w1.statistic,
         w1.null[0],
         NAMES,
+        COLORS,
         annotations,
         metric='W1 Distance',
         corner='lower right',
@@ -206,7 +211,9 @@ def test_w1_distance_plots_a_weighted_candidate_beside_the_random_split_null(
     """
     candidate, reference = _build_samples()
     weights = np.random.default_rng(21).exponential(size=(30, 40))  # (b, s)
-    plotting.w1_distance(ax, candidate, reference, np.random.default_rng(22), weights, NAMES)
+    plotting.w1_distance(
+        ax, candidate, reference, np.random.default_rng(22), weights, NAMES, COLORS
+    )
     w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
     rng = np.random.default_rng(22)
     null = nulls.random_split_null(agreement.w1_distance, reference, rng)  # (b, p)
@@ -216,6 +223,7 @@ def test_w1_distance_plots_a_weighted_candidate_beside_the_random_split_null(
         w1,
         null,
         NAMES,
+        COLORS,
         annotations,
         metric='W1 Distance',
         corner='lower right',

@@ -12,6 +12,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from matplotlib.axes import Axes
+from matplotlib.colors import to_rgba
 
 # plot without a window, as CI does
 matplotlib.use('Agg')
@@ -37,19 +38,20 @@ def expected_ax() -> Axes:
 
 def _read_plot(ax: Axes) -> tuple[list[str], list[np.ndarray]]:
     """Everything plotted on an Axes: its axis labels and scales, its texts and the label of each
-    line and collection, then each text's position, each line's points and each collection's
-    points and paths.
+    line and collection, then each text's position, each line's points and color and each
+    collection's points, paths and colors.
     """
     words = [ax.get_xlabel(), ax.get_ylabel(), ax.get_xscale(), ax.get_yscale()]
     words += [text.get_text() for text in ax.texts]
     arrays = [np.asarray(text.get_position()) for text in ax.texts]
     for line in ax.get_lines():
         words += [line.get_label()]
-        arrays += [line.get_xydata()]
+        arrays += [line.get_xydata(), np.asarray(to_rgba(line.get_color()))]
     for collection in ax.collections:
         words += [collection.get_label()]
         arrays += [np.asarray(collection.get_offsets())]
         arrays += [path.vertices for path in collection.get_paths()]
+        arrays += [collection.get_facecolor(), collection.get_edgecolor()]
     return words, arrays
 
 

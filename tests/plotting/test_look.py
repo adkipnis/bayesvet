@@ -120,6 +120,16 @@ def test_the_names_label_the_present_parameters_or_datasets_each_in_its_own_colo
     assert _read_legend(ax) == expected
 
 
+@pytest.mark.parametrize('plot', NAMED)
+def test_the_colors_color_the_present_parameters_or_datasets_by_their_index(ax: Axes, plot) -> None:
+    """A caller colors related parameters alike (e.g. β_k and α_k in one hue), and each keeps its
+    color where an earlier one is absent.
+    """
+    plot(ax, names=['α', 'β₁', 'β₂', 'σ'], colors=['#000000', '#aa0000', '#00aa00', '#0000aa'])
+    expected = [('β₁', '#aa0000'), ('β₂', '#00aa00'), ('σ', '#0000aa')]
+    assert _read_legend(ax) == expected
+
+
 @pytest.mark.parametrize('plot', FROM_SCORES)
 def test_the_annotations_are_written_with_their_values(ax: Axes, plot) -> None:
     """No plot annotates by default, so every number written is one the caller passed."""

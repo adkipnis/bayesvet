@@ -41,6 +41,8 @@ WEIGHTS = [
 
 NAMES = ['α', 'β', 'σ']
 
+COLORS = ['black', 'firebrick', 'goldenrod']
+
 
 # =====================================================================================
 # simulation-based calibration
@@ -115,10 +117,10 @@ def test_posterior_pit_plots_its_scores_through_posterior_pit_from_scores(
     """The bands at 90%, which a plot that ignored its level would plot at 95%."""
     draws, ground_truth = _build_posteriors()
     rng = np.random.default_rng(12)
-    plotting.posterior_pit(ax, draws, ground_truth, rng, weights, NAMES, level=0.9)
+    plotting.posterior_pit(ax, draws, ground_truth, rng, weights, NAMES, COLORS, level=0.9)
     ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
     bands = correctness.simultaneous_bands(ranks, 40, np.random.default_rng(12), 0.9)
-    plotting.posterior_pit_from_scores(expected_ax, bands, NAMES)
+    plotting.posterior_pit_from_scores(expected_ax, bands, NAMES, COLORS)
     assert_same_plot(ax, expected_ax)
 
 
@@ -171,7 +173,7 @@ def test_posterior_coverage_plots_its_scores_through_coverage_from_scores(
     weights: np.ndarray | None,
 ) -> None:
     draws, ground_truth = _build_posteriors()
-    plotting.posterior_coverage(ax, draws, ground_truth, weights, NAMES)
+    plotting.posterior_coverage(ax, draws, ground_truth, weights, NAMES, COLORS)
     ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
     annotations = {
         'ECE': float(np.mean(correctness.coverage_error(ranks))),
@@ -179,7 +181,7 @@ def test_posterior_coverage_plots_its_scores_through_coverage_from_scores(
     }
     levels = correctness.REPORTED_LEVELS  # (levels,)
     shares = correctness.coverage(ranks, levels)  # (levels, p)
-    plotting.coverage_from_scores(expected_ax, shares, levels, NAMES, annotations)
+    plotting.coverage_from_scores(expected_ax, shares, levels, NAMES, COLORS, annotations)
     assert_same_plot(ax, expected_ax)
 
 
@@ -235,14 +237,14 @@ def test_recovery_plots_its_scores_through_recovery_from_scores(
     weights: np.ndarray | None,
 ) -> None:
     draws, ground_truth = _build_posteriors()
-    plotting.recovery(ax, draws, ground_truth, weights, NAMES)
+    plotting.recovery(ax, draws, ground_truth, weights, NAMES, COLORS)
     annotations = {
         'bias': float(np.mean(correctness.bias(draws, ground_truth, weights))),
         'NRMSE': float(np.mean(correctness.nrmse(draws, ground_truth, weights))),
         'r': float(np.mean(correctness.correlation(draws, ground_truth, weights))),
     }
     means = summaries.measure_mean(draws, weights)  # (b, p)
-    plotting.recovery_from_scores(expected_ax, means, ground_truth, NAMES, annotations)
+    plotting.recovery_from_scores(expected_ax, means, ground_truth, NAMES, COLORS, annotations)
     assert_same_plot(ax, expected_ax)
 
 

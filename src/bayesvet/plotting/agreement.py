@@ -35,11 +35,12 @@ def location_scale_from_scores(
     bias: np.ndarray,  # (b, p)
     sigma_ratio: np.ndarray,  # (b, p)
     names: list[str] | None = None,
+    colors: list[str] | None = None,
     annotations: dict[str, float] | None = None,
     corner: look.Corner = 'upper left',
 ) -> None:
     """Plots each parameter's sigma ratio against its bias."""
-    look.plot_scatter(ax, bias, sigma_ratio, names)
+    look.plot_scatter(ax, bias, sigma_ratio, names, colors)
     # a candidate in agreement sits where both lines cross
     ax.axvline(0, **look.GUIDE)
     ax.axhline(1, **look.GUIDE)
@@ -56,6 +57,7 @@ def location_scale(
     reference: np.ndarray,  # (b, s', p)
     weights: np.ndarray | None = None,  # (b, s), of the candidate's draws
     names: list[str] | None = None,
+    colors: list[str] | None = None,
 ) -> None:
     """Plots each parameter's sigma ratio against its bias, with both medians over the datasets
     averaged over the present parameters.
@@ -66,7 +68,7 @@ def location_scale(
         'bias': _average_medians(bias),
         'sigma ratio': _average_medians(sigma_ratio),
     }
-    location_scale_from_scores(ax, bias, sigma_ratio, names, annotations)
+    location_scale_from_scores(ax, bias, sigma_ratio, names, colors, annotations)
 
 
 # =====================================================================================
@@ -79,6 +81,7 @@ def distance_from_scores(
     distances: np.ndarray,  # (b, p)
     null: np.ndarray | None = None,  # (b, p)
     names: list[str] | None = None,
+    colors: list[str] | None = None,
     annotations: dict[str, float] | None = None,
     metric: str = 'Distance',
     corner: look.Corner = 'upper left',
@@ -86,7 +89,7 @@ def distance_from_scores(
     """Plots the ECDF over the datasets of each parameter's distance (e.g. W1 or the PIT
     distance), and in black the ECDF of the null if given.
     """
-    look.plot_steps(ax, distances, names)
+    look.plot_steps(ax, distances, names, colors)
     if null is not None:
         # pool the nulls into one line, since a distance reads on one scale for every parameter
         pooled = null[~np.isnan(null)]
@@ -107,6 +110,7 @@ def w1_distance(
     rng: np.random.Generator,
     weights: np.ndarray | None = None,  # (b, s), of the candidate's draws
     names: list[str] | None = None,
+    colors: list[str] | None = None,
 ) -> None:
     """Plots the ECDF of each parameter's W1 over the datasets beside its null, with the median W1
     over the datasets averaged over the present parameters.
@@ -130,7 +134,7 @@ def w1_distance(
         null = nulls.random_split_null(agreement.w1_distance, reference, rng)  # (b, p)
         annotations = {'W1': _average_medians(w1)}
     distance_from_scores(
-        ax, w1, null, names, annotations, metric='W1 Distance', corner='lower right'
+        ax, w1, null, names, colors, annotations, metric='W1 Distance', corner='lower right'
     )
 
 

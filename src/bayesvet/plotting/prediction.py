@@ -39,6 +39,7 @@ def predictive_pit_from_scores(
     ax: Axes,
     pit: np.ndarray,  # (b, n)
     names: list[str] | None = None,
+    colors: list[str] | None = None,
     annotations: dict[str, float] | None = None,
     delta: bool = True,
     corner: look.Corner = 'upper left',
@@ -48,7 +49,7 @@ def predictive_pit_from_scores(
     """
     # no bands, since the PITs of one dataset share one posterior and are dependent
     ecdf = compute_ecdf(pit.T, _GRID)  # (g, b)
-    look.plot_ecdf(ax, _GRID, ecdf, names, delta)
+    look.plot_ecdf(ax, _GRID, ecdf, names, colors, delta)
     look.annotate(ax, annotations, corner)
 
 
@@ -80,7 +81,7 @@ def predictive_coverage(
     }
     levels = correctness.REPORTED_LEVELS  # (levels,)
     shares = prediction.coverage(pooled, levels)  # (1, levels)
-    coverage_from_scores(ax, shares.T, levels, [_POOLED], annotations)
+    coverage_from_scores(ax, shares.T, levels, [_POOLED], annotations=annotations)
 
 
 # =====================================================================================

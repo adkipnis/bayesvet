@@ -96,6 +96,7 @@ def plot_lines(
     x: np.ndarray,  # (g,)
     columns: np.ndarray,  # (g, p)
     names: list[str] | None,
+    colors: list[str] | None,
 ) -> None:
     """Plots each column against `x`. A column that is NaN everywhere (e.g. of an absent
     parameter) is left out.
@@ -104,7 +105,7 @@ def plot_lines(
         values = columns[:, j]  # (g,)
         if np.all(np.isnan(values)):
             continue
-        label, color = _resolve_column(j, names)
+        label, color = _resolve_column(j, names, colors)
         ax.plot(x, values, label=label, color=color, **LINE)
 
 
@@ -112,6 +113,7 @@ def plot_steps(
     ax: Axes,
     columns: np.ndarray,  # (b, p)
     names: list[str] | None,
+    colors: list[str] | None,
 ) -> None:
     """Plots the empirical cumulative distribution function (ECDF) of the present values in each
     column. A column that is NaN everywhere (e.g. of an absent parameter) is left out.
@@ -121,7 +123,7 @@ def plot_steps(
         present = values[~np.isnan(values)]
         if not present.size:
             continue
-        label, color = _resolve_column(j, names)
+        label, color = _resolve_column(j, names, colors)
         ax.ecdf(present, label=label, color=color, **LINE)
 
 
@@ -130,6 +132,7 @@ def plot_scatter(
     x: np.ndarray,  # (b, p)
     y: np.ndarray,  # (b, p)
     names: list[str] | None,
+    colors: list[str] | None,
 ) -> None:
     """Plots each column of `y` against the same column of `x`.
     A pair with a NaN is left out, and so is a column without a complete pair.
@@ -139,7 +142,7 @@ def plot_scatter(
         paired = complete[:, j]  # (b,)
         if not paired.any():
             continue
-        label, color = _resolve_column(j, names)
+        label, color = _resolve_column(j, names, colors)
         # rasterize the points, so that many datasets don't bloat a PDF
         # (the axes and the text stay vector)
         ax.scatter(
@@ -183,6 +186,7 @@ def plot_ecdf(
     grid: np.ndarray,  # (g,)
     ecdf: np.ndarray,  # (g, p)
     names: list[str] | None,
+    colors: list[str] | None,
     delta: bool,
     bands: tuple[np.ndarray, np.ndarray] | None = None,  # (g, bands) each
 ) -> None:
@@ -198,7 +202,7 @@ def plot_ecdf(
         shift = np.zeros_like(grid)  # (g,)
         diagonal = (0, 1)
         ylabel = 'ECDF'
-    plot_lines(ax, grid, ecdf - shift[:, None], names)
+    plot_lines(ax, grid, ecdf - shift[:, None], names, colors)
     if bands is not None:
         lower, upper = bands
         for j in range(lower.shape[1]):
@@ -242,9 +246,11 @@ def _build_box(x0: float, y0: float, width: float, height: float, mutation_size:
 # =====================================================================================
 
 
-def _resolve_column(j: int, names: list[str] | None) -> tuple[str, str]:
-    """Returns the label of column j (its name, or j without `names`) and the j-th color of the
-    palette. This way, a parameter keeps one color in every cell of a grid.
+def _resolve_column(j: int, names: list[str] | None, colors: list[str] | None) -> tuple[str, str]:
+    """Returns the label of column j (its name, or j without `names`) and its color (the j-th of
+    `colors`, or of the palette without them). This way, a parameter keeps one color in every cell
+    of a grid.
     """
     label = str(j) if names is None else names[j]
-    return label, _PALETTE[j % len(_PALETTE)]
+    color = _PALETTE[j % len(_PALETTE)] if colors is None else colors[j]
+    return label, color
