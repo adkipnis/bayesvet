@@ -11,6 +11,8 @@ from collections.abc import Callable
 import numpy as np
 import pytest
 from matplotlib.axes import Axes
+from matplotlib.collections import PolyCollection
+from matplotlib.colors import to_hex
 
 from bayesvet import correctness, plotting, prediction, summaries
 
@@ -93,6 +95,66 @@ def test_posterior_pit_from_scores_plots_one_band_per_distinct_count_on_the_edge
     np.testing.assert_allclose(plotted[1], _build_edges(bands, 2, shift))
 
 
+def _build_grouped_bands() -> correctness.Bands:
+    """The bands of five parameters' ranks from 99 draws, held by 512, 512, 256, 128 and 100
+    datasets, as a cell that stacks fixed and random effects holds them.
+    """
+    ranks = np.random.default_rng(3).integers(0, 100, (512, 5)) / 99  # (b, p)
+    ranks[256:, 2] = np.nan
+    ranks[128:, 3] = np.nan
+    ranks[100:, 4] = np.nan
+    return correctness.simultaneous_bands(ranks, 99, np.random.default_rng(4))
+
+
+def _read_band_legend(ax: Axes) -> list[tuple[str, str]]:
+    """Each band's label in the legend with its color, without its alpha."""
+    legend = []
+    for handle, label in zip(*ax.get_legend_handles_labels()):
+        if isinstance(handle, PolyCollection):
+            legend += [(label, to_hex(handle.get_facecolor()[0], keep_alpha=False))]
+    return legend
+
+
+def test_posterior_pit_from_scores_plots_the_widest_band_of_each_label_in_its_color(
+    ax: Axes,
+) -> None:
+    """The four fixed effects share the band of their fewest datasets, which is wide enough for
+    each of them, and the random effect keeps its own.
+    """
+    bands = _build_grouped_bands()
+    labels = ['fixed', 'fixed', 'fixed', 'fixed', 'random']
+    plotting.posterior_pit_from_scores(ax, bands, band_labels=labels)
+    plotted = _read_edges(ax)
+    assert len(plotted) == 2
+    np.testing.assert_allclose(plotted[0], _build_edges(bands, 3, bands.grid))
+    np.testing.assert_allclose(plotted[1], _build_edges(bands, 4, bands.grid))
+    assert _read_band_legend(ax) == [('fixed', to_hex('grey')), ('random', to_hex('steelblue'))]
+
+
+THREE_LABELS = ['global', 'global', 'local', 'noise', 'noise']
+
+
+def test_posterior_pit_from_scores_asks_for_band_colors_for_a_third_label(ax: Axes) -> None:
+    """Two bands never share a color silently, and the caller decides whether a third band
+    crowds the cell.
+    """
+    with pytest.raises(ValueError, match='band_colors'):
+        plotting.posterior_pit_from_scores(ax, _build_grouped_bands(), band_labels=THREE_LABELS)
+
+
+def test_posterior_pit_from_scores_colors_each_band_label_by_the_band_colors_given(
+    ax: Axes,
+) -> None:
+    band_colors = ['grey', 'steelblue', 'goldenrod']
+    plotting.posterior_pit_from_scores(
+        ax, _build_grouped_bands(), band_labels=THREE_LABELS, band_colors=band_colors
+    )
+    expected = [
+        (label, to_hex(color)) for label, color in zip(['global', 'local', 'noise'], band_colors)
+    ]
+    assert _read_band_legend(ax) == expected
+
+
 @pytest.mark.parametrize('delta', DELTA)
 def test_posterior_pit_from_scores_plots_the_ecdf_of_each_present_parameter(
     ax: Axes, delta: bool
@@ -117,10 +179,14 @@ def test_posterior_pit_plots_its_scores_through_posterior_pit_from_scores(
     """The bands at 90%, which a plot that ignored its level would plot at 95%."""
     draws, ground_truth = _build_posteriors()
     rng = np.random.default_rng(12)
-    plotting.posterior_pit(ax, draws, ground_truth, rng, weights, NAMES, COLORS, level=0.9)
+    labels = ['location', 'location', 'scale']
+    band_colors = ['grey', 'goldenrod']
+    plotting.posterior_pit(
+        ax, draws, ground_truth, rng, weights, NAMES, COLORS, labels, band_colors, level=0.9
+    )
     ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
     bands = correctness.simultaneous_bands(ranks, 40, np.random.default_rng(12), 0.9)
-    plotting.posterior_pit_from_scores(expected_ax, bands, NAMES, COLORS)
+    plotting.posterior_pit_from_scores(expected_ax, bands, NAMES, COLORS, labels, band_colors)
     assert_same_plot(ax, expected_ax)
 
 

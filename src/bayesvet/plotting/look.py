@@ -6,6 +6,7 @@ to the Axes of a plot. This way, a caller's other figures keep their look.
 contents:
 ---------
 LINE                the line style of scores and draws
+BAND_COLORS         the colors of the bands, by label
 GUIDE               the line style of an ideal method
 Corner              the corners where the box of scores may sit
 plot_lines          plots each column against x as a line
@@ -70,6 +71,9 @@ _PALETTE = [
 
 # the lines of the scores and the draws (e.g. one per parameter)
 LINE = {'linewidth': 3, 'alpha': 0.85}
+
+# the colors of the first and second band labels, and of every unlabeled band
+BAND_COLORS = ['grey', 'steelblue']
 
 # the dashed grey lines of an ideal method (e.g. the diagonal of perfect coverage), plotted below
 # the scores
@@ -188,11 +192,12 @@ def plot_ecdf(
     names: list[str] | None,
     colors: list[str] | None,
     delta: bool,
-    bands: tuple[np.ndarray, np.ndarray] | None = None,  # (g, bands) each
+    bands: tuple[np.ndarray, np.ndarray, list[str | None], list[str]] | None = None,
 ) -> None:
     """Plots each column of `ecdf` against the `grid` of fractional ranks, inside the `bands` if
-    given. A dashed line marks the CDF of the uniform distribution, and `delta=True` subtracts it
-    from the curves and the bands.
+    given: their lower and upper edges (g, bands), and each band's label (None leaves it out of the
+    legend) and color. A dashed line marks the CDF of the uniform distribution, and `delta=True`
+    subtracts it from the curves and the bands.
     """
     if delta:
         shift = grid  # (g,)
@@ -204,10 +209,11 @@ def plot_ecdf(
         ylabel = 'ECDF'
     plot_lines(ax, grid, ecdf - shift[:, None], names, colors)
     if bands is not None:
-        lower, upper = bands
+        lower, upper, labels, band_colors = bands
         for j in range(lower.shape[1]):
             edges = (lower[:, j] - shift, upper[:, j] - shift)
-            ax.fill_between(grid, *edges, color='grey', alpha=0.15, linewidth=0)
+            color = band_colors[j]
+            ax.fill_between(grid, *edges, color=color, alpha=0.15, linewidth=0, label=labels[j])
     ax.plot((0, 1), diagonal, **GUIDE)
     ax.set_xlim(-0.02, 1.02)
     style_axes(ax, 'Fractional Rank', ylabel)

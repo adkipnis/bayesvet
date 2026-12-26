@@ -35,21 +35,72 @@ def posterior_pit_from_scores(
     bands: correctness.Bands,
     names: list[str] | None = None,
     colors: list[str] | None = None,
+    band_labels: list[str] | None = None,
+    band_colors: list[str] | None = None,
     annotations: dict[str, float] | None = None,
     delta: bool = True,
     corner: look.Corner = 'upper left',
 ) -> None:
     """Plots the ECDF of each parameter's SBC ranks inside its simultaneous bands. Shows the
     difference from the CDF of the uniform distribution unless `delta=False`.
+
+    The parameters of one band label (e.g. the fixed effects) share their widest band, plotted
+    once in the label's band color and named in the legend. Without band labels, each distinct
+    band is plotted once in grey, unlabeled.
     """
     present = np.flatnonzero(~np.all(np.isnan(bands.ecdf), axis=0))
-    # plot each distinct band once, since parameters held by equally many datasets share their band
+    if band_labels is None:
+        columns = _find_distinct_bands(bands, present)
+        labels = [None] * len(columns)
+        palette = [look.BAND_COLORS[0]] * len(columns)
+    else:
+        columns, labels, palette = _find_widest_bands(bands, present, band_labels, band_colors)
+    shown = (bands.lower[:, columns], bands.upper[:, columns], labels, palette)
+    look.plot_ecdf(ax, bands.grid, bands.ecdf, names, colors, delta, shown)
+    look.annotate(ax, annotations, corner)
+
+
+def _find_distinct_bands(bands: correctness.Bands, present: np.ndarray) -> list[int]:
+    """Returns the first present column of each distinct band, since parameters held by equally
+    many datasets share their band.
+    """
     edges = np.concatenate([bands.lower, bands.upper])[:, present]  # (2g, p)
     _, firsts = np.unique(edges, axis=1, return_index=True)
-    distinct = present[np.sort(firsts)]
-    distinct_bands = (bands.lower[:, distinct], bands.upper[:, distinct])  # (g, bands) each
-    look.plot_ecdf(ax, bands.grid, bands.ecdf, names, colors, delta, distinct_bands)
-    look.annotate(ax, annotations, corner)
+    return present[np.sort(firsts)].tolist()
+
+
+def _find_widest_bands(
+    bands: correctness.Bands,
+    present: np.ndarray,
+    band_labels: list[str],
+    band_colors: list[str] | None,
+) -> tuple[list[int], list[str], list[str]]:
+    """Returns the column of each band label's widest band (that of its fewest datasets), the
+    label and its color, for every label that holds a present parameter.
+    """
+    # a label takes its color by its first appearance among all parameters, so that it keeps its
+    # color in every cell of a grid, also where its parameters are absent
+    distinct = []
+    for label in band_labels:
+        if label not in distinct:
+            distinct += [label]
+    palette = look.BAND_COLORS if band_colors is None else band_colors
+    if len(distinct) > len(palette):
+        raise ValueError(
+            f'{len(distinct)} band labels need as many band_colors, got {len(palette)}'
+        )
+    widths = np.sum(bands.upper - bands.lower, axis=0)  # (p,)
+    columns = []
+    labels = []
+    colors = []
+    for label, color in zip(distinct, palette):
+        members = [j for j in present if band_labels[j] == label]
+        if not members:
+            continue
+        columns += [members[int(np.argmax(widths[members]))]]
+        labels += [label]
+        colors += [color]
+    return columns, labels, colors
 
 
 def posterior_pit(
@@ -60,6 +111,8 @@ def posterior_pit(
     weights: np.ndarray | None = None,  # (b, s)
     names: list[str] | None = None,
     colors: list[str] | None = None,
+    band_labels: list[str] | None = None,
+    band_colors: list[str] | None = None,
     level: float = 0.95,
 ) -> None:
     """Plots the ECDF of each parameter's SBC ranks inside its simultaneous bands at the given
@@ -67,7 +120,7 @@ def posterior_pit(
     """
     ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
     bands = correctness.simultaneous_bands(ranks, draws.shape[1], rng, level)
-    posterior_pit_from_scores(ax, bands, names, colors)
+    posterior_pit_from_scores(ax, bands, names, colors, band_labels, band_colors)
 
 
 # =====================================================================================
