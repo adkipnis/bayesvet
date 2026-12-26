@@ -9,6 +9,7 @@ LINE                the line style of scores and draws
 BAND_COLORS         the colors of the bands, by label
 GUIDE               the line style of an ideal method
 Corner              the corners where the box of scores may sit
+resolve_font_size   the font size of a part of a plot, the caller's or BayesVet's
 plot_lines          plots each column against x as a line
 plot_steps          plots the ECDF of each column as steps
 plot_scatter        plots each column of y against that of x as points
@@ -24,6 +25,7 @@ from operator import itemgetter
 from typing import Literal
 
 import numpy as np
+from matplotlib import rcParams, rcParamsDefault
 from matplotlib.axes import Axes
 from matplotlib.axis import Axis
 from matplotlib.patches import BoxStyle
@@ -90,6 +92,41 @@ _CORNERS = {
     'lower left': (0.05, 0.05, 'left', 'bottom'),
     'lower right': (0.95, 0.05, 'right', 'bottom'),
 }
+
+# =====================================================================================
+# font sizes
+# =====================================================================================
+# a grid of 4-inch cells shrinks to a paper's column, where matplotlib's 10 pt prints at a few
+# points, so the plots set larger sizes of their own, with the titles and labels well above the
+# ticks
+
+# the font size of each part at matplotlib's default font.size of 10 pt, by the rc key that sizes it
+_FONT_SIZES = {
+    'axes.titlesize': 19,
+    'axes.labelsize': 19,
+    'xtick.labelsize': 13,
+    'ytick.labelsize': 13,
+    'legend.fontsize': 19,
+    'figure.labelsize': 22,  # the method names of `comparison`'s grid
+}
+
+# the font size of the box of scores at 10 pt, which no rc key sizes
+_BOX_SIZE = 12
+
+
+def resolve_font_size(key: str) -> float | str:
+    """Returns the font size of the part that the rc `key` sizes: the caller's where an rc context
+    or a style sets the key, else BayesVet's, scaled by font.size.
+    """
+    if rcParams[key] != rcParamsDefault[key]:
+        return rcParams[key]
+    return _scale_font_size(_FONT_SIZES[key])
+
+
+def _scale_font_size(size: float) -> float:
+    """Returns a size chosen at matplotlib's default font.size, scaled by the current one."""
+    return size * rcParams['font.size'] / rcParamsDefault['font.size']
+
 
 # =====================================================================================
 # pieces of a plot
@@ -174,8 +211,10 @@ def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
     ax.autoscale_view()
     ax.spines['top'].set_visible(False)
     ax.spines['right'].set_visible(False)
-    ax.set_xlabel(xlabel)
-    ax.set_ylabel(ylabel)
+    ax.set_xlabel(xlabel, fontsize=resolve_font_size('axes.labelsize'))
+    ax.set_ylabel(ylabel, fontsize=resolve_font_size('axes.labelsize'))
+    ax.tick_params(axis='x', labelsize=resolve_font_size('xtick.labelsize'))
+    ax.tick_params(axis='y', labelsize=resolve_font_size('ytick.labelsize'))
     _drop_repeated_labels(ax)
 
 
@@ -262,6 +301,7 @@ def annotate(ax: Axes, annotations: dict[str, float] | None, corner: Corner) -> 
         horizontalalignment=horizontal,
         verticalalignment=vertical,
         multialignment='center',
+        fontsize=_scale_font_size(_BOX_SIZE),
         bbox=box,
     )
 

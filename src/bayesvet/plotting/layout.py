@@ -15,6 +15,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
 
+from bayesvet.plotting import look
+
 # =====================================================================================
 # the grid
 # =====================================================================================
@@ -34,12 +36,11 @@ def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarra
     correspond to evaluations (named by `titles`). The caller later fills each cell with a plot
     (e.g. `posterior_pit`).
 
-    A caller who shrinks the figure (e.g. to a paper's column) scales every text of the grid by
-    building and filling it inside `plt.rc_context({'font.size': ...})`, which the figure keeps
-    once the context closes. The same context sizes each part apart through matplotlib's keys:
-    `axes.titlesize` and `axes.labelsize`, `xtick.labelsize` and `ytick.labelsize`,
-    `legend.fontsize` for the legend, `figure.labelsize` for the method names and `font.size` for
-    the boxes of scores.
+    Its texts take sizes for a figure shrunk to a paper's column. A caller scales them all by
+    building and filling the grid inside `plt.rc_context({'font.size': ...})`, which the figure
+    keeps once the context closes. The same context sizes one part by its key: `axes.titlesize`
+    and `axes.labelsize`, `xtick.labelsize` and `ytick.labelsize`, `legend.fontsize` for the legend
+    and `figure.labelsize` for the method names.
     """
     figure, axes = plt.subplots(
         len(methods),
@@ -52,7 +53,7 @@ def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarra
     )
     figure.get_layout_engine().set(w_pad=_PADDING)
     for ax, title in zip(axes[0], titles):
-        ax.set_title(title)
+        ax.set_title(title, fontsize=look.resolve_font_size('axes.titlesize'))
     # the method name is placed against the y label when the figure is rendered
     # it's set in bold and grey (so it never reads as a second y label), at the size matplotlib
     # gives a figure's row and column labels
@@ -66,7 +67,7 @@ def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarra
             rotation=90,
             horizontalalignment='right',
             verticalalignment='center',
-            fontsize=plt.rcParams['figure.labelsize'],
+            fontsize=look.resolve_font_size('figure.labelsize'),
             fontweight='bold',
             color='0.4',
         )
@@ -90,7 +91,10 @@ def legend(figure: Figure) -> None:
         for handle, label in zip(*ax.get_legend_handles_labels()):
             if label not in handles:
                 handles[label] = handle
-    box = figure.legend(list(handles.values()), list(handles), loc='outside right center')
+    fontsize = look.resolve_font_size('legend.fontsize')
+    box = figure.legend(
+        list(handles.values()), list(handles), loc='outside right center', fontsize=fontsize
+    )
     # opaque markers in the legend alone, since its handles are copies
     for handle in box.legend_handles:
         handle.set_alpha(1)

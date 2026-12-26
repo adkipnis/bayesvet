@@ -114,13 +114,13 @@ def test_legend_makes_its_handles_opaque_and_leaves_the_plots_alone() -> None:
     assert _read_alphas(handles) == [look.LINE['alpha'], look.LINE['alpha']]
 
 
-def _build_filled_grid(size: float) -> Figure:
+def _build_filled_grid(rc: dict[str, float] | None = None) -> Figure:
     """A grid of two methods with two filled cells each, a box of scores and the legend, built
-    inside an rc context of the given font size.
+    inside an rc context of the settings given.
     """
     ground_truth = np.random.default_rng(0).normal(size=(10, 2))  # (b, p)
     shares = np.tile(LEVELS[:, None], (1, 2))  # (levels, p)
-    with plt.rc_context({'font.size': size}):
+    with plt.rc_context(rc):
         figure, axes = plotting.comparison(METHODS, ['Coverage', 'Recovery'])
         for row in axes:
             plotting.coverage_from_scores(row[0], shares, LEVELS, annotations={'ECE': 0.01})
@@ -141,24 +141,33 @@ def test_every_text_of_a_filled_grid_follows_the_font_size_of_its_rc_context() -
     labels, ticks, boxes and legend in one line, also when the figure is drawn after the context
     closes, as when it is saved.
     """
-    large = _read_font_sizes(_build_filled_grid(20))
-    default = _read_font_sizes(_build_filled_grid(10))
+    large = _read_font_sizes(_build_filled_grid({'font.size': 20}))
+    default = _read_font_sizes(_build_filled_grid({'font.size': 10}))
     assert large == {2 * size for size in default}
 
 
-def test_the_boxes_the_legend_and_the_row_names_follow_their_own_rc_keys() -> None:
-    """A paper's figure sizes them apart (e.g. the legend larger than the boxes) through the keys
-    matplotlib names for each, also when the figure is drawn after the context closes.
+def test_a_parts_rc_key_overrides_its_default_size_and_font_size_scales_the_rest() -> None:
+    """A paper's figure sizes one part apart (e.g. the legend) through the key matplotlib names for
+    it, also when the figure is drawn after the context closes, while the boxes, which have no key,
+    scale from 12 pt at 10 pt to 18 pt at 15 pt.
     """
-    shares = np.tile(LEVELS[:, None], (1, 2))  # (levels, p)
-    sizes = {'font.size': 15, 'legend.fontsize': 20, 'figure.labelsize': 22}
-    with plt.rc_context(sizes):
-        figure, axes = plotting.comparison(METHODS, ['Coverage'])
-        for ax in axes[:, 0]:
-            plotting.coverage_from_scores(ax, shares, LEVELS, ['α', 'β'], annotations={'ECE': 0.01})
-        plotting.legend(figure)
+    figure = _build_filled_grid({'font.size': 15, 'legend.fontsize': 20, 'figure.labelsize': 21})
     figure.canvas.draw()
-    (method, box) = axes[0, 0].texts
-    assert method.get_fontsize() == 22
-    assert box.get_fontsize() == 15
-    assert [text.get_fontsize() for text in figure.legends[0].get_texts()] == [20, 20]
+    (method, box) = figure.axes[0].texts
+    legend = figure.legends[0].get_texts()[0]
+    assert [text.get_fontsize() for text in [method, legend, box]] == [21, 20, 18]
+
+
+def test_a_filled_grid_takes_a_papers_font_sizes_by_default() -> None:
+    """A grid of 4-inch cells shrinks to a paper's column, where matplotlib's 10 pt would print at a
+    few points, so its titles and labels stand well above the ticks without any rc context.
+    """
+    figure = _build_filled_grid()
+    figure.canvas.draw()
+    top, bottom = figure.axes[0], figure.axes[2]
+    (method, box) = top.texts
+    legend = figure.legends[0].get_texts()[0]
+    tick = bottom.get_xticklabels()[0]
+    sizes = [top.title, bottom.xaxis.label, top.yaxis.label, tick, box, legend, method]
+    assert [text.get_fontsize() for text in sizes] == [19, 19, 19, 13, 12, 19, 22]
+
