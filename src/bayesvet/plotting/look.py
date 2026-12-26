@@ -30,7 +30,7 @@ from matplotlib.axes import Axes
 from matplotlib.axis import Axis
 from matplotlib.patches import BoxStyle
 from matplotlib.path import Path
-from matplotlib.ticker import LogLocator, NullFormatter, StrMethodFormatter
+from matplotlib.ticker import LogLocator, MultipleLocator, NullFormatter, StrMethodFormatter
 
 # =====================================================================================
 # colors, line styles and corners
@@ -283,6 +283,8 @@ def plot_ecdf(
             ax.fill_between(grid, *edges, color=color, alpha=0.15, linewidth=0, label=labels[j])
     ax.plot((0, 1), diagonal, **GUIDE)
     ax.set_xlim(-0.02, 1.02)
+    # a tick every 0.2, since a small cell's automatic ticks fall to 0 and 1 alone
+    ax.xaxis.set_major_locator(MultipleLocator(0.2))
     style_axes(ax, 'Fractional Rank', ylabel)
 
 

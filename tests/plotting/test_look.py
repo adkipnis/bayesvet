@@ -172,6 +172,20 @@ def test_the_box_sits_in_the_specified_corner(ax: Axes, plot, corner: str) -> No
     assert _read_quarter(ax) == corner
 
 
+@pytest.mark.parametrize(
+    'plot',
+    [
+        pytest.param(_plot_posterior_pit, id='posterior_pit_from_scores'),
+        pytest.param(_plot_predictive_pit, id='predictive_pit_from_scores'),
+    ],
+)
+def test_a_pit_plot_ticks_the_fractional_ranks_every_fifth(ax: Axes, plot) -> None:
+    """A small cell's automatic ticks fall to 0 and 1 alone at the default font sizes."""
+    ax.figure.set_size_inches(3, 3)
+    plot(ax)
+    np.testing.assert_allclose(np.diff(ax.get_xticks()), 0.2)
+
+
 def test_a_grid_shows_a_columns_repeated_x_label_on_its_lowest_cell_whatever_the_order() -> None:
     """A caller's own grid repeats a label too, also where its rows share no x-axis, and fills its
     cells in any order, here bottom to top.
