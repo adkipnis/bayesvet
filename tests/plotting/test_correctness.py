@@ -222,6 +222,17 @@ def test_coverage_from_scores_plots_predictions_coverage_transposed_one_line_per
         np.testing.assert_allclose(points, np.column_stack([LEVELS, shares[dataset]]))
 
 
+def test_coverage_from_scores_names_its_axes_without_the_coverage_its_title_names(
+    ax: Axes,
+) -> None:
+    """A grid's column title names the coverage (e.g. posterior coverage), which the axis labels
+    would repeat.
+    """
+    plotting.coverage_from_scores(ax, np.tile(LEVELS[:, None], (1, 2)), LEVELS)
+    assert ax.get_xlabel() == 'Nominal'
+    assert ax.get_ylabel() == 'Empirical'
+
+
 def test_coverage_from_scores_ticks_the_levels_every_10_percent(ax: Axes) -> None:
     """A small cell's automatic ticks fall to every 20%, too coarse for levels from 50% to 99%."""
     ax.figure.set_size_inches(3, 3)

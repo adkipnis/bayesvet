@@ -148,7 +148,7 @@ def coverage_from_scores(
     ax.xaxis.set_major_locator(MultipleLocator(0.1))
     ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
     ax.yaxis.set_major_formatter(PercentFormatter(xmax=1))
-    look.style_axes(ax, 'Nominal Coverage', 'Empirical Coverage')
+    look.style_axes(ax, 'Nominal', 'Empirical')
     look.annotate(ax, annotations, corner)
 
 
