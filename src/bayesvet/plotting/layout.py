@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.collections import PathCollection
+from matplotlib.collections import LineCollection, PathCollection
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 
 from bayesvet.plotting import look
 
@@ -33,6 +34,9 @@ _PADDING = 0.1
 
 # a legend dot's diameter per point of the legend's font size, as in MetaBeta's comparison figure
 _DOT = 0.7
+
+# a legend line's width per point of the legend's font size
+_LINE = 0.2
 
 
 def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarray]:
@@ -88,8 +92,10 @@ def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarra
 # =====================================================================================
 
 
-def legend(figure: Figure) -> None:
-    """Adds one common legend beside the grid that holds each label once, with its first handle."""
+def legend(figure: Figure, title: str | None = None) -> None:
+    """Adds one common legend beside the grid that holds each label once, with its first handle,
+    under the `title` if given.
+    """
     handles = {}
     for ax in figure.axes:
         for handle, label in zip(*ax.get_legend_handles_labels()):
@@ -97,12 +103,19 @@ def legend(figure: Figure) -> None:
                 handles[label] = handle
     fontsize = look.resolve_font_size('legend.fontsize')
     box = figure.legend(
-        list(handles.values()), list(handles), loc='outside right center', fontsize=fontsize
+        list(handles.values()),
+        list(handles),
+        loc='outside right center',
+        fontsize=fontsize,
+        title=title,
+        title_fontsize=fontsize,
     )
-    # opaque markers in the legend alone, since its handles are copies, and dots that grow with the
-    # legend's text (a scatter's size is an area)
-    diameter = _DOT * box.prop.get_size_in_points()
+    # opaque symbols in the legend alone, since its handles are copies, and symbols that grow with
+    # the legend's text (a scatter's size is an area)
+    size = box.prop.get_size_in_points()
     for handle in box.legend_handles:
         handle.set_alpha(1)
         if isinstance(handle, PathCollection):
-            handle.set_sizes([diameter**2])
+            handle.set_sizes([(_DOT * size) ** 2])
+        if isinstance(handle, Line2D | LineCollection):
+            handle.set_linewidth(_LINE * size)

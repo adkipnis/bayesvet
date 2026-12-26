@@ -200,3 +200,38 @@ def test_legend_dots_grow_with_the_legends_text(
     so that a dot stays easy to match beside large text.
     """
     np.testing.assert_allclose(_read_dot_diameters(rc), diameter)
+
+
+def test_legend_takes_a_title_at_its_own_font_size() -> None:
+    """A title names what the labels count (e.g. datasets), so the labels shrink to 0, 1, ..."""
+    figure, axes = plotting.comparison(['NUTS'], ['Coverage'])
+    plotting.coverage_from_scores(axes[0, 0], np.tile(LEVELS[:, None], (1, 2)), LEVELS)
+    plotting.legend(figure, title='Dataset')
+    title = figure.legends[0].get_title()
+    assert title.get_text() == 'Dataset'
+    assert title.get_fontsize() == 19
+
+
+def _read_line_widths(rc: dict[str, float] | None) -> list[float]:
+    """The width of each line in the legend of a grid of coverage, built inside an rc context of
+    the settings given.
+    """
+    with plt.rc_context(rc):
+        figure, axes = plotting.comparison(['NUTS'], ['Coverage'])
+        plotting.coverage_from_scores(axes[0, 0], np.tile(LEVELS[:, None], (1, 2)), LEVELS)
+        plotting.legend(figure)
+    return [line.get_linewidth() for line in figure.legends[0].legend_handles]
+
+
+@pytest.mark.parametrize(
+    'rc, width',
+    [
+        pytest.param(None, 3.8, id='the legend at its 19 pt'),
+        pytest.param({'legend.fontsize': 30}, 6, id='the legend at 30 pt'),
+    ],
+)
+def test_legend_lines_grow_with_the_legends_text(rc: dict[str, float] | None, width: float) -> None:
+    """A line's width is 0.2 times the legend's font size, so that a line stays as easy to match
+    beside large text as a dot.
+    """
+    np.testing.assert_allclose(_read_line_widths(rc), width)
