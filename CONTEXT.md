@@ -19,6 +19,10 @@ _Avoid_: model
 The parameter values a simulated dataset was drawn from.
 _Avoid_: truth
 
+**Contraction**:
+How much narrower a posterior is than its prior, as the share of the prior variance that the data removed. It needs no ground truth, so it also summarizes the posterior of a real dataset.
+_Avoid_: shrinkage
+
 **Panel**:
 A collection of metrics for scoring draws, named by what they are scored against: agreement (against a reference), correctness (against ground truth) or prediction (against observed outcomes).
 _Avoid_: track
