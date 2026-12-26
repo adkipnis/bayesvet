@@ -19,11 +19,11 @@ from __future__ import annotations
 
 import numpy as np
 from matplotlib.axes import Axes
-from matplotlib.ticker import MultipleLocator
+from matplotlib.ticker import MaxNLocator, MultipleLocator
 
 from bayesvet import correctness, summaries
 from bayesvet.plotting import look
-from bayesvet.utils import find_absent_in_targets
+from bayesvet.utils import find_absent_in_targets, measure_dataset_moments
 
 # =====================================================================================
 # simulation-based calibration
@@ -183,11 +183,18 @@ def recovery_from_scores(
     names: list[str] | None = None,
     colors: list[str] | None = None,
     annotations: dict[str, float] | None = None,
+    standardize: bool = True,
     corner: look.Corner = 'upper left',
 ) -> None:
     """Plots each parameter's estimates (e.g. posterior means) against its ground truth, which a
-    perfect recovery puts on the diagonal.
+    perfect recovery puts on the diagonal. Unless `standardize=False`, both read in the ground
+    truth's SDs from its mean, the unit of the NRMSE, so the root mean square distance of a
+    parameter's points from the diagonal is its NRMSE.
     """
+    if standardize:
+        means, sds = measure_dataset_moments(ground_truth)  # (p,) each
+        estimates = (estimates - means) / sds  # (b, p)
+        ground_truth = (ground_truth - means) / sds  # (b, p)
     look.plot_scatter(ax, ground_truth, estimates, names, colors)
     complete = ~np.isnan(ground_truth) & ~np.isnan(estimates)  # (b, p)
     values = np.concatenate([ground_truth[complete], estimates[complete]])
@@ -195,6 +202,10 @@ def recovery_from_scores(
     # span the diagonal over the values of both axes, so that autoscaling gives both the same limits
     # (also across the cells of a shared column)
     ax.plot(ends, ends, **look.GUIDE)
+    # a fixed number of ticks on both axes, so that their equal limits take equal ticks (the default
+    # fits as many as each axis's length and tick labels allow)
+    ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
+    ax.yaxis.set_major_locator(MaxNLocator(nbins=5))
     look.style_axes(ax, 'Ground Truth', 'Estimate')
     look.annotate(ax, annotations, corner)
 
@@ -206,9 +217,11 @@ def recovery(
     weights: np.ndarray | None = None,  # (b, s)
     names: list[str] | None = None,
     colors: list[str] | None = None,
+    standardize: bool = True,
 ) -> None:
-    """Plots each parameter's posterior means against its ground truth, with Pearson's r and the
-    normalized root mean squared error (NRMSE) averaged over the present parameters.
+    """Plots each parameter's posterior means against its ground truth, in the ground truth's SDs
+    unless `standardize=False`, with Pearson's r and the normalized root mean squared error (NRMSE)
+    averaged over the present parameters.
     """
     annotations = {
         'r': float(np.nanmean(correctness.correlation(draws, ground_truth, weights))),
@@ -216,4 +229,4 @@ def recovery(
     }
     absent = find_absent_in_targets(ground_truth)  # (b, p)
     means = summaries.measure_mean(draws, weights, absent)  # (b, p)
-    recovery_from_scores(ax, means, ground_truth, names, colors, annotations)
+    recovery_from_scores(ax, means, ground_truth, names, colors, annotations, standardize)

@@ -302,11 +302,11 @@ def _build_recovery() -> tuple[np.ndarray, np.ndarray]:
     return estimates, ground_truth
 
 
-def test_recovery_from_scores_plots_each_parameters_complete_pairs_and_leaves_out_the_rest(
+def test_recovery_from_scores_plots_the_raw_complete_pairs_unless_standardized_and_leaves_out_the_rest(
     ax: Axes,
 ) -> None:
     estimates, ground_truth = _build_recovery()
-    plotting.recovery_from_scores(ax, estimates, ground_truth)
+    plotting.recovery_from_scores(ax, estimates, ground_truth, standardize=False)
     points = _read_points(ax)
     assert list(points) == ['0', '1']
     expected = np.column_stack([ground_truth[:, 0], estimates[:, 0]])
@@ -315,28 +315,83 @@ def test_recovery_from_scores_plots_each_parameters_complete_pairs_and_leaves_ou
     np.testing.assert_array_equal(points['1'], expected)
 
 
+def test_recovery_from_scores_plots_each_parameter_in_its_ground_truths_sds(ax: Axes) -> None:
+    """Parameters on different scales (e.g. a slope and a noise SD) read on one, the NRMSE's unit.
+    Parameter 0's ground truth has mean 2 and SD 1, and parameter 1, held by one dataset, has no
+    SD and is left out.
+    """
+    ground_truth = np.array([[1.0, np.nan], [2.0, 5.0], [3.0, np.nan], [np.nan, np.nan]])  # (b, p)
+    estimates = np.array([[1.5, np.nan], [2.0, 6.0], [2.5, np.nan], [7.0, np.nan]])  # (b, p)
+    plotting.recovery_from_scores(ax, estimates, ground_truth)
+    points = _read_points(ax)
+    assert list(points) == ['0']
+    np.testing.assert_allclose(points['0'], [[-1, -0.5], [0, 0], [1, 0.5]])
+
+
+def test_recovery_from_scores_ticks_both_axes_alike(ax: Axes) -> None:
+    """Points read against the diagonal, whose axes share their limits but not their length or
+    the room their tick labels take, and so would pick different ticks.
+    """
+    ax.figure.set_size_inches(4, 4)
+    rng = np.random.default_rng(5)
+    ground_truth = rng.normal(size=(200, 3))  # (b, p)
+    estimates = ground_truth + rng.normal(scale=0.3, size=(200, 3))  # (b, p)
+    plotting.recovery_from_scores(ax, estimates, ground_truth)
+    ax.figure.draw_without_rendering()
+    np.testing.assert_allclose(ax.get_xticks(), ax.get_yticks())
+
+
 def test_recovery_from_scores_rasterizes_its_points(ax: Axes) -> None:
     """One vector path per point would bloat the PDF of a batch of many datasets."""
     plotting.recovery_from_scores(ax, *_build_recovery())
     assert all(points.get_rasterized() for points in ax.collections)
 
 
+STANDARDIZE = [
+    pytest.param(True, id='standardized'),
+    pytest.param(False, id='raw'),
+]
+
+
+@pytest.mark.parametrize('standardize', STANDARDIZE)
 @pytest.mark.parametrize('weights', WEIGHTS)
 def test_recovery_plots_its_scores_through_recovery_from_scores(
     ax: Axes,
     expected_ax: Axes,
     assert_same_plot: Callable[[Axes, Axes], None],
     weights: np.ndarray | None,
+    standardize: bool,
 ) -> None:
     draws, ground_truth = _build_posteriors()
-    plotting.recovery(ax, draws, ground_truth, weights, NAMES, COLORS)
+    plotting.recovery(ax, draws, ground_truth, weights, NAMES, COLORS, standardize)
     annotations = {
         'r': float(np.mean(correctness.correlation(draws, ground_truth, weights))),
         'NRMSE': float(np.mean(correctness.nrmse(draws, ground_truth, weights))),
     }
     means = summaries.measure_mean(draws, weights)  # (b, p)
-    plotting.recovery_from_scores(expected_ax, means, ground_truth, NAMES, COLORS, annotations)
+    plotting.recovery_from_scores(
+        expected_ax, means, ground_truth, NAMES, COLORS, annotations, standardize
+    )
     assert_same_plot(ax, expected_ax)
+
+
+def _measure_distances(ax: Axes) -> np.ndarray:
+    """The root mean square vertical distance of each parameter's points from the diagonal."""
+    distances = []
+    for points in _read_points(ax).values():
+        distances += [np.sqrt(np.mean((points[:, 1] - points[:, 0]) ** 2))]
+    return np.array(distances)  # (p,)
+
+
+@pytest.mark.parametrize('weights', WEIGHTS)
+def test_recovery_puts_each_parameters_points_its_nrmse_from_the_diagonal(
+    ax: Axes, weights: np.ndarray | None
+) -> None:
+    """The plot shows the score its box writes, as the marginal's shaded area is its W1."""
+    draws, ground_truth = _build_posteriors()
+    plotting.recovery(ax, draws, ground_truth, weights)
+    nrmse = correctness.nrmse(draws, ground_truth, weights)  # (p,)
+    np.testing.assert_allclose(_measure_distances(ax), nrmse)
 
 
 # =====================================================================================
