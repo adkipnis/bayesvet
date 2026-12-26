@@ -253,17 +253,18 @@ def compute_kde(
     weights: np.ndarray | None = None,  # (s,)
 ) -> np.ndarray:
     """Returns the weighted kernel density estimate (KDE) of the values at each point of the grid,
-    reflected at the values' minimum and maximum and 0 outside them, so that a sample piled at a
-    bound (e.g. a scale near 0) shows no dip and no tail beyond it. Its bandwidth is scipy's
+    reflected at the values' minimum and maximum, or at the grid's where they lie further out.
+    A sample piled at a bound (e.g. a scale near 0) thus shows no dip and no tail beyond it, and a
+    small sample keeps its tails across a grid wider than its range. Its bandwidth is scipy's
     default, Scott's rule on the effective number of values.
     """
     normalized = normalize_weights(weights, values.shape)  # (s,)
     kde = gaussian_kde(values, weights=normalized)
-    lowest = values.min()
-    highest = values.max()
+    # a few values (e.g. one dataset's outcomes) span less than the support, which the grid's
+    # range then bounds better than theirs
+    lowest = min(values.min(), grid.min())
+    highest = max(values.max(), grid.max())
     # add the density each kernel spills beyond an end, mirrored back inside, as ArviZ mirrors its
     # binned values at both ends (`kde_convolution`, arviz-stats 1.3.3):
     # https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/density.py
-    densities = kde(grid) + kde(2 * lowest - grid) + kde(2 * highest - grid)  # (g,)
-    inside = (grid >= lowest) & (grid <= highest)  # (g,)
-    return np.where(inside, densities, 0.0)  # (g,)
+    return kde(grid) + kde(2 * lowest - grid) + kde(2 * highest - grid)  # (g,)

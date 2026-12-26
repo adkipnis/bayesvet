@@ -1,5 +1,6 @@
 """The utils module's seams: the draws it refuses, the absent parameters it finds in draws, the
-ECDF it computes and the kernel density estimate (KDE), reflected at the values' range.
+ECDF it computes and the kernel density estimate (KDE), reflected at the values' range or the
+grid's, whichever is wider.
 """
 
 from __future__ import annotations
@@ -99,7 +100,13 @@ def test_the_kde_matches_scipys_gaussian_kde_away_from_both_ends() -> None:
     np.testing.assert_allclose(utils.compute_kde(VALUES, grid, WEIGHTS), kde(grid), rtol=1e-12)
 
 
-def test_the_kde_is_0_outside_the_values_range() -> None:
-    """A density bounded at the values' range shows no tail below a scale's 0."""
-    grid = np.array([VALUES.min() - 0.1, VALUES.max() + 0.1])  # (g,)
-    np.testing.assert_array_equal(utils.compute_kde(VALUES, grid, WEIGHTS), [0.0, 0.0])
+def test_a_grid_wider_than_the_values_bounds_the_kde_at_its_own_ends() -> None:
+    """A dataset's few outcomes span less than its many replications, so their KDE keeps its
+    tails across the shared grid instead of dropping to 0 at their own range, and still holds a
+    mass of about 1 over the grid.
+    """
+    values = VALUES[:30]  # (s,)
+    grid = np.linspace(values.min() - 1.0, values.max() + 1.0, 10_001)  # (g,)
+    densities = utils.compute_kde(values, grid)  # (g,)
+    assert np.all(densities > 0)
+    assert np.trapezoid(densities, grid) == pytest.approx(1.0, abs=1e-3)
