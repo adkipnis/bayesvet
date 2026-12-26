@@ -155,6 +155,13 @@ def test_posterior_pit_from_scores_colors_each_band_label_by_the_band_colors_giv
     assert _read_band_legend(ax) == expected
 
 
+def test_posterior_pit_from_scores_colors_unlabeled_bands_by_the_first_band_color(ax: Axes) -> None:
+    """The first band color is that of every unlabeled band, as grey is by default."""
+    plotting.posterior_pit_from_scores(ax, _build_grouped_bands(), band_colors=['firebrick'])
+    colors = {to_hex(band.get_facecolor()[0], keep_alpha=False) for band in ax.collections}
+    assert colors == {to_hex('firebrick')}
+
+
 @pytest.mark.parametrize('delta', DELTA)
 def test_posterior_pit_from_scores_plots_the_ecdf_of_each_present_parameter(
     ax: Axes, delta: bool
