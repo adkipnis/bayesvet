@@ -331,9 +331,8 @@ def test_recovery_plots_its_scores_through_recovery_from_scores(
     draws, ground_truth = _build_posteriors()
     plotting.recovery(ax, draws, ground_truth, weights, NAMES, COLORS)
     annotations = {
-        'bias': float(np.mean(correctness.bias(draws, ground_truth, weights))),
-        'NRMSE': float(np.mean(correctness.nrmse(draws, ground_truth, weights))),
         'r': float(np.mean(correctness.correlation(draws, ground_truth, weights))),
+        'NRMSE': float(np.mean(correctness.nrmse(draws, ground_truth, weights))),
     }
     means = summaries.measure_mean(draws, weights)  # (b, p)
     plotting.recovery_from_scores(expected_ax, means, ground_truth, NAMES, COLORS, annotations)

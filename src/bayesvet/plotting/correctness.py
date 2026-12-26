@@ -207,14 +207,12 @@ def recovery(
     names: list[str] | None = None,
     colors: list[str] | None = None,
 ) -> None:
-    """Plots each parameter's posterior means against its ground truth, with the bias, the
-    normalized root mean squared error (NRMSE) and Pearson's r averaged over the present
-    parameters.
+    """Plots each parameter's posterior means against its ground truth, with Pearson's r and the
+    normalized root mean squared error (NRMSE) averaged over the present parameters.
     """
     annotations = {
-        'bias': float(np.nanmean(correctness.bias(draws, ground_truth, weights))),
-        'NRMSE': float(np.nanmean(correctness.nrmse(draws, ground_truth, weights))),
         'r': float(np.nanmean(correctness.correlation(draws, ground_truth, weights))),
+        'NRMSE': float(np.nanmean(correctness.nrmse(draws, ground_truth, weights))),
     }
     absent = find_absent_in_targets(ground_truth)  # (b, p)
     means = summaries.measure_mean(draws, weights, absent)  # (b, p)
