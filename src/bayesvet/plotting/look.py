@@ -6,7 +6,10 @@ to the Axes of a plot. This way, a caller's other figures keep their look.
 contents:
 ---------
 LINE                the line style of scores and draws
+POSTERIOR_COLOR     the color of a posterior and its predictive
+PRIOR_COLOR         the color of a prior and its predictive
 BAND_COLORS         the colors of the bands, by label
+SHADE               the style of a shaded region
 GUIDE               the line style of an ideal method
 GRID_POINTS         the points of each density's grid
 Corner              the corners where the box of scores may sit
@@ -83,8 +86,15 @@ _PALETTE = [
 # the lines of the scores and the draws (e.g. one per parameter)
 LINE = {'linewidth': 3, 'alpha': 0.85}
 
+# MetaBeta's colors of a posterior and its prior, also of their predictives
+POSTERIOR_COLOR = 'darkgreen'
+PRIOR_COLOR = 'steelblue'
+
 # the colors of the first and second band labels, and of every unlabeled band
 BAND_COLORS = ['grey', 'steelblue']
+
+# a shaded region (e.g. a band or an interval), light enough for the lines over it
+SHADE = {'alpha': 0.15, 'linewidth': 0}
 
 # the dashed grey lines of an ideal method (e.g. the diagonal of perfect coverage), plotted below
 # the scores
@@ -321,7 +331,7 @@ def plot_ecdf(
         for j in range(lower.shape[1]):
             edges = (lower[:, j] - shift, upper[:, j] - shift)
             color = band_colors[j]
-            ax.fill_between(grid, *edges, color=color, alpha=0.15, linewidth=0, label=labels[j])
+            ax.fill_between(grid, *edges, color=color, label=labels[j], **SHADE)
     ax.plot((0, 1), diagonal, **GUIDE)
     ax.set_xlim(-0.02, 1.02)
     # a tick every 0.2, since a small cell's automatic ticks fall to 0 and 1 alone
