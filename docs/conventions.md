@@ -337,8 +337,8 @@ Each module owns one part of the scores, and its docstring states the decisions 
   visualize the panels' outputs. It has one module per panel, plus `look` and `layout`, and
   nothing in `bayesvet` imports it.
 - **`summaries`:** each posterior's mean, SD and central credible interval, weighted or not.
-- **`utils`:** the weights, absence checks, refusals, chunks and ECDF that the panels and the
-  plots share.
+- **`utils`:** the weights, absence checks, refusals, chunks, moments across datasets and ECDF
+  that the panels and the plots share.
 
 ### Changing code
 
