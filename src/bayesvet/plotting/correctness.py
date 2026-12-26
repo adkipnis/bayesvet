@@ -1,6 +1,8 @@
 """plotting/correctness.py defines the plots for the correctness panel: the ranks of
-simulation-based calibration (SBC), their coverage, and the estimates against the ground truth.
-Each plot scores the draws first, and its `_from_scores` variant visualizes the scores it is given.
+simulation-based calibration (SBC), their coverage, the estimates against the ground truth, and
+one posterior against its prior. Each plot scores the draws first, and its `_from_scores` variant
+visualizes the scores it is given. Exception: The posterior density has none, since it visualizes
+the draws themselves.
 
 Each rank is the posterior probability integral transform (PIT) of the ground truth, and the plot
 of the ranks visualizes their empirical cumulative distribution function (ECDF).
@@ -13,6 +15,7 @@ coverage_from_scores        plots each parameter's coverage against the levels
 posterior_coverage          scores and plots each parameter's coverage at the reported levels
 recovery_from_scores        plots each parameter's estimates against its ground truth
 recovery                    scores and plots each parameter's means against its ground truth
+posterior_density           plots one parameter's posterior density in one dataset over its prior's
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from matplotlib.ticker import MaxNLocator, MultipleLocator
 
 from bayesvet import correctness, summaries
 from bayesvet.plotting import look
-from bayesvet.utils import find_absent_in_targets, measure_dataset_moments
+from bayesvet.utils import compute_kde, find_absent_in_targets, measure_dataset_moments
 
 # =====================================================================================
 # simulation-based calibration
@@ -230,3 +233,49 @@ def recovery(
     absent = find_absent_in_targets(ground_truth)  # (b, p)
     means = summaries.measure_mean(draws, weights, absent)  # (b, p)
     recovery_from_scores(ax, means, ground_truth, names, colors, annotations, standardize)
+
+
+# =====================================================================================
+# posterior density
+# =====================================================================================
+
+# the x-range's half-width in posterior SDs around the posterior mean (metabeta's cap), so that a
+# posterior under a vague prior shows wider than a spike
+_CAP_SDS = 40
+
+# the points of each density's grid, ArviZ's default for its KDE
+_GRID_POINTS = 512
+
+
+def posterior_density(
+    ax: Axes,
+    draws: np.ndarray,  # (s,)
+    prior: np.ndarray | None = None,  # (s'',)
+    ground_truth: float | None = None,
+    weights: np.ndarray | None = None,  # (s,)
+) -> None:
+    """Plots one parameter's posterior density in one dataset over its prior's, with the ground
+    truth's line and the contraction if a prior is given.
+
+    The x-range spans the posterior's draws and the prior's, the latter capped at the posterior
+    mean ± 40 posterior SDs, and widens to the ground truth.
+    """
+    means, sds = summaries.measure_moments(draws[:, None], weights)  # (1,), (1,)
+    lowest = float(means[0] - _CAP_SDS * sds[0])
+    highest = float(means[0] + _CAP_SDS * sds[0])
+    annotations = None
+    if prior is not None:
+        prior_grid = np.linspace(max(prior.min(), lowest), min(prior.max(), highest), _GRID_POINTS)
+        prior_densities = compute_kde(prior, prior_grid)  # (g,)
+        ax.plot(prior_grid, prior_densities, color='steelblue', label='Prior', **look.LINE)
+        # the weights belong to the posterior's draws, so the prior's variance is that of its draws
+        _, prior_sds = summaries.measure_moments(prior[:, None])  # (1,)
+        contraction = summaries.measure_contraction(draws[:, None], prior_sds**2, weights)  # (1,)
+        annotations = {'contraction': float(contraction[0])}
+    grid = np.linspace(draws.min(), draws.max(), _GRID_POINTS)  # (g,)
+    densities = compute_kde(draws, grid, weights)  # (g,)
+    ax.plot(grid, densities, color='darkgreen', label='Posterior', **look.LINE)
+    if ground_truth is not None:
+        ax.axvline(ground_truth, **look.GUIDE)
+    look.style_axes(ax, 'Draw', 'Density')
+    look.annotate(ax, annotations, 'upper left')

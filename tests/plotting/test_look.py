@@ -71,6 +71,12 @@ def _plot_marginal(ax: Axes) -> None:
     plotting.marginal(ax, rng.normal(size=50), rng.normal(size=50))
 
 
+def _plot_posterior_density(ax: Axes) -> None:
+    """One parameter's posterior over its prior, with its ground truth and its box."""
+    rng = np.random.default_rng(7)
+    plotting.posterior_density(ax, rng.normal(1.0, 0.5, size=50), rng.normal(size=50), 1.2)
+
+
 def _plot_predictive_pit(ax: Axes, **options) -> None:
     pit = np.random.default_rng(4).random((4, 30))  # (b, n)
     pit[0] = np.nan
@@ -279,9 +285,16 @@ def test_each_form_from_scores_leaves_the_rcparams_unchanged(ax: Axes, plot) -> 
     assert dict(matplotlib.rcParams) == before
 
 
-def test_marginal_leaves_the_rcparams_unchanged(ax: Axes) -> None:
+@pytest.mark.parametrize(
+    'plot',
+    [
+        pytest.param(_plot_marginal, id='marginal'),
+        pytest.param(_plot_posterior_density, id='posterior_density'),
+    ],
+)
+def test_each_plot_of_the_draws_themselves_leaves_the_rcparams_unchanged(ax: Axes, plot) -> None:
     before = dict(matplotlib.rcParams)
-    _plot_marginal(ax)
+    plot(ax)
     assert dict(matplotlib.rcParams) == before
 
 

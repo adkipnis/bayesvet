@@ -12,9 +12,9 @@ import numpy as np
 import pytest
 from matplotlib.axes import Axes
 from matplotlib.collections import PolyCollection
-from matplotlib.colors import to_hex
+from matplotlib.colors import same_color, to_hex
 
-from bayesvet import correctness, plotting, prediction, summaries
+from bayesvet import correctness, plotting, prediction, summaries, utils
 
 
 def _read_lines(ax: Axes) -> dict[str, np.ndarray]:
@@ -392,6 +392,99 @@ def test_recovery_puts_each_parameters_points_its_nrmse_from_the_diagonal(
     plotting.recovery(ax, draws, ground_truth, weights, standardize=True)
     nrmse = correctness.nrmse(draws, ground_truth, weights)  # (p,)
     np.testing.assert_allclose(_measure_distances(ax), nrmse)
+
+
+# =====================================================================================
+# posterior density
+# =====================================================================================
+
+
+def _build_density() -> tuple[np.ndarray, np.ndarray]:
+    """One parameter's 400 posterior draws around 1 with SD 0.5, and 600 draws of its N(0, 2²)
+    prior.
+    """
+    rng = np.random.default_rng(14)
+    draws = rng.normal(1.0, 0.5, size=400)  # (s,)
+    prior = rng.normal(0.0, 2.0, size=600)  # (s'',)
+    return draws, prior
+
+
+DENSITY_WEIGHTS = [
+    pytest.param(None, id='unweighted'),
+    pytest.param(np.random.default_rng(15).exponential(size=400), id='weighted'),
+]
+
+
+@pytest.mark.parametrize('weights', DENSITY_WEIGHTS)
+def test_posterior_density_writes_the_contraction_of_its_draws_against_the_unweighted_prior(
+    ax: Axes, weights: np.ndarray | None
+) -> None:
+    """The weights belong to the posterior's draws, so the prior's variance is that of its draws."""
+    draws, prior = _build_density()
+    plotting.posterior_density(ax, draws, prior, weights=weights)
+    prior_variances = np.array([prior.var(ddof=1)])  # (p,)
+    contraction = summaries.measure_contraction(draws[:, None], prior_variances, weights)  # (p,)
+    (box,) = ax.texts
+    assert box.get_text() == f'contraction = {contraction[0]:.3f}'
+
+
+def test_posterior_density_caps_a_wide_prior_at_40_posterior_sds_and_shows_the_ground_truth(
+    ax: Axes,
+) -> None:
+    """On a vague prior's range, the posterior would shrink to a spike too thin to see. A ground
+    truth beyond the cap still shows, as a line at its value.
+    """
+    draws, _ = _build_density()
+    prior = np.random.default_rng(16).normal(0.0, 1000.0, size=600)  # (s'',)
+    mean = draws.mean()
+    sd = draws.std(ddof=1)
+    ground_truth = mean + 60 * sd
+    plotting.posterior_density(ax, draws, prior, ground_truth)
+    ends = _read_lines(ax)['Prior'][[0, -1], 0]
+    np.testing.assert_allclose(ends, [mean - 40 * sd, mean + 40 * sd])
+    (guide,) = [line for line in ax.get_lines() if line.get_label().startswith('_')]
+    np.testing.assert_allclose(guide.get_xdata(), [ground_truth, ground_truth])
+    assert ax.get_xlim()[1] >= ground_truth
+
+
+def test_posterior_density_plots_the_posterior_in_dark_green_over_the_prior_in_steelblue(
+    ax: Axes,
+) -> None:
+    """The posterior keeps the marginal's dark green, and both lines are labeled for `legend`."""
+    plotting.posterior_density(ax, *_build_density())
+    lines = {line.get_label(): line for line in ax.get_lines()}
+    assert same_color(lines['Posterior'].get_color(), 'darkgreen')
+    assert same_color(lines['Prior'].get_color(), 'steelblue')
+
+
+def test_posterior_density_without_a_prior_plots_the_posterior_alone_without_a_box(
+    ax: Axes,
+) -> None:
+    """A real dataset may come without prior draws, and the contraction needs them."""
+    draws, _ = _build_density()
+    plotting.posterior_density(ax, draws)
+    assert list(_read_lines(ax)) == ['Posterior']
+    assert not ax.texts
+
+
+@pytest.mark.parametrize('weights', DENSITY_WEIGHTS)
+def test_posterior_density_plots_the_kde_of_the_weighted_draws(
+    ax: Axes, weights: np.ndarray | None
+) -> None:
+    """An importance-weighted posterior is plotted as it scores."""
+    draws, prior = _build_density()
+    plotting.posterior_density(ax, draws, prior, weights=weights)
+    posterior = _read_lines(ax)['Posterior']
+    expected = utils.compute_kde(draws, posterior[:, 0], weights)  # (g,)
+    np.testing.assert_allclose(posterior[:, 1], expected)
+
+
+def test_posterior_density_plots_both_densities_on_one_y_axis(ax: Axes) -> None:
+    """A second y-axis would scale each density to its own height, and a narrow posterior would no
+    longer read as a spike over a flat prior.
+    """
+    plotting.posterior_density(ax, *_build_density())
+    assert ax.figure.axes == [ax]
 
 
 # =====================================================================================
