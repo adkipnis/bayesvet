@@ -49,26 +49,29 @@ def posterior_pit_from_scores(
 
     The parameters of one band label (e.g. the fixed effects) share their widest band, plotted
     once in the label's band color and named in the legend. Without band labels, each distinct
-    band is plotted once in grey, unlabeled.
+    band is plotted once in the first band color, unlabeled.
     """
     present = np.flatnonzero(~np.all(np.isnan(bands.ecdf), axis=0))
+    palette = look.BAND_COLORS if band_colors is None else band_colors
     if band_labels is None:
-        shown = _find_distinct_bands(bands, present)
+        shown = _find_distinct_bands(bands, present, palette[0])
     else:
-        shown = _find_widest_bands(bands, present, band_labels, band_colors)
+        shown = _find_widest_bands(bands, present, band_labels, palette)
     look.plot_ecdf(ax, bands.grid, bands.ecdf, names, colors, delta, shown)
     look.annotate(ax, annotations, corner)
 
 
-def _find_distinct_bands(bands: correctness.Bands, present: np.ndarray) -> list[look.Band]:
-    """Returns each distinct band once, unlabeled, since parameters held by equally many datasets
-    share their band.
+def _find_distinct_bands(
+    bands: correctness.Bands, present: np.ndarray, color: str
+) -> list[look.Band]:
+    """Returns each distinct band once, unlabeled and in the color given, since parameters held by
+    equally many datasets share their band.
     """
     edges = np.concatenate([bands.lower, bands.upper])[:, present]  # (2g, p)
     _, firsts = np.unique(edges, axis=1, return_index=True)
     shown = []
     for j in present[np.sort(firsts)]:
-        shown += [(bands.lower[:, j], bands.upper[:, j], None, look.BAND_COLORS[0])]
+        shown += [(bands.lower[:, j], bands.upper[:, j], None, color)]
     return shown
 
 
@@ -76,7 +79,7 @@ def _find_widest_bands(
     bands: correctness.Bands,
     present: np.ndarray,
     band_labels: list[str],
-    band_colors: list[str] | None,
+    palette: list[str],
 ) -> list[look.Band]:
     """Returns the widest band of each band label (that of its fewest datasets), labeled and in the
     label's color, for every label that holds a present parameter.
@@ -87,7 +90,6 @@ def _find_widest_bands(
     for label in band_labels:
         if label not in distinct:
             distinct += [label]
-    palette = look.BAND_COLORS if band_colors is None else band_colors
     if len(distinct) > len(palette):
         raise ValueError(
             f'{len(distinct)} band labels need as many band_colors, got {len(palette)}'
@@ -254,23 +256,23 @@ def posterior_density(
     The x-range spans the posterior's draws and the prior's, the latter capped at the posterior
     mean ± 40 posterior SDs, and widens to the ground truth.
     """
-    means, sds = summaries.measure_moments(draws[:, None], weights)  # (1,), (1,)
-    lowest = float(means[0] - _CAP_SDS * sds[0])
-    highest = float(means[0] + _CAP_SDS * sds[0])
     annotations = None
     if prior is not None:
+        means, sds = summaries.measure_moments(draws[:, None], weights)  # (1,), (1,)
+        lowest = float(means[0] - _CAP_SDS * sds[0])
+        highest = float(means[0] + _CAP_SDS * sds[0])
         prior_grid = np.linspace(
             max(prior.min(), lowest), min(prior.max(), highest), look.GRID_POINTS
         )
         prior_densities = compute_kde(prior, prior_grid)  # (g,)
-        ax.plot(prior_grid, prior_densities, color='steelblue', label='Prior', **look.LINE)
+        ax.plot(prior_grid, prior_densities, color=look.PRIOR_COLOR, label='Prior', **look.LINE)
         # the weights belong to the posterior's draws, so the prior's variance is that of its draws
         _, prior_sds = summaries.measure_moments(prior[:, None])  # (1,)
         contraction = summaries.measure_contraction(draws[:, None], prior_sds**2, weights)  # (1,)
         annotations = {'contraction': float(contraction[0])}
     grid = np.linspace(draws.min(), draws.max(), look.GRID_POINTS)  # (g,)
     densities = compute_kde(draws, grid, weights)  # (g,)
-    ax.plot(grid, densities, color='darkgreen', label='Posterior', **look.LINE)
+    ax.plot(grid, densities, color=look.POSTERIOR_COLOR, label='Posterior', **look.LINE)
     if ground_truth is not None:
         ax.axvline(ground_truth, **look.GUIDE)
     look.style_axes(ax, 'Draw', 'Density')
