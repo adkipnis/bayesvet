@@ -243,11 +243,11 @@ def _drop_repeated_labels(ax: Axes) -> None:
         axis.set_label_text('')
 
 
-def set_decimal_ticks(axis: Axis) -> None:
-    """Puts the ticks of a log scale at 1, 2 and 5 times a power of ten and writes them as decimals
+def set_decimal_ticks(axis: Axis, subs: tuple[float, ...] = (1, 2, 5)) -> None:
+    """Puts the ticks of a log scale at the `subs` times a power of ten and writes them as decimals
     (the default labels overlap within a decade or two).
     """
-    axis.set_major_locator(LogLocator(subs=(1, 2, 5)))
+    axis.set_major_locator(LogLocator(subs=subs))
     axis.set_major_formatter(StrMethodFormatter('{x:g}'))
     axis.set_minor_formatter(NullFormatter())
 

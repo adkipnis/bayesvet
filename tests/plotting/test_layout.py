@@ -78,7 +78,7 @@ def test_a_filled_grid_labels_a_rows_repeated_y_axis_in_its_first_column_only() 
     for row in axes:
         for ax in reversed(row):
             plotting.marginal(ax, rng.normal(size=30), rng.normal(size=30))
-    assert [[ax.get_ylabel() for ax in row] for row in axes] == [['ECDF over Draws', '']] * 2
+    assert [[ax.get_ylabel() for ax in row] for row in axes] == [['ECDF over draws', '']] * 2
 
 
 def test_a_filled_grid_keeps_the_y_labels_of_a_row_that_differ() -> None:

@@ -32,7 +32,7 @@ from bayesvet.utils import compute_ecdf, find_absent_in_targets
 _GRID = np.arange(1, 1000) / 1000  # (g,)
 
 # the name of the one line that pools the outcomes of every dataset
-_POOLED = 'all outcomes'
+_POOLED = 'Pooled'
 
 
 def predictive_pit_from_scores(

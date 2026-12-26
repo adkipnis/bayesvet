@@ -162,7 +162,32 @@ def test_distance_from_scores_puts_the_distances_on_a_log_scale_with_their_ticks
     plotting.distance_from_scores(ax, np.array([[0.03], [2.0]]))
     assert ax.get_xscale() == 'log'
     ax.figure.draw_without_rendering()
-    assert '0.05' in _read_tick_labels(ax.get_xticklabels())
+    assert '0.3' in _read_tick_labels(ax.get_xticklabels())
+
+
+def _read_label_extents(ax: Axes) -> list[tuple[float, float]]:
+    """The left and right edge of each visible x tick label in pixels, read once the figure is
+    drawn.
+    """
+    ax.figure.canvas.draw()
+    extents = []
+    for label in ax.get_xticklabels():
+        if label.get_visible() and label.get_text():
+            box = label.get_window_extent()
+            extents += [(box.x0, box.x1)]
+    return extents
+
+
+def test_distance_from_scores_leaves_room_between_its_tick_labels() -> None:
+    """Distances spanning two decades in a grid's 4-inch cell, whose labels at 1, 2 and 5 times a
+    power of ten ran into each other at the default font sizes.
+    """
+    _, axes = plotting.comparison(['NUTS'], ['Distance'])
+    distances = np.geomspace(0.02, 2, 30)[:, None]  # (b, p)
+    plotting.distance_from_scores(axes[0, 0], distances)
+    extents = _read_label_extents(axes[0, 0])
+    gaps = [right[0] - left[1] for left, right in zip(extents, extents[1:])]
+    assert min(gaps) > 0
 
 
 def test_distance_from_scores_names_the_metric_given_on_its_x_axis(ax: Axes) -> None:
@@ -197,7 +222,6 @@ def test_w1_distance_plots_an_unweighted_candidate_beside_its_permutation_null(
         NAMES,
         COLORS,
         annotations,
-        metric='W1 Distance',
         corner='lower right',
     )
     assert_same_plot(ax, expected_ax)
@@ -225,7 +249,6 @@ def test_w1_distance_plots_a_weighted_candidate_beside_the_random_split_null(
         NAMES,
         COLORS,
         annotations,
-        metric='W1 Distance',
         corner='lower right',
     )
     assert_same_plot(ax, expected_ax)
@@ -307,8 +330,8 @@ def test_marginal_plots_the_candidate_in_dark_green_and_the_reference_dashed_in_
 def test_marginal_names_the_draws_on_its_axes(ax: Axes) -> None:
     """A reader never mistakes the ECDF over one dataset's draws for one over the datasets."""
     plotting.marginal(ax, np.array([0.0, 1.0]), np.array([0.5, 1.5]))
-    assert ax.get_xlabel() == 'Standardized Draw'
-    assert ax.get_ylabel() == 'ECDF over Draws'
+    assert ax.get_xlabel() == 'Standardized draw'
+    assert ax.get_ylabel() == 'ECDF over draws'
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)

@@ -96,9 +96,10 @@ def distance_from_scores(
         # dash the null, so that the lines of a candidate in agreement show below it
         # black sets it apart from the grey guides, which are fixed lines
         ax.ecdf(pooled, color='black', linestyle='--', linewidth=2, alpha=0.7, label='Null')
-    # a candidate in agreement and one far off differ by orders of magnitude
+    # a candidate in agreement and one far off differ by orders of magnitude, and a tick at 1 and
+    # 3 times a power of ten leaves room between the labels of two decades in a small cell
     ax.set_xscale('log')
-    look.set_decimal_ticks(ax.xaxis)
+    look.set_decimal_ticks(ax.xaxis, subs=(1, 3))
     look.style_axes(ax, metric, 'ECDF')
     look.annotate(ax, annotations, corner)
 
@@ -133,9 +134,8 @@ def w1_distance(
         w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
         null = nulls.random_split_null(agreement.w1_distance, reference, rng)  # (b, p)
         annotations = {'W1': _average_medians(w1)}
-    distance_from_scores(
-        ax, w1, null, names, colors, annotations, metric='W1 Distance', corner='lower right'
-    )
+    # the box names the metric, so the x-axis reads the default 'Distance'
+    distance_from_scores(ax, w1, null, names, colors, annotations, corner='lower right')
 
 
 # =====================================================================================
@@ -204,7 +204,7 @@ def _plot_marginal(
         label='Reference',
         **look.LINE,
     )
-    look.style_axes(ax, 'Standardized Draw', 'ECDF over Draws')
+    look.style_axes(ax, 'Standardized draw', 'ECDF over draws')
 
 
 def _compute_ecdf(
