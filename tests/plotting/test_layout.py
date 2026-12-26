@@ -4,9 +4,12 @@ adds beside it.
 
 from __future__ import annotations
 
+import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
+from matplotlib.figure import Figure
+from matplotlib.text import Text
 
 from bayesvet import plotting
 from bayesvet.plotting import look
@@ -75,3 +78,35 @@ def test_legend_makes_its_handles_opaque_and_leaves_the_plots_alone() -> None:
     handles, _ = axes[0, 0].get_legend_handles_labels()
     assert _read_alphas(figure.legends[0].legend_handles) == [1, 1]
     assert _read_alphas(handles) == [look.LINE['alpha'], look.LINE['alpha']]
+
+
+def _build_filled_grid(size: float) -> Figure:
+    """A grid of two methods with two filled cells each, a box of scores and the legend, built
+    inside an rc context of the given font size.
+    """
+    ground_truth = np.random.default_rng(0).normal(size=(10, 2))  # (b, p)
+    shares = np.tile(LEVELS[:, None], (1, 2))  # (levels, p)
+    with plt.rc_context({'font.size': size}):
+        figure, axes = plotting.comparison(METHODS, ['Coverage', 'Recovery'])
+        for row in axes:
+            plotting.coverage_from_scores(row[0], shares, LEVELS, annotations={'ECE': 0.01})
+            plotting.recovery_from_scores(row[1], ground_truth, ground_truth)
+        plotting.legend(figure)
+    return figure
+
+
+def _read_font_sizes(figure: Figure) -> set[float]:
+    """The sizes of every visible text, read once the figure is drawn."""
+    figure.canvas.draw()
+    texts = [text for text in figure.findobj(Text) if text.get_visible() and text.get_text()]
+    return {text.get_fontsize() for text in texts}
+
+
+def test_every_text_of_a_filled_grid_follows_the_font_size_of_its_rc_context() -> None:
+    """A caller who shrinks a grid to a paper's column scales its titles, method names, axis
+    labels, ticks, boxes and legend in one line, also when the figure is drawn after the context
+    closes, as when it is saved.
+    """
+    large = _read_font_sizes(_build_filled_grid(20))
+    default = _read_font_sizes(_build_filled_grid(10))
+    assert large == {2 * size for size in default}

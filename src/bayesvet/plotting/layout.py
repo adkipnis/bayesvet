@@ -33,6 +33,10 @@ def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarra
     """Returns an empty figure and its axes. Grid rows correspond to inference methods, grid columns
     correspond to evaluations (named by `titles`). The caller later fills each cell with a plot
     (e.g. `posterior_pit`).
+
+    A caller who shrinks the figure (e.g. to a paper's column) scales every text of the grid by
+    building and filling it inside `plt.rc_context({'font.size': ...})`, which the figure keeps
+    once the context closes.
     """
     figure, axes = plt.subplots(
         len(methods),
