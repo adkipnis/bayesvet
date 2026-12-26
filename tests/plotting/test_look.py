@@ -5,6 +5,8 @@ through matplotlib's global rcParams, so a caller's other figures keep theirs.
 
 from __future__ import annotations
 
+import math
+
 import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
@@ -184,6 +186,60 @@ def test_a_pit_plot_ticks_the_fractional_ranks_every_fifth(ax: Axes, plot) -> No
     ax.figure.set_size_inches(3, 3)
     plot(ax)
     np.testing.assert_allclose(np.diff(ax.get_xticks()), 0.2)
+
+
+def test_a_pit_plot_in_a_grid_ticks_its_y_axis_at_round_steps_as_densely_as_its_x_axis() -> None:
+    """A difference from the uniform within about ±0.06, where the x-axis ticks every 0.2 of its
+    width: the y-axis ticks every 0.02, not every 0.025, which writes a third decimal.
+    """
+    grid = (np.arange(400) + 0.5) / 400  # (n,)
+    pit = np.stack([grid**0.85, grid ** (1 / 0.85)])  # (b, n)
+    figure, axes = plotting.comparison(['NUTS'], ['Predictive PIT'])
+    plotting.predictive_pit_from_scores(axes[0, 0], pit)
+    figure.canvas.draw()
+    np.testing.assert_allclose(np.diff(axes[0, 0].get_yticks()), 0.02)
+
+
+def _measure_spacing(ax: Axes, axis: str) -> float:
+    """The mean distance on screen between an axis's ticks in view, read once drawn."""
+    ax.figure.canvas.draw()
+    if axis == 'x':
+        ticks, limits, column = ax.get_xticks(), ax.get_xlim(), 0
+    else:
+        ticks, limits, column = ax.get_yticks(), ax.get_ylim(), 1
+    low, high = sorted(limits)
+    shown = ticks[(ticks >= low) & (ticks <= high)]
+    points = np.column_stack([shown, shown])
+    return float(np.mean(np.diff(ax.transData.transform(points)[:, column])))
+
+
+def _read_mantissa(ax: Axes) -> float:
+    """The y-axis's step divided by its power of ten."""
+    step = float(np.diff(ax.get_yticks())[0])
+    return round(step / 10 ** math.floor(math.log10(step)), 6)
+
+
+@pytest.mark.parametrize(
+    'plot',
+    [
+        pytest.param(_plot_posterior_pit, id='posterior_pit_from_scores'),
+        pytest.param(_plot_coverage, id='coverage_from_scores'),
+        pytest.param(_plot_distance, id='distance_from_scores'),
+        pytest.param(_plot_marginal, id='marginal'),
+        pytest.param(_plot_predictive_pit, id='predictive_pit_from_scores'),
+        pytest.param(_plot_predictive_check, id='predictive_check_from_scores'),
+    ],
+)
+def test_a_linear_y_axis_ticks_at_a_round_step_spaced_about_as_its_x_axis(ax: Axes, plot) -> None:
+    """The grid's cells are about square, so the nearest of the steps 1, 2 and 5 times a power of
+    ten lies within a factor of √2.5 of the x-axis's spacing on screen. Recovery keeps its equal
+    axes and the location and scale plot its log scale.
+    """
+    ax.figure.set_size_inches(4, 4)
+    plot(ax)
+    ratio = _measure_spacing(ax, 'y') / _measure_spacing(ax, 'x')
+    assert _read_mantissa(ax) in {1, 2, 5}
+    assert 1 / math.sqrt(2.5) <= ratio <= math.sqrt(2.5)
 
 
 def test_a_grid_shows_a_columns_repeated_x_label_on_its_lowest_cell_whatever_the_order() -> None:

@@ -21,6 +21,7 @@ annotate            writes the caller's scores in a box in the specified corner
 
 from __future__ import annotations
 
+import math
 from operator import itemgetter
 from typing import Literal
 
@@ -30,7 +31,13 @@ from matplotlib.axes import Axes
 from matplotlib.axis import Axis
 from matplotlib.patches import BoxStyle
 from matplotlib.path import Path
-from matplotlib.ticker import LogLocator, MultipleLocator, NullFormatter, StrMethodFormatter
+from matplotlib.ticker import (
+    Locator,
+    LogLocator,
+    MultipleLocator,
+    NullFormatter,
+    StrMethodFormatter,
+)
 
 # =====================================================================================
 # colors, line styles and corners
@@ -203,6 +210,7 @@ def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
     """Sets a grid behind the data, hides the top and right spines, leaves a margin around the data
     and labels the axes. In a grid (e.g. `comparison`'s), a label shows once among the cells that
     repeat it: an x label on the lowest cell of its column, a y label on the leftmost of its row.
+    A linear y-axis ticks about as densely as the x-axis, so that the grid's cells are about square.
     """
     ax.grid(True, alpha=0.8)
     ax.set_axisbelow(True)
@@ -215,7 +223,37 @@ def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
     ax.set_ylabel(ylabel, fontsize=resolve_font_size('axes.labelsize'))
     ax.tick_params(axis='x', labelsize=resolve_font_size('xtick.labelsize'))
     ax.tick_params(axis='y', labelsize=resolve_font_size('ytick.labelsize'))
+    if ax.get_yscale() == 'linear':
+        ax.yaxis.set_major_locator(_SquareGridLocator())
     _drop_repeated_labels(ax)
+
+
+class _SquareGridLocator(Locator):
+    """Ticks a linear y-axis at the round step (1, 2 or 5 times a power of ten) whose gridlines lie
+    closest to the x-axis's on screen, so that the grid's cells are about square.
+    """
+
+    def __call__(self) -> np.ndarray:
+        return self.tick_values(*self.axis.get_view_interval())
+
+    def tick_values(self, vmin: float, vmax: float) -> np.ndarray:
+        low, high = sorted((vmin, vmax))
+        ax = self.axis.axes
+        # the x-axis's spacing on screen, in data units of the y-axis
+        target = self._measure_x_spacing(ax) / ax.bbox.height * (high - low)
+        power = 10.0 ** math.floor(math.log10(target))
+        steps = [power, 2 * power, 5 * power, 10 * power]
+        step = min(steps, key=lambda candidate: abs(math.log(candidate / target)))
+        return np.arange(math.ceil(low / step), math.floor(high / step) + 1) * step
+
+    @staticmethod
+    def _measure_x_spacing(ax: Axes) -> float:
+        """Returns the mean distance on screen between the x-axis's ticks in view."""
+        low, high = sorted(ax.get_xlim())
+        ticks = ax.get_xticks()
+        shown = ticks[(ticks >= low) & (ticks <= high)]
+        points = np.column_stack([shown, np.zeros_like(shown)])
+        return float(np.mean(np.diff(ax.transData.transform(points)[:, 0])))
 
 
 def _drop_repeated_labels(ax: Axes) -> None:

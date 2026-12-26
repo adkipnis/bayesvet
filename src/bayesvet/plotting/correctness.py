@@ -202,11 +202,11 @@ def recovery_from_scores(
     # span the diagonal over the values of both axes, so that autoscaling gives both the same limits
     # (also across the cells of a shared column)
     ax.plot(ends, ends, **look.GUIDE)
-    # a fixed number of ticks on both axes, so that their equal limits take equal ticks (the default
-    # fits as many as each axis's length and tick labels allow)
+    look.style_axes(ax, 'Ground Truth', 'Estimate')
+    # a fixed number of ticks on both axes after the look's own, so that their equal limits take
+    # equal ticks (the default fits as many as each axis's length and tick labels allow)
     ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
     ax.yaxis.set_major_locator(MaxNLocator(nbins=5))
-    look.style_axes(ax, 'Ground Truth', 'Estimate')
     look.annotate(ax, annotations, corner)
 
 
