@@ -24,13 +24,14 @@ import pit
 from arviz_stats.base import array_stats
 from sklearn.metrics import root_mean_squared_error
 
-from bayesvet import prediction
+from bayesvet import prediction, summaries
 from bayesvet.agreement import marginals
 from bayesvet.correctness import recovery
 from bayesvet.prediction.means import _score_with_sklearn
 from bayesvet.utils import (
     average_present,
     correlate,
+    find_absent_in_targets,
     log_normalize_weights,
     mask_absent,
     normalize_weights,
@@ -208,6 +209,17 @@ def draws_pit(replications, outcomes, weights=None) -> np.ndarray:
 
 
 # =====================================================================================
+# the own arm: the contraction, called as release 0.3.0's
+# =====================================================================================
+# the contraction moved to summaries, which take the absent parameters, not the ground truth
+
+
+def own_contraction(draws, ground_truth, prior_variances, weights=None) -> np.ndarray:
+    absent = find_absent_in_targets(ground_truth)  # (b, p)
+    return summaries.measure_contraction(draws, prior_variances, weights, absent)  # (b, p)
+
+
+# =====================================================================================
 # both arms and each score's arguments
 # =====================================================================================
 
@@ -218,7 +230,7 @@ SCORES = {
     'nrmse': (recovery_nrmse, recovery.nrmse),
     'correlation': (recovery_correlation, recovery.correlation),
     'z_score': (recovery_z_score, recovery.z_score),
-    'contraction': (recovery_contraction, recovery.contraction),
+    'contraction': (recovery_contraction, own_contraction),
     'agreement_bias': (marginals_mean_difference, marginals.bias),
     'sigma_ratio': (marginals_sigma_ratio, marginals.sigma_ratio),
     'agreement_correlation': (marginals_correlation, marginals.correlation),

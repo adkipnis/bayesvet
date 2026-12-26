@@ -1,13 +1,17 @@
-"""The summaries module's seams: each posterior's weighted mean, SD and central credible interval,
-and the weights and draws they refuse.
+"""The summaries module's seams: each posterior's weighted mean, SD, central credible interval and
+contraction, and the weights, draws and prior variances they refuse.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from bayesvet import summaries, utils
+
+FIXTURES = Path(__file__).parent / 'fixtures'
 
 # =====================================================================================
 # moments
@@ -93,10 +97,19 @@ def _measure_interval_90(
     return summaries.measure_intervals(draws, 0.9, weights, absent)
 
 
+def _measure_contraction(
+    draws: np.ndarray, weights: np.ndarray | None = None, absent: np.ndarray | bool = False
+) -> np.ndarray:
+    """The contraction under prior variances of 2, called as the moments are."""
+    prior_variances = np.full(draws.shape[:-2] + draws.shape[-1:], 2.0)  # (..., p)
+    return summaries.measure_contraction(draws, prior_variances, weights, absent)
+
+
 SUMMARIES = [
     pytest.param(summaries.measure_mean, id='the mean'),
     pytest.param(summaries.measure_moments, id='the mean and SD'),
     pytest.param(_measure_interval_90, id='the interval'),
+    pytest.param(_measure_contraction, id='the contraction'),
 ]
 
 
@@ -231,3 +244,92 @@ def test_equal_weights_give_the_unweighted_interval(level: float) -> None:
     weighted = summaries.measure_intervals(draws, level, weights)
     np.testing.assert_array_equal(weighted[0], unweighted[0])
     np.testing.assert_array_equal(weighted[1], unweighted[1])
+
+
+# =====================================================================================
+# contraction
+# =====================================================================================
+
+
+@pytest.mark.parametrize(
+    ('draws', 'prior_variances', 'contractions'),
+    [
+        pytest.param(
+            np.array([[[0.0], [2.0], [4.0]], [[3.0], [5.0], [7.0]]]),
+            np.array([[16.0], [8.0]]),
+            [[3 / 4], [1 / 2]],
+            id='SD 2 against the prior variances 16 and 8: 1 - 4/16 and 1 - 4/8',
+        ),
+        pytest.param(
+            np.array([[[0.0], [2.0], [4.0]], [[1.0], [3.0], [5.0]]]),
+            np.array([[1.0], [2.0]]),
+            [[-3.0], [-1.0]],
+            id='SD 2 wider than the prior SDs 1 and √2: 1 - 4/1 and 1 - 4/2 are negative',
+        ),
+    ],
+)
+def test_the_contraction_of_two_datasets_matches_its_values_worked_by_hand(
+    draws: np.ndarray, prior_variances: np.ndarray, contractions: list
+) -> None:
+    """Each dataset has a prior variance of its own, since priors may differ across datasets."""
+    contracted = summaries.measure_contraction(draws, prior_variances)
+    assert contracted == pytest.approx(np.array(contractions))
+
+
+@pytest.mark.filterwarnings('error')
+@pytest.mark.parametrize(
+    'value',
+    [
+        pytest.param(0.0, id='a prior variance of 0, as a zero-padded array holds it'),
+        pytest.param(-1.0, id='a negative prior variance'),
+        pytest.param(np.inf, id='an infinite prior variance'),
+    ],
+)
+def test_an_absent_parameter_gets_a_nan_contraction_whatever_its_prior_variance(
+    value: float,
+) -> None:
+    """A padded batch may hold any prior variance for an absent parameter, which the contraction
+    neither refuses nor divides into a number.
+    """
+    prior_variances = np.ones((5, 3))  # (b, p)
+    prior_variances[1, 2] = value
+    absent = np.zeros((5, 3), dtype=bool)  # (b, p)
+    absent[1, 2] = True
+    contractions = summaries.measure_contraction(DRAWS, prior_variances, absent=absent)
+    assert np.isnan(contractions[1, 2])
+
+
+@pytest.mark.parametrize(
+    'value',
+    [
+        pytest.param(0.0, id='a prior variance of 0'),
+        pytest.param(-1.0, id='a negative prior variance'),
+        pytest.param(np.nan, id='a NaN prior variance of a present parameter'),
+        pytest.param(np.inf, id='an infinite prior variance, as of a half-Cauchy prior'),
+    ],
+)
+def test_a_prior_variance_of_a_present_parameter_that_is_not_positive_and_finite_raises(
+    value: float,
+) -> None:
+    prior_variances = np.ones((5, 3))  # (b, p)
+    prior_variances[0, 0] = value
+    with pytest.raises(ValueError, match='prior variance'):
+        summaries.measure_contraction(DRAWS, prior_variances)
+
+
+@pytest.mark.parametrize(
+    'suffix', [pytest.param('', id='unweighted'), pytest.param('_weighted', id='weighted')]
+)
+def test_the_contraction_returns_its_stored_numbers(suffix: str) -> None:
+    """Release 0.2.0 scored the stored posteriors once (fixtures/stored.py) with the contraction of
+    correctness, which read the absent parameters off the ground truth. A change of its numbers
+    fails before a minor release. Sums differ between CPUs only in their last digits.
+    """
+    stored = np.load(FIXTURES / 'stored.npz')
+    weights = stored['weights'] if suffix else None
+    absent = np.isnan(stored['ground_truth'])  # (b, p)
+    scores = summaries.measure_contraction(
+        stored['draws'], stored['prior_variances'], weights, absent
+    )
+    expected = stored[f'correctness_contraction{suffix}']
+    np.testing.assert_allclose(scores, expected, rtol=1e-12)

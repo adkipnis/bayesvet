@@ -11,7 +11,6 @@ rmse          measures how far the posterior means lie from the ground truth
 nrmse         normalizes the RMSE by the ground truth's SD for comparability over parameters
 correlation   measures how faithfully the posterior means follow the ground truth
 z_score       measures each posterior's error relative to its uncertainty
-contraction   measures how much narrower each posterior is compared to its prior
 """
 
 from __future__ import annotations
@@ -113,29 +112,6 @@ def z_score(
     means, sds = measure_moments(draws, weights, absent)  # (b, p), (b, p)
     errors = means - ground_truth  # (b, p)
     return errors / sds  # (b, p)
-
-
-def contraction(
-    draws: np.ndarray,  # (b, s, p)
-    ground_truth: np.ndarray,  # (b, p)
-    prior_variances: np.ndarray,  # (b, p)
-    weights: np.ndarray | None = None,  # (b, s)
-) -> np.ndarray:
-    """Returns the relative reduction in variance from the prior to the posterior
-    (Schad et al., 2021). It is 1 for a posterior that collapses to a point, 0 for one as wide as
-    the prior and negative for one wider than the prior. Each dataset has a prior variance of its
-    own, since priors may differ across datasets. An absent parameter gets a NaN contraction.
-
-    contraction_i = 1 - σ_i²/v_i, with σ_i the posterior SD and v_i the prior variance of dataset i.
-    """
-    absent = find_absent_in_targets(ground_truth)  # (b, p)
-    # an infinite prior variance, as of a half-Cauchy prior, would give 1 for every posterior
-    valid = np.isfinite(prior_variances) & (prior_variances > 0)  # (b, p)
-    if not np.all(valid | absent):
-        raise ValueError('a prior variance of a present parameter is not positive and finite')
-    _, sds = measure_moments(draws, weights, absent)  # (b, p)
-    variances = sds**2  # (b, p)
-    return 1 - variances / prior_variances  # (b, p)
 
 
 # =====================================================================================

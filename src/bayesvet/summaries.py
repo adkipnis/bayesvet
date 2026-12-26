@@ -1,5 +1,5 @@
-"""summaries.py defines the summaries of each posterior: its mean, its standard deviation (SD)
-and its central credible interval, each optionally weighted.
+"""summaries.py defines the summaries of each posterior: its mean, its standard deviation (SD),
+its central credible interval and its contraction from its prior, each optionally weighted.
 
 Each posterior holds s draws and optionally one weight per draw (e.g. from importance sampling).
 The summary functions take the draws on axis -2 of `draws` and on axis -1 of `weights`.
@@ -7,9 +7,10 @@ An `absent` parameter's draws are not refused, but its summaries are NaN.
 
 contents:
 ---------
-measure_mean        measures the mean of each posterior's draws
-measure_moments     measures the mean and SD of each posterior's draws
-measure_intervals   measures the central credible interval of each posterior's draws
+measure_mean         measures the mean of each posterior's draws
+measure_moments      measures the mean and SD of each posterior's draws
+measure_intervals    measures the central credible interval of each posterior's draws
+measure_contraction  measures how much narrower each posterior is than its prior
 """
 
 from __future__ import annotations
@@ -83,6 +84,30 @@ def measure_intervals(
     lower = np.where(absent, np.nan, lower)  # (..., p)
     upper = np.where(absent, np.nan, upper)  # (..., p)
     return lower, upper
+
+
+def measure_contraction(
+    draws: np.ndarray,  # (..., s, p)
+    prior_variances: np.ndarray,  # (..., p)
+    weights: np.ndarray | None = None,  # (..., s)
+    absent: np.ndarray | bool = False,  # (..., p)
+) -> np.ndarray:
+    """Returns the relative reduction in variance from the prior to the posterior
+    (Schad et al., 2021). It is 1 for a posterior that collapses to a point, 0 for one as wide as
+    the prior and negative for one wider than the prior. Each posterior has a prior variance of
+    its own, since priors may differ across datasets.
+    Raises if a draw of a present parameter is NaN or infinite, or if its prior variance is not
+    positive and finite.
+
+    contraction = 1 - σ²/v, with σ the posterior SD and v the prior variance.
+    """
+    # an infinite prior variance, as of a half-Cauchy prior, would give 1 for every posterior
+    valid = np.isfinite(prior_variances) & (prior_variances > 0)  # (..., p)
+    if not np.all(valid | absent):
+        raise ValueError('a prior variance of a present parameter is not positive and finite')
+    _, sds = measure_moments(draws, weights, absent)  # (..., p)
+    variances = sds**2  # (..., p)
+    return 1 - variances / prior_variances  # (..., p)
 
 
 # =====================================================================================
