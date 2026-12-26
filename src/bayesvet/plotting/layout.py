@@ -36,7 +36,10 @@ def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarra
 
     A caller who shrinks the figure (e.g. to a paper's column) scales every text of the grid by
     building and filling it inside `plt.rc_context({'font.size': ...})`, which the figure keeps
-    once the context closes.
+    once the context closes. The same context sizes each part apart through matplotlib's keys:
+    `axes.titlesize` and `axes.labelsize`, `xtick.labelsize` and `ytick.labelsize`,
+    `legend.fontsize` for the legend, `figure.labelsize` for the method names and `font.size` for
+    the boxes of scores.
     """
     figure, axes = plt.subplots(
         len(methods),
@@ -51,7 +54,8 @@ def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarra
     for ax, title in zip(axes[0], titles):
         ax.set_title(title)
     # the method name is placed against the y label when the figure is rendered
-    # it's set larger, in bold and grey (so it never reads as a second y label)
+    # it's set in bold and grey (so it never reads as a second y label), at the size matplotlib
+    # gives a figure's row and column labels
     for ax, method in zip(axes[:, 0], methods):
         ax.annotate(
             method,
@@ -62,7 +66,7 @@ def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarra
             rotation=90,
             horizontalalignment='right',
             verticalalignment='center',
-            fontsize='x-large',
+            fontsize=plt.rcParams['figure.labelsize'],
             fontweight='bold',
             color='0.4',
         )
@@ -86,12 +90,7 @@ def legend(figure: Figure) -> None:
         for handle, label in zip(*ax.get_legend_handles_labels()):
             if label not in handles:
                 handles[label] = handle
-    box = figure.legend(
-        list(handles.values()),
-        list(handles),
-        loc='outside right center',
-        fontsize='large',
-    )
+    box = figure.legend(list(handles.values()), list(handles), loc='outside right center')
     # opaque markers in the legend alone, since its handles are copies
     for handle in box.legend_handles:
         handle.set_alpha(1)

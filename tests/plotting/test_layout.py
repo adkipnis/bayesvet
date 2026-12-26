@@ -144,3 +144,21 @@ def test_every_text_of_a_filled_grid_follows_the_font_size_of_its_rc_context() -
     large = _read_font_sizes(_build_filled_grid(20))
     default = _read_font_sizes(_build_filled_grid(10))
     assert large == {2 * size for size in default}
+
+
+def test_the_boxes_the_legend_and_the_row_names_follow_their_own_rc_keys() -> None:
+    """A paper's figure sizes them apart (e.g. the legend larger than the boxes) through the keys
+    matplotlib names for each, also when the figure is drawn after the context closes.
+    """
+    shares = np.tile(LEVELS[:, None], (1, 2))  # (levels, p)
+    sizes = {'font.size': 15, 'legend.fontsize': 20, 'figure.labelsize': 22}
+    with plt.rc_context(sizes):
+        figure, axes = plotting.comparison(METHODS, ['Coverage'])
+        for ax in axes[:, 0]:
+            plotting.coverage_from_scores(ax, shares, LEVELS, ['α', 'β'], annotations={'ECE': 0.01})
+        plotting.legend(figure)
+    figure.canvas.draw()
+    (method, box) = axes[0, 0].texts
+    assert method.get_fontsize() == 22
+    assert box.get_fontsize() == 15
+    assert [text.get_fontsize() for text in figure.legends[0].get_texts()] == [20, 20]
