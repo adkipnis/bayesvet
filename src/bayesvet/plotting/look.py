@@ -8,6 +8,7 @@ contents:
 LINE                the line style of scores and draws
 BAND_COLORS         the colors of the bands, by label
 GUIDE               the line style of an ideal method
+GRID_POINTS         the points of each density's grid
 Corner              the corners where the box of scores may sit
 resolve_font_size   the font size of a part of a plot, the caller's or BayesVet's
 plot_lines          plots each column against x as a line
@@ -88,6 +89,9 @@ BAND_COLORS = ['grey', 'steelblue']
 # the dashed grey lines of an ideal method (e.g. the diagonal of perfect coverage), plotted below
 # the scores
 GUIDE = {'linestyle': '--', 'color': 'grey', 'linewidth': 2, 'alpha': 0.5, 'zorder': 1}
+
+# the points of each density's grid, ArviZ's default for its KDE
+GRID_POINTS = 512
 
 # the corners of an Axes, as matplotlib names them
 Corner = Literal['upper left', 'upper right', 'lower left', 'lower right']

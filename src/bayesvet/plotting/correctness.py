@@ -243,9 +243,6 @@ def recovery(
 # posterior under a vague prior shows wider than a spike
 _CAP_SDS = 40
 
-# the points of each density's grid, ArviZ's default for its KDE
-_GRID_POINTS = 512
-
 
 def posterior_density(
     ax: Axes,
@@ -265,14 +262,16 @@ def posterior_density(
     highest = float(means[0] + _CAP_SDS * sds[0])
     annotations = None
     if prior is not None:
-        prior_grid = np.linspace(max(prior.min(), lowest), min(prior.max(), highest), _GRID_POINTS)
+        prior_grid = np.linspace(
+            max(prior.min(), lowest), min(prior.max(), highest), look.GRID_POINTS
+        )
         prior_densities = compute_kde(prior, prior_grid)  # (g,)
         ax.plot(prior_grid, prior_densities, color='steelblue', label='Prior', **look.LINE)
         # the weights belong to the posterior's draws, so the prior's variance is that of its draws
         _, prior_sds = summaries.measure_moments(prior[:, None])  # (1,)
         contraction = summaries.measure_contraction(draws[:, None], prior_sds**2, weights)  # (1,)
         annotations = {'contraction': float(contraction[0])}
-    grid = np.linspace(draws.min(), draws.max(), _GRID_POINTS)  # (g,)
+    grid = np.linspace(draws.min(), draws.max(), look.GRID_POINTS)  # (g,)
     densities = compute_kde(draws, grid, weights)  # (g,)
     ax.plot(grid, densities, color='darkgreen', label='Posterior', **look.LINE)
     if ground_truth is not None:
