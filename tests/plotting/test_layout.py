@@ -4,6 +4,8 @@ adds beside it.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
@@ -173,17 +175,26 @@ def test_a_filled_grid_takes_a_papers_font_sizes_by_default() -> None:
     assert [text.get_fontsize() for text in sizes] == [19, 19, 19, 13, 12, 19, 22]
 
 
-def _read_dot_diameters(rc: dict[str, float] | None) -> np.ndarray:
-    """The diameter of each dot in the legend of a grid of recovery, built inside an rc context
-    of the settings given.
-    """
+def _fill_recovery(ax: Axes) -> None:
     ground_truth = np.random.default_rng(0).normal(size=(10, 2))  # (b, p)
+    plotting.recovery_from_scores(ax, ground_truth, ground_truth)
+
+
+def _fill_coverage(ax: Axes) -> None:
+    plotting.coverage_from_scores(ax, np.tile(LEVELS[:, None], (1, 2)), LEVELS)
+
+
+def _read_legend_handles(
+    title: str, fill: Callable[[Axes], None], rc: dict[str, float] | None
+) -> list[Artist]:
+    """The handles of the legend of a grid of one cell, filled inside an rc context of the settings
+    given.
+    """
     with plt.rc_context(rc):
-        figure, axes = plotting.comparison(['NUTS'], ['Recovery'])
-        plotting.recovery_from_scores(axes[0, 0], ground_truth, ground_truth)
+        figure, axes = plotting.comparison(['NUTS'], [title])
+        fill(axes[0, 0])
         plotting.legend(figure)
-    dots = figure.legends[0].legend_handles
-    return np.sqrt([dot.get_sizes()[0] for dot in dots])  # the sizes are areas
+    return figure.legends[0].legend_handles
 
 
 @pytest.mark.parametrize(
@@ -199,7 +210,9 @@ def test_legend_dots_grow_with_the_legends_text(
     """A dot's diameter is 0.7 times the legend's font size, as in MetaBeta's comparison figure,
     so that a dot stays easy to match beside large text.
     """
-    np.testing.assert_allclose(_read_dot_diameters(rc), diameter)
+    dots = _read_legend_handles('Recovery', _fill_recovery, rc)
+    diameters = np.sqrt([dot.get_sizes()[0] for dot in dots])  # the sizes are areas
+    np.testing.assert_allclose(diameters, diameter)
 
 
 def test_legend_takes_a_title_at_its_own_font_size() -> None:
@@ -210,17 +223,6 @@ def test_legend_takes_a_title_at_its_own_font_size() -> None:
     title = figure.legends[0].get_title()
     assert title.get_text() == 'Dataset'
     assert title.get_fontsize() == 19
-
-
-def _read_line_widths(rc: dict[str, float] | None) -> list[float]:
-    """The width of each line in the legend of a grid of coverage, built inside an rc context of
-    the settings given.
-    """
-    with plt.rc_context(rc):
-        figure, axes = plotting.comparison(['NUTS'], ['Coverage'])
-        plotting.coverage_from_scores(axes[0, 0], np.tile(LEVELS[:, None], (1, 2)), LEVELS)
-        plotting.legend(figure)
-    return [line.get_linewidth() for line in figure.legends[0].legend_handles]
 
 
 @pytest.mark.parametrize(
@@ -234,4 +236,5 @@ def test_legend_lines_grow_with_the_legends_text(rc: dict[str, float] | None, wi
     """A line's width is 0.2 times the legend's font size, so that a line stays as easy to match
     beside large text as a dot.
     """
-    np.testing.assert_allclose(_read_line_widths(rc), width)
+    lines = _read_legend_handles('Coverage', _fill_coverage, rc)
+    np.testing.assert_allclose([line.get_linewidth() for line in lines], width)
