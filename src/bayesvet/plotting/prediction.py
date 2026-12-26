@@ -1,8 +1,10 @@
 """plotting/prediction.py defines the plots for the prediction panel: the empirical cumulative
 distribution function (ECDF) of the outcomes' probability integral transforms (PITs), their
-coverage and the predictive checks. Each plot scores the replications first, and its
-`_from_scores` variant visualizes the scores it is given. Exception: The coverage has no such
-variant of its own, since it shares `coverage_from_scores` with `posterior_coverage`.
+coverage, the predictive checks and one dataset's outcomes over its replications. Each plot scores
+the replications first, and its `_from_scores` variant visualizes the scores it is given.
+Exceptions: The coverage has no such variant of its own, since it shares `coverage_from_scores`
+with `posterior_coverage`, and the predictive density has none, since it visualizes the
+replications themselves.
 
 contents:
 ---------
@@ -11,6 +13,7 @@ predictive_pit                 scores and plots the ECDF of the PITs of all outc
 predictive_coverage            scores and plots the coverage of all outcomes pooled
 predictive_check_from_scores   plots each dataset's statistic against its predictive interval
 predictive_check               scores and plots each dataset's statistic against its interval
+predictive_density             plots one dataset's outcome density over its replications'
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ from matplotlib.axes import Axes
 from bayesvet import correctness, prediction, summaries
 from bayesvet.plotting import look
 from bayesvet.plotting.correctness import coverage_from_scores
-from bayesvet.utils import compute_ecdf, find_absent_in_targets
+from bayesvet.utils import compute_ecdf, compute_kde, find_absent_in_targets
 
 # =====================================================================================
 # probability integral transform
@@ -163,6 +166,165 @@ def predictive_check(
         'p-value': float(np.nanmean(p_values)),
     }
     predictive_check_from_scores(ax, observed, lower[:, 0], upper[:, 0], statistic, annotations)
+
+
+# =====================================================================================
+# predictive density
+# =====================================================================================
+
+
+def predictive_density(
+    ax: Axes,
+    replications: np.ndarray,  # (s, n)
+    outcomes: np.ndarray,  # (n,)
+    weights: np.ndarray | None = None,  # (s,)
+    prior_replications: np.ndarray | None = None,  # (s'', n)
+    level: float = 0.95,
+) -> None:
+    """Plots one dataset's outcome density over the median and central interval of its
+    replications' densities at the given `level`, weighted across the replications, and over the
+    prior's unweighted replications if given. Whole-number outcomes plot as bars of their share
+    per value under the replications' shares as points.
+
+    The x-range spans the outcomes and the posterior's replications, and the prior's envelope is
+    cut to it.
+    """
+    # a NaN marks an absent outcome, which is left out with its replications
+    present = ~np.isnan(outcomes)  # (n,)
+    outcomes = outcomes[present]
+    replications = replications[:, present]
+    if prior_replications is not None:
+        prior_replications = prior_replications[:, present]
+    # a KDE would smooth a discrete outcome's values into a false density
+    whole = np.all(outcomes % 1 == 0) and np.all(replications % 1 == 0)
+    if whole:
+        _plot_shares(ax, replications, outcomes, weights, prior_replications, level)
+    else:
+        _plot_densities(ax, replications, outcomes, weights, prior_replications, level)
+
+
+# -------------------------------------------------------------------------------------
+# continuous outcomes
+# -------------------------------------------------------------------------------------
+
+
+def _plot_densities(
+    ax: Axes,
+    replications: np.ndarray,  # (s, n)
+    outcomes: np.ndarray,  # (n,)
+    weights: np.ndarray | None,  # (s,)
+    prior_replications: np.ndarray | None,  # (s'', n)
+    level: float,
+) -> None:
+    """Plots the outcomes' KDE over the envelope of the replications' KDEs."""
+    grid = np.linspace(
+        min(outcomes.min(), replications.min()),
+        max(outcomes.max(), replications.max()),
+        look.GRID_POINTS,
+    )  # (g,)
+    if prior_replications is not None:
+        _plot_envelope(ax, grid, prior_replications, None, level, 'steelblue', 'Prior predictive')
+    _plot_envelope(ax, grid, replications, weights, level, 'darkgreen', 'Posterior predictive')
+    ax.plot(grid, compute_kde(outcomes, grid), color='black', label='Outcomes', **look.LINE)
+    look.style_axes(ax, 'Outcome', 'Density')
+
+
+def _plot_envelope(
+    ax: Axes,
+    grid: np.ndarray,  # (g,)
+    replications: np.ndarray,  # (s, n)
+    weights: np.ndarray | None,  # (s,)
+    level: float,
+    color: str,
+    label: str,
+) -> None:
+    """Plots the median of the replications' KDEs as a line, labeled for `legend`, inside their
+    central interval.
+    """
+    densities = np.stack([compute_kde(replication, grid) for replication in replications])
+    median, lower, upper = _measure_envelope(densities, weights, level)  # (g,) each
+    ax.fill_between(grid, lower, upper, color=color, alpha=0.15, linewidth=0)
+    ax.plot(grid, median, color=color, label=label, **look.LINE)
+
+
+# -------------------------------------------------------------------------------------
+# discrete outcomes
+# -------------------------------------------------------------------------------------
+
+# the shift of the posterior's points left of their value and the prior's right of it, so that
+# neither hides the other's interval
+_DODGE = 0.15
+
+
+def _plot_shares(
+    ax: Axes,
+    replications: np.ndarray,  # (s, n)
+    outcomes: np.ndarray,  # (n,)
+    weights: np.ndarray | None,  # (s,)
+    prior_replications: np.ndarray | None,  # (s'', n)
+    level: float,
+) -> None:
+    """Plots the outcomes' share of each value as a bar under the replications' median share and
+    its central interval as a point, and the prior's beside it.
+    """
+    values = np.unique(np.concatenate([outcomes, replications.ravel()]))  # (k,)
+    shares = np.mean(outcomes[:, None] == values, axis=0)  # (k,)
+    ax.bar(values, shares, color='0.85', edgecolor='black', label='Outcomes')
+    positions = values  # (k,)
+    if prior_replications is not None:
+        positions = values - _DODGE
+        _plot_points(
+            ax,
+            values,
+            values + _DODGE,
+            prior_replications,
+            None,
+            level,
+            'steelblue',
+            'Prior predictive',
+        )
+    _plot_points(
+        ax, values, positions, replications, weights, level, 'darkgreen', 'Posterior predictive'
+    )
+    look.style_axes(ax, 'Outcome', 'Share')
+
+
+def _plot_points(
+    ax: Axes,
+    values: np.ndarray,  # (k,)
+    positions: np.ndarray,  # (k,)
+    replications: np.ndarray,  # (s, n)
+    weights: np.ndarray | None,  # (s,)
+    level: float,
+    color: str,
+    label: str,
+) -> None:
+    """Plots the median of the replications' shares of each value as a point at its position,
+    labeled for `legend`, on a line of their central interval.
+    """
+    shares = np.mean(replications[..., None] == values, axis=1)  # (s, k)
+    median, lower, upper = _measure_envelope(shares, weights, level)  # (k,) each
+    ax.vlines(positions, lower, upper, color=color, linewidth=2)
+    ax.scatter(positions, median, s=30, color=color, linewidths=0, zorder=3, label=label)
+
+
+# -------------------------------------------------------------------------------------
+# both
+# -------------------------------------------------------------------------------------
+
+
+def _measure_envelope(
+    replicated: np.ndarray,  # (s, g), a quantity of each replication at each point
+    weights: np.ndarray | None,  # (s,)
+    level: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Returns the weighted median of the replicated quantity at each point and the edges of its
+    central interval at the given `level`.
+    """
+    # the median is read off the inverted CDF, as the interval's edges are
+    median = np.quantile(replicated, 0.5, axis=0, method='inverted_cdf', weights=weights)  # (g,)
+    lower, upper = summaries.measure_intervals(replicated, level, weights)  # (g,) each
+    return median, lower, upper
 
 
 # =====================================================================================

@@ -21,6 +21,7 @@ from bayesvet.plotting.prediction import (
     predictive_check,
     predictive_check_from_scores,
     predictive_coverage,
+    predictive_density,
     predictive_pit,
     predictive_pit_from_scores,
 )
@@ -40,6 +41,7 @@ __all__ = [
     'predictive_check',
     'predictive_check_from_scores',
     'predictive_coverage',
+    'predictive_density',
     'predictive_pit',
     'predictive_pit_from_scores',
     'recovery',

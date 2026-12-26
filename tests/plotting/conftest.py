@@ -38,8 +38,8 @@ def expected_ax() -> Axes:
 
 def _read_plot(ax: Axes) -> tuple[list[str], list[np.ndarray]]:
     """Everything plotted on an Axes: its axis labels and scales, its texts and the label of each
-    line and collection, then each text's position, each line's points and color and each
-    collection's points, paths and colors.
+    line and collection, then each text's position, each line's points and color, each
+    collection's points, paths and colors and each bar's corners and color.
     """
     words = [ax.get_xlabel(), ax.get_ylabel(), ax.get_xscale(), ax.get_yscale()]
     words += [text.get_text() for text in ax.texts]
@@ -52,6 +52,8 @@ def _read_plot(ax: Axes) -> tuple[list[str], list[np.ndarray]]:
         arrays += [np.asarray(collection.get_offsets())]
         arrays += [path.vertices for path in collection.get_paths()]
         arrays += [collection.get_facecolor(), collection.get_edgecolor()]
+    for patch in ax.patches:
+        arrays += [patch.get_bbox().get_points(), np.asarray(patch.get_facecolor())]
     return words, arrays
 
 

@@ -77,6 +77,16 @@ def _plot_posterior_density(ax: Axes) -> None:
     plotting.posterior_density(ax, rng.normal(1.0, 0.5, size=50), rng.normal(size=50), 1.2)
 
 
+def _plot_predictive_density(ax: Axes) -> None:
+    """One dataset's outcomes over its replications and the prior's."""
+    rng = np.random.default_rng(8)
+    replications = rng.normal(size=(20, 30))  # (s, n)
+    prior_replications = rng.normal(0.0, 2.0, size=(20, 30))  # (s'', n)
+    plotting.predictive_density(
+        ax, replications, rng.normal(size=30), prior_replications=prior_replications
+    )
+
+
 def _plot_predictive_pit(ax: Axes, **options) -> None:
     pit = np.random.default_rng(4).random((4, 30))  # (b, n)
     pit[0] = np.nan
@@ -290,6 +300,7 @@ def test_each_form_from_scores_leaves_the_rcparams_unchanged(ax: Axes, plot) -> 
     [
         pytest.param(_plot_marginal, id='marginal'),
         pytest.param(_plot_posterior_density, id='posterior_density'),
+        pytest.param(_plot_predictive_density, id='predictive_density'),
     ],
 )
 def test_each_plot_of_the_draws_themselves_leaves_the_rcparams_unchanged(ax: Axes, plot) -> None:

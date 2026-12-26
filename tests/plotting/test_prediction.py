@@ -12,8 +12,9 @@ import numpy as np
 import pytest
 from matplotlib.axes import Axes
 from matplotlib.collections import LineCollection, PathCollection
+from matplotlib.colors import same_color
 
-from bayesvet import correctness, plotting, prediction, summaries
+from bayesvet import correctness, plotting, prediction, summaries, utils
 
 
 def _build_replications() -> tuple[np.ndarray, np.ndarray]:
@@ -243,3 +244,168 @@ def test_predictive_check_plots_a_dataset_without_its_statistic_as_if_it_were_le
     plotting.predictive_check(ax, padded_replicated, padded_observed)
     plotting.predictive_check(expected_ax, replicated, observed)
     assert_same_plot(ax, expected_ax)
+
+
+# =====================================================================================
+# predictive density
+# =====================================================================================
+
+
+def _build_density() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """One dataset's 40 replications of 30 outcomes, the outcomes, drawn wider, and 60 prior
+    replications, wider still.
+    """
+    rng = np.random.default_rng(40)
+    replications = rng.normal(size=(40, 30))  # (s, n)
+    outcomes = rng.normal(0.0, 1.5, size=30)  # (n,)
+    prior_replications = rng.normal(0.0, 3.0, size=(60, 30))  # (s'', n)
+    return replications, outcomes, prior_replications
+
+
+def _build_counts() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The counts of `_build_density`: 40 replications of 30 outcomes, the outcomes, drawn
+    larger, and 60 prior replications, larger still.
+    """
+    rng = np.random.default_rng(43)
+    replications = rng.poisson(3.0, size=(40, 30)).astype(float)  # (s, n)
+    outcomes = rng.poisson(4.0, size=30).astype(float)  # (n,)
+    prior_replications = rng.poisson(6.0, size=(60, 30)).astype(float)  # (s'', n)
+    return replications, outcomes, prior_replications
+
+
+KINDS = [
+    pytest.param(_build_density, id='continuous'),
+    pytest.param(_build_counts, id='discrete'),
+]
+
+
+def test_predictive_density_plots_the_outcomes_kde_in_black_over_the_replications_in_dark_green(
+    ax: Axes,
+) -> None:
+    """The replications keep the posterior's dark green, and both lines are labeled for `legend`."""
+    replications, outcomes, _ = _build_density()
+    plotting.predictive_density(ax, replications, outcomes)
+    lines = {line.get_label(): line for line in ax.get_lines()}
+    observed = lines['Outcomes'].get_xydata()
+    np.testing.assert_allclose(observed[:, 1], utils.compute_kde(outcomes, observed[:, 0]))
+    assert same_color(lines['Outcomes'].get_color(), 'black')
+    assert same_color(lines['Posterior predictive'].get_color(), 'darkgreen')
+
+
+def test_predictive_density_plots_identical_replications_as_an_envelope_of_zero_width_at_their_kde(
+    ax: Axes,
+) -> None:
+    """Every replication has the same KDE, so its median and both edges of its interval are it."""
+    _, outcomes, _ = _build_density()
+    replication = np.random.default_rng(41).normal(size=30)  # (n,)
+    replications = np.tile(replication, (5, 1))  # (s, n)
+    plotting.predictive_density(ax, replications, outcomes)
+    median = _read_lines(ax)['Posterior predictive']
+    np.testing.assert_allclose(median[:, 1], utils.compute_kde(replication, median[:, 0]))
+    (band,) = ax.collections
+    edges = band.get_paths()[0].vertices
+    np.testing.assert_allclose(edges[:, 1], utils.compute_kde(replication, edges[:, 0]))
+
+
+@pytest.mark.parametrize('build', KINDS)
+def test_predictive_density_plots_integer_weights_as_the_replications_repeated_that_often(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_plot: Callable[[Axes, Axes], None],
+    build: Callable[[], tuple[np.ndarray, np.ndarray, np.ndarray]],
+) -> None:
+    """The weights act across the replications, not within one. Their cumulative sums over 9
+    never meet the median or the edges at 95%, so no tie breaks differently.
+    """
+    replications, outcomes, _ = build()
+    replications = replications[:5]  # (s, n)
+    counts = [1, 2, 3, 1, 2]
+    plotting.predictive_density(ax, replications, outcomes, np.array(counts, dtype=float))
+    plotting.predictive_density(expected_ax, np.repeat(replications, counts, axis=0), outcomes)
+    assert_same_plot(ax, expected_ax)
+
+
+@pytest.mark.parametrize('build', KINDS)
+def test_predictive_density_leaves_out_an_absent_outcome_with_its_replications(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_plot: Callable[[Axes, Axes], None],
+    build: Callable[[], tuple[np.ndarray, np.ndarray, np.ndarray]],
+) -> None:
+    """A padded dataset marks an absent outcome by a NaN, whose replications, the prior's among
+    them, may hold anything.
+    """
+    replications, outcomes, prior_replications = build()
+    padded_replications = np.column_stack([replications, np.full(40, 100.0)])  # (s, n + 1)
+    padded_prior = np.column_stack([prior_replications, np.full(60, 3.0)])  # (s'', n + 1)
+    padded_outcomes = np.append(outcomes, np.nan)  # (n + 1,)
+    plotting.predictive_density(
+        ax, padded_replications, padded_outcomes, prior_replications=padded_prior
+    )
+    plotting.predictive_density(
+        expected_ax, replications, outcomes, prior_replications=prior_replications
+    )
+    assert_same_plot(ax, expected_ax)
+
+
+def test_predictive_density_plots_the_prior_replications_in_steelblue_on_the_same_grid_if_given(
+    ax: Axes,
+    expected_ax: Axes,
+) -> None:
+    """A vague prior's replications reach far beyond the outcomes, so their envelope is cut to the
+    grid of the outcomes and the posterior's replications instead of squeezing both.
+    """
+    replications, outcomes, _ = _build_density()
+    prior_replications = np.random.default_rng(42).normal(0.0, 30.0, size=(60, 30))  # (s'', n)
+    plotting.predictive_density(ax, replications, outcomes, prior_replications=prior_replications)
+    plotting.predictive_density(expected_ax, replications, outcomes)
+    lines = {line.get_label(): line for line in ax.get_lines()}
+    assert same_color(lines['Prior predictive'].get_color(), 'steelblue')
+    grid = lines['Posterior predictive'].get_xdata()
+    np.testing.assert_array_equal(lines['Prior predictive'].get_xdata(), grid)
+    assert len(ax.collections) == 2
+    assert 'Prior predictive' not in _read_lines(expected_ax)
+    assert len(expected_ax.collections) == 1
+
+
+def test_predictive_density_plots_whole_number_outcomes_as_bars_of_their_shares_under_points(
+    ax: Axes,
+) -> None:
+    """A KDE would smooth 0/1 outcomes into a false density. The replications' shares of 0 are
+    0.5, 0.25 and 0, and of 1 are 0.5, 0.75 and 1, so their medians are 0.25 and 0.75 and their
+    intervals at 95% span all three.
+    """
+    outcomes = np.array([0.0, 1.0, 1.0, 1.0])  # (n,)
+    replications = np.array([[0, 0, 1, 1], [0, 1, 1, 1], [1, 1, 1, 1]], dtype=float)  # (s, n)
+    plotting.predictive_density(ax, replications, outcomes)
+    bars = [[bar.get_x() + bar.get_width() / 2, bar.get_height()] for bar in ax.patches]
+    np.testing.assert_allclose(bars, [[0, 0.25], [1, 0.75]])
+    np.testing.assert_allclose(_read_points(ax)['Posterior predictive'], [[0, 0.25], [1, 0.75]])
+    np.testing.assert_allclose(_read_intervals(ax), [[0, 0.0, 0.5], [1, 0.5, 1.0]])
+    assert not ax.get_lines()
+
+
+def test_predictive_density_plots_the_prior_shares_in_steelblue_beside_the_posteriors_if_given(
+    ax: Axes,
+    expected_ax: Axes,
+) -> None:
+    """At one value, the two points would hide each other's interval, so they sit apart on either
+    side of it, and the prior's are read at the values of the outcomes and the posterior's
+    replications.
+    """
+    replications, outcomes, prior_replications = _build_counts()
+    plotting.predictive_density(ax, replications, outcomes, prior_replications=prior_replications)
+    plotting.predictive_density(expected_ax, replications, outcomes)
+    points = _read_points(ax)
+    expected = _read_points(expected_ax)
+    assert list(expected) == ['Posterior predictive']
+    values = expected['Posterior predictive'][:, 0]
+    posterior = points['Posterior predictive']
+    prior = points['Prior predictive']
+    np.testing.assert_array_equal(posterior[:, 1], expected['Posterior predictive'][:, 1])
+    assert np.all(posterior[:, 0] < values)
+    np.testing.assert_allclose(posterior[:, 0] + prior[:, 0], 2 * values)
+    (prior_points,) = [
+        points for points in ax.collections if points.get_label() == 'Prior predictive'
+    ]
+    assert same_color(prior_points.get_facecolor()[0], 'steelblue')
