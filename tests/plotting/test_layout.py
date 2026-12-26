@@ -138,13 +138,13 @@ def _read_font_sizes(figure: Figure) -> set[float]:
 
 
 def test_every_text_of_a_filled_grid_follows_the_font_size_of_its_rc_context() -> None:
-    """A caller who shrinks a grid to a paper's column scales its titles, method names, axis
-    labels, ticks, boxes and legend in one line, also when the figure is drawn after the context
-    closes, as when it is saved.
+    """A caller who sizes a grid for another width than a paper's column scales its titles, method
+    names, axis labels, ticks, boxes and legend in one line, also when the figure is drawn after
+    the context closes, as when it is saved.
     """
-    large = _read_font_sizes(_build_filled_grid({'font.size': 20}))
     default = _read_font_sizes(_build_filled_grid({'font.size': 10}))
-    assert large == {2 * size for size in default}
+    small = _read_font_sizes(_build_filled_grid({'font.size': 5}))
+    assert default == {2 * size for size in small}
 
 
 def test_a_parts_rc_key_overrides_its_default_size_and_font_size_scales_the_rest() -> None:
