@@ -252,11 +252,10 @@ class _SquareGridLocator(Locator):
 
     @staticmethod
     def _measure_x_spacing(ax: Axes) -> float:
-        """Returns the mean distance on screen between the x-axis's ticks in view."""
-        low, high = sorted(ax.get_xlim())
+        """Returns the mean distance on screen between the x-axis's ticks."""
+        # the locator's ticks beyond the view count too, since a narrow log axis shows one
         ticks = ax.get_xticks()
-        shown = ticks[(ticks >= low) & (ticks <= high)]
-        points = np.column_stack([shown, np.zeros_like(shown)])
+        points = np.column_stack([ticks, np.zeros_like(ticks)])
         return float(np.mean(np.diff(ax.transData.transform(points)[:, 0])))
 
 
