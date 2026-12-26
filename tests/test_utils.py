@@ -1,5 +1,5 @@
-"""The utils module's seams: the draws it refuses, the absent parameters it finds in draws and
-the ECDF it computes.
+"""The utils module's seams: the draws it refuses, the absent parameters it finds in draws, the
+ECDF it computes and the kernel density estimate (KDE), reflected at the values' range.
 """
 
 from __future__ import annotations
@@ -63,3 +63,43 @@ def test_each_column_of_the_ecdf_matches_scipy() -> None:
     values[[1, 4], 1] = np.nan
     grid = np.arange(5) / 4  # (g,)
     np.testing.assert_allclose(utils.compute_ecdf(values, grid), _scipy_ecdf(values, grid))
+
+
+# =====================================================================================
+# kernel density estimate
+# =====================================================================================
+
+VALUES = np.random.default_rng(3).standard_normal(500)  # (s,)
+
+WEIGHTS = np.random.default_rng(4).uniform(0.5, 1.5, 500)  # (s,)
+
+
+def test_equal_weights_give_the_unweighted_kde() -> None:
+    grid = np.linspace(VALUES.min(), VALUES.max(), 50)  # (g,)
+    weights = np.full(500, 0.3)  # (s,)
+    weighted = utils.compute_kde(VALUES, grid, weights)  # (g,)
+    np.testing.assert_allclose(weighted, utils.compute_kde(VALUES, grid), rtol=1e-12)
+
+
+def test_the_kde_holds_a_mass_of_about_1_inside_the_values_range() -> None:
+    """Values piled near 0, as of a scale, put the most mass near the lower end, where a KDE
+    without reflection would lose the share its kernels spill below the lowest value.
+    """
+    values = np.random.default_rng(5).exponential(size=500)  # (s,)
+    grid = np.linspace(values.min(), values.max(), 10_001)  # (g,)
+    mass = np.trapezoid(utils.compute_kde(values, grid, WEIGHTS), grid)
+    assert mass == pytest.approx(1.0, abs=1e-3)
+
+
+def test_the_kde_matches_scipys_gaussian_kde_away_from_both_ends() -> None:
+    """Eight bandwidths from either end, the mirror images add nothing."""
+    kde = stats.gaussian_kde(VALUES, weights=WEIGHTS)
+    bandwidth = np.sqrt(kde.covariance[0, 0])
+    grid = np.linspace(VALUES.min() + 8 * bandwidth, VALUES.max() - 8 * bandwidth, 50)  # (g,)
+    np.testing.assert_allclose(utils.compute_kde(VALUES, grid, WEIGHTS), kde(grid), rtol=1e-12)
+
+
+def test_the_kde_is_0_outside_the_values_range() -> None:
+    """A density bounded at the values' range shows no tail below a scale's 0."""
+    grid = np.array([VALUES.min() - 0.1, VALUES.max() + 0.1])  # (g,)
+    np.testing.assert_array_equal(utils.compute_kde(VALUES, grid, WEIGHTS), [0.0, 0.0])
