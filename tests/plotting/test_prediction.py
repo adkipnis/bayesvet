@@ -409,3 +409,28 @@ def test_predictive_density_plots_the_prior_shares_in_steelblue_beside_the_poste
         points for points in ax.collections if points.get_label() == 'Prior predictive'
     ]
     assert same_color(prior_points.get_facecolor()[0], 'steelblue')
+
+
+def _spoil(array: np.ndarray, value: float) -> np.ndarray:
+    """A copy of the array with its first value, one of the first outcome, replaced."""
+    spoiled = array.copy()
+    spoiled.flat[0] = value
+    return spoiled
+
+
+@pytest.mark.parametrize(
+    ('field', 'value'),
+    [
+        pytest.param('outcomes', np.inf, id='an infinite outcome'),
+        pytest.param('replications', np.nan, id='a NaN replication of a present outcome'),
+        pytest.param('prior_replications', np.inf, id='an infinite prior replication'),
+    ],
+)
+def test_predictive_density_refuses_an_outcome_or_replication_that_is_not_finite(
+    ax: Axes, field: str, value: float
+) -> None:
+    """The scores refuse these inputs, which the KDE would otherwise refuse in scipy's words."""
+    inputs = dict(zip(['replications', 'outcomes', 'prior_replications'], _build_density()))
+    inputs[field] = _spoil(inputs[field], value)
+    with pytest.raises(ValueError, match='infinite|not finite'):
+        plotting.predictive_density(ax, **inputs)
