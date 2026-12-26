@@ -233,8 +233,23 @@ def test_coverage_from_scores_names_its_axes_without_the_coverage_its_title_name
     assert ax.get_ylabel() == 'Empirical'
 
 
-def test_coverage_from_scores_ticks_the_levels_every_10_percent(ax: Axes) -> None:
-    """A small cell's automatic ticks fall to every 20%, too coarse for levels from 50% to 99%."""
+def _read_tick_labels(ax: Axes) -> list[str]:
+    """The visible tick labels of both axes, read once the figure is drawn."""
+    ax.figure.draw_without_rendering()
+    labels = ax.get_xticklabels() + ax.get_yticklabels()
+    return [label.get_text() for label in labels if label.get_visible()]
+
+
+def test_coverage_from_scores_writes_its_ticks_as_decimals(ax: Axes) -> None:
+    """Coverage reads on the scale of the SBC plot's ranks and of the coverage errors in its box."""
+    plotting.coverage_from_scores(ax, np.tile(LEVELS[:, None], (1, 2)), LEVELS)
+    labels = _read_tick_labels(ax)
+    assert '0.8' in labels
+    assert not [label for label in labels if '%' in label]
+
+
+def test_coverage_from_scores_ticks_the_levels_every_tenth(ax: Axes) -> None:
+    """A small cell's automatic ticks fall to every 0.2, too coarse for levels from 0.5 to 0.99."""
     ax.figure.set_size_inches(3, 3)
     levels = correctness.REPORTED_LEVELS  # (levels,)
     shares = correctness.coverage(np.random.default_rng(2).random((40, 3)), levels)  # (levels, p)

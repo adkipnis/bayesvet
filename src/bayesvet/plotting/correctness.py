@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import numpy as np
 from matplotlib.axes import Axes
-from matplotlib.ticker import MultipleLocator, PercentFormatter
+from matplotlib.ticker import MultipleLocator
 
 from bayesvet import correctness, summaries
 from bayesvet.plotting import look
@@ -144,10 +144,8 @@ def coverage_from_scores(
     look.plot_lines(ax, levels, shares, names, colors)
     ends = (float(levels.min()), float(levels.max()))
     ax.plot(ends, ends, **look.GUIDE)
-    # a tick every 10%, since a small cell's automatic ticks fall to every 20%
+    # a tick every 0.1, since a small cell's automatic ticks fall to every 0.2
     ax.xaxis.set_major_locator(MultipleLocator(0.1))
-    ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
-    ax.yaxis.set_major_formatter(PercentFormatter(xmax=1))
     look.style_axes(ax, 'Nominal', 'Empirical')
     look.annotate(ax, annotations, corner)
 
