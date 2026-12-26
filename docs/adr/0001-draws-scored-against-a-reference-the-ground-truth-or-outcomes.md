@@ -228,9 +228,12 @@ importance-sampled candidate by its weights, without resampling it.
     the area between them, which is the W1 that agreement returns. It has no variant `_from_scores`,
     since it visualizes the draws themselves.
   - `plotting.posterior_density` plots one parameter's posterior density in one dataset over its
-    prior's, with the contraction in its box. Both densities come from scipy's weighted kernel
-    density estimate (KDE), reflected at the draws' minimum and maximum, but `marginal` keeps its
-    ECDFs. Like `marginal`, it has no variant `_from_scores`.
+    prior's, with the contraction in its box. `plotting.predictive_density` plots one dataset's
+    outcome density over the median and central interval of its replications' densities, or bars
+    of the outcomes' share per value where every outcome and replication is a whole number. The
+    densities come from scipy's weighted kernel density estimate (KDE), reflected at the sample's
+    minimum and maximum or at the plot's range where it lies further out, but `marginal` keeps its
+    ECDFs. Like `marginal`, neither density plot has a variant `_from_scores`.
 - **Why:**
   - arviz-plots 1.3.2 takes no precomputed bands, and its main removes its own. A (b, p) array
     also enters it only as an xarray `Dataset` with named dims.
@@ -250,6 +253,9 @@ importance-sampled candidate by its weights, without resampling it.
     smoothed. The ECDFs need none, and the area between them is W1, while the area between two
     densities is twice their total variation distance.
   - A narrow posterior reads as a spike over a flat prior in densities, but as a steep step in
-    ECDFs. The posterior density reflects scipy's weighted KDE at the draws' range, as ArviZ
-    corrects its bounds, since the KDE of arviz-stats 1.3.3 takes no weights. Its bandwidth is
-    scipy's default, Scott's rule on the effective number of draws.
+    ECDFs. Both density plots reflect scipy's weighted KDE at the draws' range, as ArviZ corrects
+    its bounds, since the KDE of arviz-stats 1.3.3 takes no weights. Its bandwidth is scipy's
+    default, Scott's rule on the effective number of draws.
+  - One dataset holds few outcomes, whose range ends inside the support, so a KDE reflected at
+    their own range would drop to 0 there, and the plot's range bounds it better. A KDE of 0/1
+    outcomes would smooth them into a false density.
