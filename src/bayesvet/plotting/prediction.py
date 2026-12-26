@@ -24,7 +24,7 @@ from matplotlib.axes import Axes
 from bayesvet import correctness, prediction, summaries
 from bayesvet.plotting import look
 from bayesvet.plotting.correctness import coverage_from_scores
-from bayesvet.utils import compute_ecdf, compute_kde, find_absent_in_targets
+from bayesvet.utils import compute_ecdf, compute_kde, find_absent_in_targets, refuse_invalid
 
 # =====================================================================================
 # probability integral transform
@@ -172,6 +172,10 @@ def predictive_check(
 # predictive density
 # =====================================================================================
 
+# the looks of the prior's replications and the posterior's, labeled for `legend`
+_PRIOR = {'color': look.PRIOR_COLOR, 'label': 'Prior predictive'}
+_POSTERIOR = {'color': look.POSTERIOR_COLOR, 'label': 'Posterior predictive'}
+
 
 def predictive_density(
     ax: Axes,
@@ -184,17 +188,20 @@ def predictive_density(
     """Plots one dataset's outcome density over the median and central interval of its
     replications' densities at the given `level`, weighted across the replications, and over the
     prior's unweighted replications if given. Whole-number outcomes plot as bars of their share
-    per value under the replications' shares as points.
+    per value under the replications' shares as points. Raises if an outcome is infinite or a
+    present outcome's replication is NaN or infinite.
 
     The x-range spans the outcomes and the posterior's replications, and the prior's envelope is
     cut to it.
     """
+    refuse_invalid(replications[None], outcomes[None])
     # a NaN marks an absent outcome, which is left out with its replications
-    present = ~np.isnan(outcomes)  # (n,)
+    present = ~find_absent_in_targets(outcomes)  # (n,)
+    if prior_replications is not None:
+        refuse_invalid(prior_replications[None], outcomes[None])
+        prior_replications = prior_replications[:, present]
     outcomes = outcomes[present]
     replications = replications[:, present]
-    if prior_replications is not None:
-        prior_replications = prior_replications[:, present]
     # a KDE would smooth a discrete outcome's values into a false density
     whole = np.all(outcomes % 1 == 0) and np.all(replications % 1 == 0)
     if whole:
@@ -223,8 +230,8 @@ def _plot_densities(
         look.GRID_POINTS,
     )  # (g,)
     if prior_replications is not None:
-        _plot_envelope(ax, grid, prior_replications, None, level, 'steelblue', 'Prior predictive')
-    _plot_envelope(ax, grid, replications, weights, level, 'darkgreen', 'Posterior predictive')
+        _plot_envelope(ax, grid, prior_replications, None, level, **_PRIOR)
+    _plot_envelope(ax, grid, replications, weights, level, **_POSTERIOR)
     ax.plot(grid, compute_kde(outcomes, grid), color='black', label='Outcomes', **look.LINE)
     look.style_axes(ax, 'Outcome', 'Density')
 
@@ -243,7 +250,7 @@ def _plot_envelope(
     """
     densities = np.stack([compute_kde(replication, grid) for replication in replications])
     median, lower, upper = _measure_envelope(densities, weights, level)  # (g,) each
-    ax.fill_between(grid, lower, upper, color=color, alpha=0.15, linewidth=0)
+    ax.fill_between(grid, lower, upper, color=color, **look.SHADE)
     ax.plot(grid, median, color=color, label=label, **look.LINE)
 
 
@@ -273,19 +280,8 @@ def _plot_shares(
     positions = values  # (k,)
     if prior_replications is not None:
         positions = values - _DODGE
-        _plot_points(
-            ax,
-            values,
-            values + _DODGE,
-            prior_replications,
-            None,
-            level,
-            'steelblue',
-            'Prior predictive',
-        )
-    _plot_points(
-        ax, values, positions, replications, weights, level, 'darkgreen', 'Posterior predictive'
-    )
+        _plot_points(ax, values, values + _DODGE, prior_replications, None, level, **_PRIOR)
+    _plot_points(ax, values, positions, replications, weights, level, **_POSTERIOR)
     look.style_axes(ax, 'Outcome', 'Share')
 
 
