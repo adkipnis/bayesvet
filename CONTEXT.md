@@ -56,7 +56,7 @@ An observed value of a dataset's response, which predictive draws or a pointwise
 _Avoid_: target, label
 
 **Replication**:
-A draw of a dataset's outcomes from the posterior predictive, one per posterior draw.
+A draw of a dataset's outcomes from the posterior predictive, one per posterior draw, or from the prior predictive, one per prior draw.
 
 **Absent outcome**:
 An outcome some datasets do not hold (e.g. a padded row of a smaller dataset), marked by a NaN outcome or a log-likelihood that is NaN in every draw, and left out of every score.
