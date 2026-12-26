@@ -163,7 +163,8 @@ def plot_scatter(
 
 def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
     """Sets a grid behind the data, hides the top and right spines, leaves a margin around the data
-    and labels the axes.
+    and labels the axes. A cell whose x-axis is shared with a cell below it (e.g. in `comparison`'s
+    grid) leaves out its x label, which the lower cell shows.
     """
     ax.grid(True, alpha=0.8)
     ax.set_axisbelow(True)
@@ -172,8 +173,19 @@ def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
     ax.autoscale_view()
     ax.spines['top'].set_visible(False)
     ax.spines['right'].set_visible(False)
-    ax.set_xlabel(xlabel)
+    if not _shares_x_below(ax):
+        ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)
+
+
+def _shares_x_below(ax: Axes) -> bool:
+    """Returns whether `ax` shares its x-axis with a cell in a lower row of its grid."""
+    spec = ax.get_subplotspec()
+    if spec is None:
+        return False
+    siblings = ax.get_shared_x_axes().get_siblings(ax)
+    rows = [sibling.get_subplotspec().rowspan.start for sibling in siblings]
+    return max(rows) > spec.rowspan.start
 
 
 def set_decimal_ticks(axis: Axis) -> None:

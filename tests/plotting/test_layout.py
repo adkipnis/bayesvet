@@ -55,6 +55,19 @@ def test_comparison_keeps_the_x_tick_labels_of_the_upper_rows() -> None:
     assert _read_x_tick_labels(axes[0, 0]) == _read_x_tick_labels(axes[1, 0])
 
 
+def test_a_filled_grid_labels_each_columns_x_axis_on_its_bottom_row_only() -> None:
+    """The rows of a column share their x-axis, so an upper row's x label would repeat the bottom
+    row's and take room from the cells. The tick labels stay, so a method's cell reads on its own.
+    """
+    figure, axes = plotting.comparison(METHODS, ['Recovery'])
+    ground_truth = np.random.default_rng(0).normal(size=(10, 2))  # (b, p)
+    for ax in axes[:, 0]:
+        plotting.recovery_from_scores(ax, ground_truth, ground_truth)
+    figure.canvas.draw()
+    assert [ax.get_xlabel() for ax in axes[:, 0]] == ['', 'Ground Truth']
+    assert _read_x_tick_labels(axes[0, 0]) == _read_x_tick_labels(axes[1, 0])
+
+
 def test_legend_holds_each_label_of_the_grid_once() -> None:
     """Both methods plot the same parameters, and the second leaves parameter 1 out as absent."""
     figure, axes = plotting.comparison(METHODS, ['Coverage'])

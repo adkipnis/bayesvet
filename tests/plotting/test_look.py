@@ -6,6 +6,7 @@ through matplotlib's global rcParams, so a caller's other figures keep theirs.
 from __future__ import annotations
 
 import matplotlib
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from matplotlib.axes import Axes
@@ -169,6 +170,16 @@ def test_the_box_sits_in_the_specified_corner(ax: Axes, plot, corner: str) -> No
     """No corner stays free in every cell, e.g. where a distance's steps run up both sides."""
     plot(ax, annotations={'error': 0.01}, corner=corner)
     assert _read_quarter(ax) == corner
+
+
+def test_a_grid_whose_rows_share_no_x_axis_keeps_every_x_label() -> None:
+    """Only a shared x-axis makes an upper row's label repeat the lower one's, while the rows of a
+    caller's own grid may plot different quantities.
+    """
+    _, axes = plt.subplots(2, 1)
+    for ax in axes:
+        _plot_recovery(ax)
+    assert [ax.get_xlabel() for ax in axes] == ['Ground Truth', 'Ground Truth']
 
 
 @pytest.mark.parametrize(
