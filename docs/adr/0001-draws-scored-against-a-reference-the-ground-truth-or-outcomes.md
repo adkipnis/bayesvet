@@ -219,14 +219,18 @@ importance-sampled candidate by its weights, without resampling it.
     and visualizes the scores through its variant. Its box averages the scores over the parameters
     and leaves an absent one out. `plotting.w1_distance` plots an unweighted candidate beside its
     permutation null and a weighted one beside the random-split null of the reference.
-  - `bayesvet.summaries` is public. It returns each posterior's mean, SD and central credible
-    interval, weighted or not.
+  - `bayesvet.summaries` is public. It returns each posterior's mean, SD, central credible
+    interval and contraction from its prior, weighted or not.
   - The ECDF of the predictive PITs gets no band, since the PITs of one dataset share one
     posterior and are dependent.
   - `plotting.marginal` plots one parameter's marginals in one dataset as the ECDFs of the
     candidate's and the reference's draws, in reference SDs from the reference's mean, and shades
     the area between them, which is the W1 that agreement returns. It has no variant `_from_scores`,
     since it visualizes the draws themselves.
+  - `plotting.posterior_density` plots one parameter's posterior density in one dataset over its
+    prior's, with the contraction in its box. Both densities come from scipy's weighted kernel
+    density estimate (KDE), reflected at the draws' minimum and maximum, but `marginal` keeps its
+    ECDFs. Like `marginal`, it has no variant `_from_scores`.
 - **Why:**
   - arviz-plots 1.3.2 takes no precomputed bands, and its main removes its own. A (b, p) array
     also enters it only as an xarray `Dataset` with named dims.
@@ -236,10 +240,16 @@ importance-sampled candidate by its weights, without resampling it.
     names what the variant takes, and the bare name goes to the plot that takes the draws.
   - The permutation null takes no weights, since a weighted candidate's draws are not
     exchangeable with the reference's.
-  - A recovery scatter needs the posterior means, which only a private helper returned.
+  - A recovery scatter needs the posterior means, which only a private helper returned. The
+    contraction compares a posterior with its prior and needs no ground truth, so it also
+    summarizes the posterior of a real dataset.
   - arviz-plots 1.3.2 deprecates its band on the PIT for the same reason.
   - A density of the marginals needs a kernel density estimate, but the `kde` of arviz-stats 1.3.3
     takes no weights, scipy's `gaussian_kde` corrects no boundary, and either needs a bandwidth.
     The derivative of an ECDF needs a bandwidth too, since it is a spike at each draw until it is
     smoothed. The ECDFs need none, and the area between them is W1, while the area between two
     densities is twice their total variation distance.
+  - A narrow posterior reads as a spike over a flat prior in densities, but as a steep step in
+    ECDFs. The posterior density reflects scipy's weighted KDE at the draws' range, as ArviZ
+    corrects its bounds, since the KDE of arviz-stats 1.3.3 takes no weights. Its bandwidth is
+    scipy's default, Scott's rule on the effective number of draws.
