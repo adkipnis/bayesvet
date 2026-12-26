@@ -53,23 +53,23 @@ def posterior_pit_from_scores(
     """
     present = np.flatnonzero(~np.all(np.isnan(bands.ecdf), axis=0))
     if band_labels is None:
-        columns = _find_distinct_bands(bands, present)
-        labels = [None] * len(columns)
-        palette = [look.BAND_COLORS[0]] * len(columns)
+        shown = _find_distinct_bands(bands, present)
     else:
-        columns, labels, palette = _find_widest_bands(bands, present, band_labels, band_colors)
-    shown = (bands.lower[:, columns], bands.upper[:, columns], labels, palette)
+        shown = _find_widest_bands(bands, present, band_labels, band_colors)
     look.plot_ecdf(ax, bands.grid, bands.ecdf, names, colors, delta, shown)
     look.annotate(ax, annotations, corner)
 
 
-def _find_distinct_bands(bands: correctness.Bands, present: np.ndarray) -> list[int]:
-    """Returns the first present column of each distinct band, since parameters held by equally
-    many datasets share their band.
+def _find_distinct_bands(bands: correctness.Bands, present: np.ndarray) -> list[look.Band]:
+    """Returns each distinct band once, unlabeled, since parameters held by equally many datasets
+    share their band.
     """
     edges = np.concatenate([bands.lower, bands.upper])[:, present]  # (2g, p)
     _, firsts = np.unique(edges, axis=1, return_index=True)
-    return present[np.sort(firsts)].tolist()
+    shown = []
+    for j in present[np.sort(firsts)]:
+        shown += [(bands.lower[:, j], bands.upper[:, j], None, look.BAND_COLORS[0])]
+    return shown
 
 
 def _find_widest_bands(
@@ -77,9 +77,9 @@ def _find_widest_bands(
     present: np.ndarray,
     band_labels: list[str],
     band_colors: list[str] | None,
-) -> tuple[list[int], list[str], list[str]]:
-    """Returns the column of each band label's widest band (that of its fewest datasets), the
-    label and its color, for every label that holds a present parameter.
+) -> list[look.Band]:
+    """Returns the widest band of each band label (that of its fewest datasets), labeled and in the
+    label's color, for every label that holds a present parameter.
     """
     # a label takes its color by its first appearance among all parameters, so that it keeps its
     # color in every cell of a grid, also where its parameters are absent
@@ -93,17 +93,14 @@ def _find_widest_bands(
             f'{len(distinct)} band labels need as many band_colors, got {len(palette)}'
         )
     widths = np.sum(bands.upper - bands.lower, axis=0)  # (p,)
-    columns = []
-    labels = []
-    colors = []
+    shown = []
     for label, color in zip(distinct, palette):
         members = [j for j in present if band_labels[j] == label]
         if not members:
             continue
-        columns += [members[int(np.argmax(widths[members]))]]
-        labels += [label]
-        colors += [color]
-    return columns, labels, colors
+        widest = members[int(np.argmax(widths[members]))]
+        shown += [(bands.lower[:, widest], bands.upper[:, widest], label, color)]
+    return shown
 
 
 def posterior_pit(

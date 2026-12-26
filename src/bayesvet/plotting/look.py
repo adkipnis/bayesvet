@@ -10,6 +10,7 @@ POSTERIOR_COLOR     the color of a posterior and its predictive
 PRIOR_COLOR         the color of a prior and its predictive
 BAND_COLORS         the colors of the bands, by label
 SHADE               the style of a shaded region
+Band                one band's edges, label and color
 GUIDE               the line style of an ideal method
 GRID_POINTS         the points of each density's grid
 Corner              the corners where the box of scores may sit
@@ -26,6 +27,7 @@ annotate            writes the caller's scores in a box in the specified corner
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from operator import itemgetter
 from typing import Literal
 
@@ -95,6 +97,10 @@ BAND_COLORS = ['grey', 'steelblue']
 
 # a shaded region (e.g. a band or an interval), light enough for the lines over it
 SHADE = {'alpha': 0.15, 'linewidth': 0}
+
+# a band's lower and upper edges, (g,) each, its label (None leaves it out of the legend) and its
+# color
+Band = tuple[np.ndarray, np.ndarray, str | None, str]
 
 # the dashed grey lines of an ideal method (e.g. the diagonal of perfect coverage), plotted below
 # the scores
@@ -310,12 +316,11 @@ def plot_ecdf(
     names: list[str] | None,
     colors: list[str] | None,
     delta: bool,
-    bands: tuple[np.ndarray, np.ndarray, list[str | None], list[str]] | None = None,
+    bands: Sequence[Band] = (),
 ) -> None:
-    """Plots each column of `ecdf` against the `grid` of fractional ranks, inside the `bands` if
-    given: their lower and upper edges (g, bands), and each band's label (None leaves it out of the
-    legend) and color. A dashed line marks the CDF of the uniform distribution, and `delta=True`
-    subtracts it from the curves and the bands.
+    """Plots each column of `ecdf` against the `grid` of fractional ranks, inside the `bands`.
+    A dashed line marks the CDF of the uniform distribution, and `delta=True` subtracts it from the
+    curves and the bands.
     """
     if delta:
         shift = grid  # (g,)
@@ -326,12 +331,8 @@ def plot_ecdf(
         diagonal = (0, 1)
         ylabel = 'ECDF'
     plot_lines(ax, grid, ecdf - shift[:, None], names, colors)
-    if bands is not None:
-        lower, upper, labels, band_colors = bands
-        for j in range(lower.shape[1]):
-            edges = (lower[:, j] - shift, upper[:, j] - shift)
-            color = band_colors[j]
-            ax.fill_between(grid, *edges, color=color, label=labels[j], **SHADE)
+    for lower, upper, label, color in bands:
+        ax.fill_between(grid, lower - shift, upper - shift, color=color, label=label, **SHADE)
     ax.plot((0, 1), diagonal, **GUIDE)
     ax.set_xlim(-0.02, 1.02)
     # a tick every 0.2, since a small cell's automatic ticks fall to 0 and 1 alone
