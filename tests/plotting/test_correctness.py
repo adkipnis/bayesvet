@@ -306,7 +306,7 @@ def test_recovery_from_scores_plots_the_raw_complete_pairs_unless_standardized_a
     ax: Axes,
 ) -> None:
     estimates, ground_truth = _build_recovery()
-    plotting.recovery_from_scores(ax, estimates, ground_truth, standardize=False)
+    plotting.recovery_from_scores(ax, estimates, ground_truth)
     points = _read_points(ax)
     assert list(points) == ['0', '1']
     expected = np.column_stack([ground_truth[:, 0], estimates[:, 0]])
@@ -322,7 +322,7 @@ def test_recovery_from_scores_plots_each_parameter_in_its_ground_truths_sds(ax: 
     """
     ground_truth = np.array([[1.0, np.nan], [2.0, 5.0], [3.0, np.nan], [np.nan, np.nan]])  # (b, p)
     estimates = np.array([[1.5, np.nan], [2.0, 6.0], [2.5, np.nan], [7.0, np.nan]])  # (b, p)
-    plotting.recovery_from_scores(ax, estimates, ground_truth)
+    plotting.recovery_from_scores(ax, estimates, ground_truth, standardize=True)
     points = _read_points(ax)
     assert list(points) == ['0']
     np.testing.assert_allclose(points['0'], [[-1, -0.5], [0, 0], [1, 0.5]])
@@ -389,7 +389,7 @@ def test_recovery_puts_each_parameters_points_its_nrmse_from_the_diagonal(
 ) -> None:
     """The plot shows the score its box writes, as the marginal's shaded area is its W1."""
     draws, ground_truth = _build_posteriors()
-    plotting.recovery(ax, draws, ground_truth, weights)
+    plotting.recovery(ax, draws, ground_truth, weights, standardize=True)
     nrmse = correctness.nrmse(draws, ground_truth, weights)  # (p,)
     np.testing.assert_allclose(_measure_distances(ax), nrmse)
 

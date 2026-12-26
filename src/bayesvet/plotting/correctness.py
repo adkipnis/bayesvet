@@ -183,11 +183,11 @@ def recovery_from_scores(
     names: list[str] | None = None,
     colors: list[str] | None = None,
     annotations: dict[str, float] | None = None,
-    standardize: bool = True,
+    standardize: bool = False,
     corner: look.Corner = 'upper left',
 ) -> None:
     """Plots each parameter's estimates (e.g. posterior means) against its ground truth, which a
-    perfect recovery puts on the diagonal. Unless `standardize=False`, both read in the ground
+    perfect recovery puts on the diagonal. With `standardize=True`, both read in the ground
     truth's SDs from its mean, the unit of the NRMSE, so the root mean square distance of a
     parameter's points from the diagonal is its NRMSE.
     """
@@ -217,10 +217,10 @@ def recovery(
     weights: np.ndarray | None = None,  # (b, s)
     names: list[str] | None = None,
     colors: list[str] | None = None,
-    standardize: bool = True,
+    standardize: bool = False,
 ) -> None:
     """Plots each parameter's posterior means against its ground truth, in the ground truth's SDs
-    unless `standardize=False`, with Pearson's r and the normalized root mean squared error (NRMSE)
+    if `standardize=True`, with Pearson's r and the normalized root mean squared error (NRMSE)
     averaged over the present parameters.
     """
     annotations = {
