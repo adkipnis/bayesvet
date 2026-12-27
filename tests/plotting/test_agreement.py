@@ -292,11 +292,11 @@ def test_marginal_shades_an_area_equal_to_w1(ax: Axes, weights: np.ndarray | Non
     between both ECDFs is the candidate's W1, also where they cross.
     """
     rng = np.random.default_rng(7)
-    candidate = rng.normal(0.3, 0.7, size=40)  # (s,)
-    reference = rng.normal(1.0, 2.0, size=30)  # (s',)
-    plotting.marginal(ax, candidate, reference, weights)
+    candidate = rng.normal(0.3, 0.7, size=(40, 1))  # (s, p)
+    reference = rng.normal(1.0, 2.0, size=(30, 1))  # (s', p)
+    plotting.marginal([ax], candidate, reference, weights)
     batched = None if weights is None else weights[None]
-    w1 = agreement.w1_distance(candidate[None, :, None], reference[None, :, None], batched)
+    w1 = agreement.w1_distance(candidate[None], reference[None], batched)
     np.testing.assert_allclose(_measure_shaded_area(ax), w1[0, 0])
 
 
@@ -304,9 +304,9 @@ def test_marginal_plots_both_ecdfs_in_reference_sds_from_the_reference_mean(ax: 
     """The reference's draws 2, 4 and 6 have mean 4 and SD 2, so they read -1, 0 and 1, and the
     candidate's draws 3 and 8 read -0.5 and 2, stepping up by their weights 3/4 and 1/4.
     """
-    candidate = np.array([3.0, 8.0])  # (s,)
-    reference = np.array([2.0, 4.0, 6.0])  # (s',)
-    plotting.marginal(ax, candidate, reference, np.array([3.0, 1.0]))
+    candidate = np.array([[3.0], [8.0]])  # (s, p)
+    reference = np.array([[2.0], [4.0], [6.0]])  # (s', p)
+    plotting.marginal([ax], candidate, reference, np.array([3.0, 1.0]))
     steps = _read_steps(ax)
     expected = np.array([[-0.5, 0], [-0.5, 0.75], [2, 1]])
     np.testing.assert_allclose(steps['Candidate'], expected)
@@ -320,7 +320,7 @@ def test_marginal_plots_the_candidate_in_dark_green_and_the_reference_dashed_in_
     """MetaBeta's colors of the marginals, and a dashed reference keeps the line of a candidate
     in agreement visible below it.
     """
-    plotting.marginal(ax, np.array([0.0, 1.0]), np.array([0.5, 1.5]))
+    plotting.marginal([ax], np.array([[0.0], [1.0]]), np.array([[0.5], [1.5]]))
     candidate, reference = ax.get_lines()
     assert same_color(candidate.get_color(), 'darkgreen')
     assert same_color(reference.get_color(), 'darkgoldenrod')
@@ -329,7 +329,7 @@ def test_marginal_plots_the_candidate_in_dark_green_and_the_reference_dashed_in_
 
 def test_marginal_names_the_draws_on_its_axes(ax: Axes) -> None:
     """A reader never mistakes the ECDF over one dataset's draws for one over the datasets."""
-    plotting.marginal(ax, np.array([0.0, 1.0]), np.array([0.5, 1.5]))
+    plotting.marginal([ax], np.array([[0.0], [1.0]]), np.array([[0.5], [1.5]]))
     assert ax.get_xlabel() == 'Standardized draw'
     assert ax.get_ylabel() == 'ECDF over draws'
 
@@ -343,7 +343,7 @@ def test_marginal_writes_the_scores_that_a_batch_gives_its_dataset_and_parameter
     """
     candidate, reference = _build_samples()
     dataset_weights = None if weights is None else weights[4]  # (s,)
-    plotting.marginal(ax, candidate[4, :, 1], reference[4, :, 1], dataset_weights)
+    plotting.marginal([ax], candidate[4][:, [1]], reference[4][:, [1]], dataset_weights)
     w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
     pit_distance = agreement.pit_distance(candidate, reference, weights)  # (b, p)
     (box,) = ax.texts
@@ -351,6 +351,34 @@ def test_marginal_writes_the_scores_that_a_batch_gives_its_dataset_and_parameter
     x, y = box.get_position()
     assert x > 0.5
     assert y < 0.5
+
+
+def test_marginal_plots_each_parameter_in_its_own_axes_as_a_one_cell_row_does(
+    create_axes: Callable[[int], list[Axes]],
+    assert_same_plot: Callable[[Axes, Axes], None],
+) -> None:
+    """A caller fills one row of a grid in one call, one cell per parameter."""
+    candidate, reference = _build_samples()
+    axes = create_axes(3)
+    plotting.marginal(axes, candidate[4], reference[4])
+    for j, ax in enumerate(axes):
+        expected = create_axes(1)
+        plotting.marginal(expected, candidate[4][:, [j]], reference[4][:, [j]])
+        assert_same_plot(ax, expected[0])
+
+
+def test_marginal_leaves_the_axes_of_an_absent_parameter_empty(
+    create_axes: Callable[[int], list[Axes]],
+) -> None:
+    """A padded dataset marks a parameter it lacks by NaN draws in both samples."""
+    candidate, reference = _build_samples()
+    candidate[4, :, 1] = np.nan
+    reference[4, :, 1] = np.nan
+    axes = create_axes(3)
+    plotting.marginal(axes, candidate[4], reference[4])
+    assert not axes[1].get_lines()
+    assert not axes[1].texts
+    assert [line.get_label() for line in axes[2].get_lines()] == ['Candidate', 'Reference']
 
 
 # =====================================================================================
