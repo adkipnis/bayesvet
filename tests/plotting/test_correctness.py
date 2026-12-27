@@ -407,12 +407,12 @@ def test_recovery_puts_each_parameters_points_its_nrmse_from_the_diagonal(
 
 
 def _build_density() -> tuple[np.ndarray, np.ndarray]:
-    """One parameter's 400 posterior draws around 1 with SD 0.5, and 600 draws of its N(0, 2²)
+    """One parameter's 400 posterior draws around 1 with SD 0.5, and 400 draws of its N(0, 2²)
     prior.
     """
     rng = np.random.default_rng(14)
-    draws = rng.normal(1.0, 0.5, size=400)  # (s,)
-    prior = rng.normal(0.0, 2.0, size=600)  # (s'',)
+    draws = rng.normal(1.0, 0.5, size=(400, 1))  # (s, p)
+    prior = rng.normal(0.0, 2.0, size=(400, 1))  # (s, p)
     return draws, prior
 
 
@@ -428,40 +428,55 @@ def test_posterior_density_writes_the_contraction_of_its_draws_against_the_unwei
 ) -> None:
     """The weights belong to the posterior's draws, so the prior's variance is that of its draws."""
     draws, prior = _build_density()
-    plotting.posterior_density(ax, draws, prior, weights=weights)
-    prior_variances = np.array([prior.var(ddof=1)])  # (p,)
-    contraction = summaries.measure_contraction(draws[:, None], prior_variances, weights)  # (p,)
+    plotting.posterior_density([ax], draws, prior, weights=weights)
+    prior_variances = prior.var(axis=0, ddof=1)  # (p,)
+    contraction = summaries.measure_contraction(draws, prior_variances, weights)  # (p,)
     (box,) = ax.texts
-    assert box.get_text() == f'contraction = {contraction[0]:.3f}'
+    assert box.get_text() == f'contr. = {contraction[0]:.3f}'
 
 
-def test_posterior_density_caps_a_wide_prior_at_40_posterior_sds_and_shows_the_ground_truth(
+def test_posterior_density_caps_a_wide_prior_at_12_posterior_sds_and_shows_the_ground_truth(
     ax: Axes,
 ) -> None:
-    """On a vague prior's range, the posterior would shrink to a spike too thin to see. A ground
-    truth beyond the cap still shows, as a line at its value.
+    """On a vague prior's range, the posterior would shrink to a spike too thin to see, so the
+    x-range spans the prior only within the cap, while its line spans all its draws. A ground truth
+    beyond the cap still shows, as a line at its value.
     """
     draws, _ = _build_density()
-    prior = np.random.default_rng(16).normal(0.0, 1000.0, size=600)  # (s'',)
+    prior = np.random.default_rng(16).normal(0.0, 1000.0, size=(400, 1))  # (s, p)
     mean = draws.mean()
     sd = draws.std(ddof=1)
-    ground_truth = mean + 60 * sd
-    plotting.posterior_density(ax, draws, prior, ground_truth)
+    ground_truth = mean + 20 * sd
+    plotting.posterior_density([ax], draws, prior, np.array([ground_truth]))
+    np.testing.assert_allclose(ax.dataLim.intervalx, [mean - 12 * sd, ground_truth])
     ends = _read_lines(ax)['Prior'][[0, -1], 0]
-    np.testing.assert_allclose(ends, [mean - 40 * sd, mean + 40 * sd])
+    np.testing.assert_allclose(ends, [prior.min(), prior.max()])
     (guide,) = [line for line in ax.get_lines() if line.get_label().startswith('_')]
     np.testing.assert_allclose(guide.get_xdata(), [ground_truth, ground_truth])
-    assert ax.get_xlim()[1] >= ground_truth
 
 
-def test_posterior_density_plots_the_posterior_in_dark_green_over_the_prior_in_steelblue(
+def test_posterior_density_spans_a_narrow_posteriors_prior_across_a_shared_column() -> None:
+    """A narrow posterior's cap ends inside the x-range of a wider posterior that shares its
+    column, where its prior would end abruptly.
+    """
+    rng = np.random.default_rng(18)
+    prior = rng.normal(0.0, 1.0, size=(400, 1))  # (s, p)
+    _, axes = plotting.comparison(['Narrow', 'Wide'], ['Posterior density'])
+    plotting.posterior_density(axes[0], rng.normal(0.0, 0.05, size=(400, 1)), prior)
+    plotting.posterior_density(axes[1], rng.normal(0.0, 0.5, size=(400, 1)), prior)
+    for ax in axes[:, 0]:
+        ends = _read_lines(ax)['Prior'][[0, -1], 0]
+        np.testing.assert_allclose(ends, [prior.min(), prior.max()])
+
+
+def test_posterior_density_plots_the_posterior_in_dark_green_over_the_prior_in_grey(
     ax: Axes,
 ) -> None:
     """The posterior keeps the marginal's dark green, and both lines are labeled for `legend`."""
-    plotting.posterior_density(ax, *_build_density())
+    plotting.posterior_density([ax], *_build_density())
     lines = {line.get_label(): line for line in ax.get_lines()}
     assert same_color(lines['Posterior'].get_color(), 'darkgreen')
-    assert same_color(lines['Prior'].get_color(), 'steelblue')
+    assert same_color(lines['Prior'].get_color(), 'darkgrey')
 
 
 def test_posterior_density_without_a_prior_plots_the_posterior_alone_without_a_box(
@@ -469,7 +484,7 @@ def test_posterior_density_without_a_prior_plots_the_posterior_alone_without_a_b
 ) -> None:
     """A real dataset may come without prior draws, and the contraction needs them."""
     draws, _ = _build_density()
-    plotting.posterior_density(ax, draws)
+    plotting.posterior_density([ax], draws)
     assert list(_read_lines(ax)) == ['Posterior']
     assert not ax.texts
 
@@ -480,18 +495,86 @@ def test_posterior_density_plots_the_kde_of_the_weighted_draws(
 ) -> None:
     """An importance-weighted posterior is plotted as it scores."""
     draws, prior = _build_density()
-    plotting.posterior_density(ax, draws, prior, weights=weights)
+    plotting.posterior_density([ax], draws, prior, weights=weights)
     posterior = _read_lines(ax)['Posterior']
-    expected = utils.compute_kde(draws, posterior[:, 0], weights)  # (g,)
+    expected = utils.compute_kde(draws[:, 0], posterior[:, 0], weights)  # (g,)
     np.testing.assert_allclose(posterior[:, 1], expected)
+
+
+def _build_densities() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """One dataset's 400 posterior draws of 3 parameters, as many draws of their priors, wider
+    for each later parameter, and their ground truth.
+    """
+    rng = np.random.default_rng(19)
+    draws = rng.normal([1.0, -1.0, 0.0], [0.5, 0.2, 0.1], size=(400, 3))  # (s, p)
+    prior = rng.normal(0.0, [1.0, 2.0, 4.0], size=(400, 3))  # (s, p)
+    ground_truth = np.array([1.2, -0.9, 0.1])  # (p,)
+    return draws, prior, ground_truth
+
+
+def test_posterior_density_plots_each_parameter_in_its_own_axes_as_a_one_cell_row_does(
+    create_axes: Callable[[int], list[Axes]],
+    assert_same_plot: Callable[[Axes, Axes], None],
+) -> None:
+    """A caller fills one row of a grid in one call, one cell per parameter."""
+    draws, prior, ground_truth = _build_densities()
+    axes = create_axes(3)
+    plotting.posterior_density(axes, draws, prior, ground_truth)
+    for j, ax in enumerate(axes):
+        expected = create_axes(1)
+        plotting.posterior_density(expected, draws[:, [j]], prior[:, [j]], ground_truth[[j]])
+        assert_same_plot(ax, expected[0])
+
+
+def test_posterior_density_leaves_the_axes_of_an_absent_parameter_empty(
+    create_axes: Callable[[int], list[Axes]],
+) -> None:
+    """A padded dataset marks a parameter it lacks by NaN draws, and its prior and ground truth may
+    hold anything.
+    """
+    draws, prior, ground_truth = _build_densities()
+    draws[:, 1] = np.nan
+    ground_truth[1] = np.nan
+    axes = create_axes(3)
+    plotting.posterior_density(axes, draws, prior, ground_truth)
+    assert not axes[1].get_lines()
+    assert not axes[1].texts
+    assert list(_read_lines(axes[2])) == ['Prior', 'Posterior']
 
 
 def test_posterior_density_plots_both_densities_on_one_y_axis(ax: Axes) -> None:
     """A second y-axis would scale each density to its own height, and a narrow posterior would no
     longer read as a spike over a flat prior.
     """
-    plotting.posterior_density(ax, *_build_density())
+    plotting.posterior_density([ax], *_build_density())
     assert ax.figure.axes == [ax]
+
+
+def _measure_heights(ax: Axes) -> tuple[float, float]:
+    """The highest density and the bottom of the box of scores, as shares of the cell's height."""
+    renderer = ax.figure.canvas.get_renderer()
+    (box,) = [text for text in ax.texts if text.get_bbox_patch() is not None]
+    corners = box.get_bbox_patch().get_window_extent(renderer)
+    bottom = ax.transAxes.inverted().transform(corners)[0, 1]
+    peak = max(points[:, 1].max() for points in _read_lines(ax).values())
+    low, high = ax.get_ylim()
+    return (peak - low) / (high - low), bottom
+
+
+def test_posterior_density_keeps_a_spike_below_the_box_in_a_shared_column() -> None:
+    """A spike under a vague prior reaches the top of its cell, where the box would hide it. The
+    spike's cell is filled first, so that a wider posterior filled after it cannot take back the
+    room above the spike.
+    """
+    rng = np.random.default_rng(17)
+    prior = rng.normal(0.0, 1.0, size=(400, 1))  # (s, p)
+    figure, axes = plotting.comparison(['Spike', 'Wide'], ['Posterior density'])
+    plotting.posterior_density(axes[0], rng.normal(0.0, 0.01, size=(400, 1)), prior)
+    plotting.posterior_density(axes[1], rng.normal(0.0, 0.5, size=(400, 1)), prior)
+    figure.canvas.draw()
+    for ax in axes[:, 0]:
+        peak, bottom = _measure_heights(ax)
+        assert peak < bottom
 
 
 # =====================================================================================
