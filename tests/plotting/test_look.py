@@ -136,7 +136,9 @@ GIVEN = ['#000000', '#aa0000', '#00aa00', '#0000aa']
 # the colors a call passes and those of the four columns
 COLORS = [
     pytest.param({}, TAB10, id='the palette, so a parameter keeps one color in every cell'),
-    pytest.param({'colors': GIVEN}, GIVEN, id='the colors given, e.g. β_k and α_k in one hue'),
+    pytest.param(
+        {'colors': GIVEN}, GIVEN, id='the colors given, e.g. one hue for related parameters'
+    ),
 ]
 
 
