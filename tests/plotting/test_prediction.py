@@ -163,22 +163,15 @@ def _build_check() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return observed, lower, upper
 
 
-def test_predictive_check_from_scores_plots_each_interval_and_observed_value_sorted_by_the_observed(
+def test_predictive_check_from_scores_plots_each_interval_and_observed_value_sorted_and_marked(
     ax: Axes,
 ) -> None:
-    """Sorted by the observed value, the datasets come in the order 1, 2, 0, 3."""
+    """Sorted by the observed value, the datasets come in the order 1, 2, 0, 3. A value on its
+    interval's edge counts as inside, as in prediction's coverage.
+    """
     plotting.predictive_check_from_scores(ax, *_build_check())
     expected = [[0, 0.0, 2.0], [1, 2.5, 3.5], [2, 2.5, 4.0], [3, 4.0, 5.0]]
     np.testing.assert_array_equal(_read_intervals(ax), expected)
-    expected = [[0, 1.0], [1, 2.0], [2, 3.0], [3, 5.0]]
-    np.testing.assert_array_equal(_read_observed(ax), expected)
-
-
-def test_predictive_check_from_scores_marks_the_values_outside_and_counts_an_edge_inside(
-    ax: Axes,
-) -> None:
-    """A value on its interval's edge counts as inside, as in prediction's coverage."""
-    plotting.predictive_check_from_scores(ax, *_build_check())
     points = _read_points(ax)
     np.testing.assert_array_equal(points['Inside'], [[0, 1.0], [2, 3.0], [3, 5.0]])
     np.testing.assert_array_equal(points['Outside'], [[1, 2.0]])
