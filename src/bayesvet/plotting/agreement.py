@@ -13,17 +13,19 @@ location_scale_from_scores   plots each parameter's sigma ratio against its bias
 location_scale               scores and plots each parameter's sigma ratio against its bias
 distance_from_scores         plots the ECDF of each parameter's distances, beside their null
 w1_distance                  scores and plots the ECDF of each parameter's W1, beside its null
-marginal                     scores and plots the ECDFs of one parameter's draws in one dataset
+marginal                     scores and plots the ECDFs of each parameter's draws in one dataset
 """
 
 from __future__ import annotations
+
+from collections.abc import Sequence
 
 import numpy as np
 from matplotlib.axes import Axes
 
 from bayesvet import agreement, nulls, summaries
 from bayesvet.plotting import look
-from bayesvet.utils import normalize_weights
+from bayesvet.utils import find_absent_in_draws, normalize_weights
 
 # =====================================================================================
 # bias and sigma ratio
@@ -58,6 +60,7 @@ def location_scale(
     weights: np.ndarray | None = None,  # (b, s), of the candidate's draws
     names: list[str] | None = None,
     colors: list[str] | None = None,
+    show_scores: bool = True,
 ) -> None:
     """Plots each parameter's sigma ratio against its bias, with both medians over the datasets
     averaged over the present parameters.
@@ -68,6 +71,8 @@ def location_scale(
         'bias': _average_medians(bias),
         'sigma ratio': _average_medians(sigma_ratio),
     }
+    if not show_scores:
+        annotations = None
     location_scale_from_scores(ax, bias, sigma_ratio, names, colors, annotations)
 
 
@@ -112,6 +117,7 @@ def w1_distance(
     weights: np.ndarray | None = None,  # (b, s), of the candidate's draws
     names: list[str] | None = None,
     colors: list[str] | None = None,
+    show_scores: bool = True,
 ) -> None:
     """Plots the ECDF of each parameter's W1 over the datasets beside its null, with the median W1
     over the datasets averaged over the present parameters.
@@ -134,6 +140,8 @@ def w1_distance(
         w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
         null = nulls.random_split_null(agreement.w1_distance, reference, rng)  # (b, p)
         annotations = {'W1': _average_medians(w1)}
+    if not show_scores:
+        annotations = None
     # the box names the metric, so the x-axis reads the default 'Distance'
     distance_from_scores(ax, w1, null, names, colors, annotations, corner='lower right')
 
@@ -144,26 +152,29 @@ def w1_distance(
 
 
 def marginal(
-    ax: Axes,
-    candidate: np.ndarray,  # (s,)
-    reference: np.ndarray,  # (s',)
+    axes: Sequence[Axes],
+    candidate: np.ndarray,  # (s, p)
+    reference: np.ndarray,  # (s', p)
     weights: np.ndarray | None = None,  # (s,), of the candidate's draws
+    show_scores: bool = True,
 ) -> None:
-    """Plots the ECDFs of one parameter's draws in one dataset, the candidate's weighted if given,
-    and shades the area between them, which is the candidate's W1. Its box holds the W1 and the
-    PIT distance.
+    """Plots the ECDFs of each parameter's draws in one dataset, one parameter per Axes, the
+    candidate's weighted if given, and shades the area between them, which is the candidate's W1.
+    Its box holds the W1 and the PIT distance. An absent parameter's Axes stays empty.
     """
-    # the scores take a batch of one dataset and one parameter
-    batched_candidate = candidate[None, :, None]  # (1, s, 1)
-    batched_reference = reference[None, :, None]  # (1, s', 1)
+    # the scores take a batch of one dataset
     batched_weights = None if weights is None else weights[None]  # (1, s)
-    w1 = agreement.w1_distance(batched_candidate, batched_reference, batched_weights)  # (1, 1)
+    w1 = agreement.w1_distance(candidate[None], reference[None], batched_weights)  # (1, p)
     pit_distance = agreement.pit_distance(
-        batched_candidate, batched_reference, batched_weights
-    )  # (1, 1)
-    annotations = {'W1': float(w1[0, 0]), 'PIT Δ': float(pit_distance[0, 0])}
-    _plot_marginal(ax, candidate, reference, weights)
-    look.annotate(ax, annotations, 'lower right')
+        candidate[None], reference[None], batched_weights
+    )  # (1, p)
+    absent = find_absent_in_draws(reference[None])[0]  # (p,)
+    for j in np.flatnonzero(~absent):
+        _plot_marginal(axes[j], candidate[:, j], reference[:, j], weights)
+        annotations = {'W1': float(w1[0, j]), 'PIT Δ': float(pit_distance[0, j])}
+        if not show_scores:
+            annotations = None
+        look.annotate(axes[j], annotations, 'lower right')
 
 
 def _plot_marginal(
