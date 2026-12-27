@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import warnings
 from pathlib import Path
 
 import numpy as np
@@ -51,12 +50,15 @@ def test_samples_disjoint_on_every_parameter_score_a_c2st_of_1(
     assert joint.c2st(candidate, reference, rng, classifier=classifier).tolist() == [1.0]
 
 
+@pytest.mark.filterwarnings('error')
 @pytest.mark.parametrize('classifier', CLASSIFIERS)
-def test_two_samples_of_one_distribution_score_a_c2st_near_half(
+def test_two_samples_of_one_distribution_score_a_c2st_near_half_without_a_warning(
     classifier: joint.Classifier,
 ) -> None:
     """Chance stays at 0.5 at unequal sizes,
     since the AUC compares each reference draw with each candidate draw.
+    On 250 draws, the MLP stops at its cap of 200 epochs in every fold,
+    which is the tuned setting and no failure to converge.
     """
     rng = np.random.default_rng(1)
     candidate = rng.standard_normal((1, 150, 3))  # (b, s, p)
@@ -83,28 +85,21 @@ def test_one_generator_seed_gives_one_c2st() -> None:
     assert first == again != other
 
 
-EQUAL_WEIGHTS = [
-    pytest.param(1.0, id='all ones'),
-    pytest.param(0.1, id='all 0.1, whose mean differs from 0.1 by roundoff'),
-]
-
-
 @pytest.mark.parametrize('classifier', CLASSIFIERS)
-@pytest.mark.parametrize('weight', EQUAL_WEIGHTS)
-def test_equal_weights_reproduce_the_unweighted_c2st(
-    weight: float, classifier: joint.Classifier
-) -> None:
+def test_equal_weights_reproduce_the_unweighted_c2st(classifier: joint.Classifier) -> None:
     """A caller need not branch on whether its method weights its draws.
-    The forest draws another bootstrap once it gets weights, so equal weights must not reach it.
+    The forest draws another bootstrap once it gets weights, so equal weights must not reach it,
+    neither all ones nor all 0.1, whose mean differs from 0.1 by roundoff.
     The sizes differ, so the perceptron weighs each sample by the inverse of its size.
     """
     rng = np.random.default_rng(9)
     candidate = rng.standard_normal((1, 60, 2))  # (b, s, p)
     reference = rng.standard_normal((1, 40, 2)) + 0.5  # (b, s', p)
-    weights = np.full((1, 60), weight)  # (b, s)
-    weighted = joint.c2st(candidate, reference, np.random.default_rng(10), weights, classifier)
     unweighted = joint.c2st(candidate, reference, np.random.default_rng(10), classifier=classifier)
-    assert weighted.tolist() == unweighted.tolist()
+    for weight in [1.0, 0.1]:
+        weights = np.full((1, 60), weight)  # (b, s)
+        weighted = joint.c2st(candidate, reference, np.random.default_rng(10), weights, classifier)
+        assert weighted.tolist() == unweighted.tolist()
 
 
 @pytest.mark.parametrize('classifier', CLASSIFIERS)
@@ -217,18 +212,6 @@ def test_c2st_returns_its_stored_numbers_on_the_posteriors(
         stored['draws'][:datasets], stored['reference'][:datasets], rng, weights, **arguments
     )
     np.testing.assert_allclose(aucs, expected, rtol=0, atol=tolerance)
-
-
-def test_the_mlps_c2st_warns_about_nothing() -> None:
-    """On 250 draws, the MLP stops at its cap of 200 epochs in every fold,
-    which is the tuned setting and no failure to converge.
-    """
-    rng = np.random.default_rng(1)
-    candidate = rng.standard_normal((1, 150, 3))  # (b, s, p)
-    reference = rng.standard_normal((1, 100, 3))  # (b, s', p)
-    with warnings.catch_warnings():
-        warnings.simplefilter('error')
-        joint.c2st(candidate, reference, rng, classifier='mlp')
 
 
 # a candidate and a reference of 10 draws of 2 parameters, which each refusal spoils one way
