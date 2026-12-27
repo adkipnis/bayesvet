@@ -33,7 +33,7 @@ from bayesvet.utils import (
     compute_kde,
     find_absent_in_draws,
     find_absent_in_targets,
-    measure_dataset_moments,
+    measure_batch_moments,
 )
 
 # =====================================================================================
@@ -205,7 +205,7 @@ def recovery_from_scores(
     parameter's points from the diagonal is its NRMSE.
     """
     if standardize:
-        means, sds = measure_dataset_moments(ground_truth)  # (p,) each
+        means, sds = measure_batch_moments(ground_truth)  # (p,) each
         estimates = (estimates - means) / sds  # (b, p)
         ground_truth = (ground_truth - means) / sds  # (b, p)
     look.plot_scatter(ax, ground_truth, estimates, names, colors)

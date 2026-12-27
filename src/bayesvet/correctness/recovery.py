@@ -18,7 +18,7 @@ from __future__ import annotations
 import numpy as np
 
 from bayesvet.summaries import measure_mean, measure_moments
-from bayesvet.utils import correlate, find_absent_in_targets, measure_dataset_moments
+from bayesvet.utils import correlate, find_absent_in_targets, measure_batch_moments
 
 # =====================================================================================
 # scores across datasets
@@ -69,7 +69,7 @@ def nrmse(
     and N the datasets that hold the parameter.
     """
     root_mean_square = rmse(draws, ground_truth, weights)  # (p,)
-    _, truth_sds = measure_dataset_moments(ground_truth)  # (p,)
+    _, truth_sds = measure_batch_moments(ground_truth)  # (p,)
     return root_mean_square / truth_sds  # (p,)
 
 

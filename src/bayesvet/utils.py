@@ -9,7 +9,7 @@ split_chunks             splits datasets, parameters or outcomes into chunks of 
 normalize_weights        divides each posterior's weights by their sum
 log_normalize_weights    takes the log of each posterior's normalized weights
 correlate                returns Pearson's r over the datasets where neither value is NaN
-measure_dataset_moments  returns each column's mean and SD over the datasets that hold it
+measure_batch_moments    returns each column's mean and SD over the datasets that hold it
 find_absent_in_targets   finds the absent parameters or outcomes and raises on an infinite one
 find_absent_in_draws     finds the absent parameters, where every draw is NaN
 refuse_non_finite        raises on a present parameter's non-finite sum over draws
@@ -106,23 +106,22 @@ def correlate(
     return correlations  # (p,)
 
 
-def measure_dataset_moments(
+def measure_batch_moments(
     values: np.ndarray,  # (b, p)
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Returns each column's mean and SD (with ddof=1) over the datasets that hold it, both NaN
-    for a column that fewer than 2 datasets hold.
+    """Returns each column's mean and SD (with ddof=1) over the datasets that hold it,
+    both NaN for a column that fewer than 2 datasets hold.
     """
-    datasets = np.count_nonzero(~np.isnan(values), axis=0)  # (p,)
+    datasets_per_parameter = np.count_nonzero(~np.isnan(values), axis=0)  # (p,)
     # the SD with ddof=1 needs at least 2 datasets (numpy warns otherwise)
-    spread = datasets >= 2  # (p,)
+    valid = datasets_per_parameter >= 2  # (p,)
     means = np.full(values.shape[1], np.nan)  # (p,)
     sds = np.full(values.shape[1], np.nan)  # (p,)
-    # compress, unlike boolean indexing, copies in C order, which keeps the order of the sums and
-    # thus their last bit
-    held = values.compress(spread, axis=1)  # (b, p held by 2 datasets or more)
-    means[spread] = np.nanmean(held, axis=0)
-    sds[spread] = np.nanstd(held, axis=0, ddof=1)
-    return means, sds  # (p,) each
+    # compress copies in C order, such that sums keep their last bit
+    held = values.compress(valid, axis=1)  # (b, valid)
+    means[valid] = np.nanmean(held, axis=0)
+    sds[valid] = np.nanstd(held, axis=0, ddof=1)
+    return means, sds  # (p,), (p,)
 
 
 # =====================================================================================
@@ -254,18 +253,19 @@ def compute_kde(
     grid: np.ndarray,  # (g,)
     weights: np.ndarray | None = None,  # (s,)
 ) -> np.ndarray:
-    """Returns the weighted kernel density estimate (KDE) of the values at each point of the grid,
-    reflected at the values' minimum and maximum, or at the grid's where they lie further out.
-    A sample piled at a bound (e.g. a scale near 0) thus shows no dip and no tail beyond it.
-    Its bandwidth is scipy's default, Scott's rule on the effective number of values.
+    """Returns the weighted kernel density estimate (KDE) of the values at each grid point.
+    It reflects the kernels at each end of the range across `values` or `grid`,
+    whichever lies further out. This way, a sample piled at a bound (e.g. a scale near 0)
+    neither dips at that bound, nor does it have a tail beyond it.
+
+    Based on `kde_convolution` in
+    https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/density.py
     """
     normalized = normalize_weights(weights, values.shape)  # (s,)
     kde = gaussian_kde(values, weights=normalized)
-    # a few values (e.g. one dataset's outcomes) span less than the support, which the grid's
-    # range then bounds better than theirs
+    # a few values (e.g. one dataset's outcomes) span less than their support,
+    # but a wider grid gets closer to such ends
     lowest = min(values.min(), grid.min())
     highest = max(values.max(), grid.max())
-    # add the density each kernel spills beyond an end, mirrored back inside, as ArviZ mirrors its
-    # binned values at both ends (`kde_convolution`, arviz-stats 1.3.3):
-    # https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/density.py
+    # fold the density back inside at the ends
     return kde(grid) + kde(2 * lowest - grid) + kde(2 * highest - grid)  # (g,)
