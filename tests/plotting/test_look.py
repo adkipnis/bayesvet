@@ -6,6 +6,7 @@ through matplotlib's global rcParams, so a caller's other figures keep theirs.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 import matplotlib
 import matplotlib.pyplot as plt
@@ -63,25 +64,27 @@ def _plot_distance(ax: Axes, **options) -> None:
     plotting.distance_from_scores(ax, distances, **options)
 
 
-def _plot_marginal(ax: Axes) -> None:
+def _plot_marginal(ax: Axes, **options) -> None:
     """One parameter of a candidate in agreement with its reference, which takes no names and
     places its own box.
     """
     rng = np.random.default_rng(6)
-    plotting.marginal(ax, rng.normal(size=50), rng.normal(size=50))
+    plotting.marginal([ax], rng.normal(size=(50, 1)), rng.normal(size=(50, 1)), **options)
 
 
-def _plot_posterior_density(ax: Axes) -> None:
+def _plot_posterior_density(ax: Axes, **options) -> None:
     """One parameter's posterior over its prior, with its ground truth and its box."""
     rng = np.random.default_rng(7)
-    plotting.posterior_density(ax, rng.normal(1.0, 0.5, size=50), rng.normal(size=50), 1.2)
+    draws = rng.normal(1.0, 0.5, size=(50, 1))  # (s, p)
+    prior = rng.normal(size=(50, 1))  # (s, p)
+    plotting.posterior_density([ax], draws, prior, np.array([1.2]), **options)
 
 
 def _plot_predictive_density(ax: Axes) -> None:
     """One dataset's outcomes over its replications and the prior's."""
     rng = np.random.default_rng(8)
     replications = rng.normal(size=(20, 30))  # (s, n)
-    prior_replications = rng.normal(0.0, 2.0, size=(20, 30))  # (s'', n)
+    prior_replications = rng.normal(0.0, 2.0, size=(20, 30))  # (s, n)
     plotting.predictive_density(
         ax, replications, rng.normal(size=30), prior_replications=prior_replications
     )
@@ -162,6 +165,78 @@ def test_the_annotations_are_written_with_their_values(ax: Axes, plot) -> None:
 def test_no_annotations_write_no_text(ax: Axes, plot) -> None:
     plot(ax)
     assert not ax.texts
+
+
+# =====================================================================================
+# the plots that score the draws
+# =====================================================================================
+# each scores the draws of two parameters in ten datasets, or their replications, for its box
+
+
+def _build_draws() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The ground truth, a posterior around it and a reference."""
+    rng = np.random.default_rng(9)
+    ground_truth = rng.normal(size=(10, 2))  # (b, p)
+    draws = ground_truth[:, None] + rng.normal(size=(10, 40, 2))  # (b, s, p)
+    reference = ground_truth[:, None] + rng.normal(size=(10, 50, 2))  # (b, s', p)
+    return ground_truth, draws, reference
+
+
+def _score_recovery(ax: Axes, **options) -> None:
+    ground_truth, draws, _ = _build_draws()
+    plotting.recovery(ax, draws, ground_truth, **options)
+
+
+def _score_posterior_coverage(ax: Axes, **options) -> None:
+    ground_truth, draws, _ = _build_draws()
+    plotting.posterior_coverage(ax, draws, ground_truth, **options)
+
+
+def _score_location_scale(ax: Axes, **options) -> None:
+    _, draws, reference = _build_draws()
+    plotting.location_scale(ax, draws, reference, **options)
+
+
+def _score_w1_distance(ax: Axes, **options) -> None:
+    _, draws, reference = _build_draws()
+    plotting.w1_distance(ax, draws, reference, np.random.default_rng(10), **options)
+
+
+def _score_predictive_coverage(ax: Axes, **options) -> None:
+    """The draws stand in for replications of two outcomes."""
+    ground_truth, draws, _ = _build_draws()
+    plotting.predictive_coverage(ax, draws, ground_truth, np.random.default_rng(11), **options)
+
+
+def _score_predictive_check(ax: Axes, **options) -> None:
+    """The SD of each replication of the two outcomes."""
+    ground_truth, draws, _ = _build_draws()
+    replicated = draws.std(axis=2)  # (b, s)
+    plotting.predictive_check(ax, replicated, ground_truth.std(axis=1), **options)
+
+
+BOXED = [
+    pytest.param(_score_recovery, id='recovery'),
+    pytest.param(_score_posterior_coverage, id='posterior_coverage'),
+    pytest.param(_plot_posterior_density, id='posterior_density'),
+    pytest.param(_score_location_scale, id='location_scale'),
+    pytest.param(_score_w1_distance, id='w1_distance'),
+    pytest.param(_plot_marginal, id='marginal'),
+    pytest.param(_score_predictive_coverage, id='predictive_coverage'),
+    pytest.param(_score_predictive_check, id='predictive_check'),
+]
+
+
+@pytest.mark.parametrize('plot', BOXED)
+def test_each_plot_that_scores_the_draws_writes_its_box_unless_told_not_to(
+    create_axes: Callable[[int], list[Axes]], plot
+) -> None:
+    """A caller who reads the scores elsewhere (e.g. in a table) wants a clean cell."""
+    shown, hidden = create_axes(2)
+    plot(shown)
+    plot(hidden, show_scores=False)
+    assert len(shown.texts) == 1
+    assert not hidden.texts
 
 
 def _read_quarter(ax: Axes) -> str:
