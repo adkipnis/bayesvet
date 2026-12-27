@@ -362,9 +362,9 @@ Each module owns one part of the scores, and its docstring states the decisions 
 
 ### Arrays and tensors
 
-- **Shape letters:** beside the shared letters, `s'` counts a reference's draws, `s''` a prior's
-  and `g` the points of a line's grid (e.g. the bands' grid). Any other count takes a short name
-  (e.g. `levels`, `sims`, `stats`).
+- **Shape letters:** beside the shared letters, `s'` counts a reference's draws and `g` the points
+  of a line's grid (e.g. the bands' grid). Any other count takes a short name (e.g. `levels`,
+  `sims`, `stats`).
 - **Input shapes:** commented on the line of each array parameter of a public function, one
   parameter per line.
 
