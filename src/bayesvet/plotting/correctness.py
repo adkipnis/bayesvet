@@ -15,18 +15,26 @@ coverage_from_scores        plots each parameter's coverage against the levels
 posterior_coverage          scores and plots each parameter's coverage at the reported levels
 recovery_from_scores        plots each parameter's estimates against its ground truth
 recovery                    scores and plots each parameter's means against its ground truth
-posterior_density           plots one parameter's posterior density in one dataset over its prior's
+posterior_density           plots each parameter's posterior density in one dataset over its prior's
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
 from matplotlib.axes import Axes
+from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator, MultipleLocator
 
 from bayesvet import correctness, summaries
 from bayesvet.plotting import look
-from bayesvet.utils import compute_kde, find_absent_in_targets, measure_dataset_moments
+from bayesvet.utils import (
+    compute_kde,
+    find_absent_in_draws,
+    find_absent_in_targets,
+    measure_dataset_moments,
+)
 
 # =====================================================================================
 # simulation-based calibration
@@ -159,6 +167,7 @@ def posterior_coverage(
     weights: np.ndarray | None = None,  # (b, s)
     names: list[str] | None = None,
     colors: list[str] | None = None,
+    show_scores: bool = True,
 ) -> None:
     """Plots each parameter's coverage at the reported levels, with the expected coverage error
     (ECE) and the expected absolute coverage error (EACE) averaged over the present parameters.
@@ -168,6 +177,8 @@ def posterior_coverage(
         'ECE': float(np.nanmean(correctness.coverage_error(ranks))),
         'EACE': float(np.nanmean(correctness.absolute_coverage_error(ranks))),
     }
+    if not show_scores:
+        annotations = None
     levels = correctness.REPORTED_LEVELS  # (levels,)
     shares = correctness.coverage(ranks, levels)  # (levels, p)
     coverage_from_scores(ax, shares, levels, names, colors, annotations)
@@ -220,6 +231,7 @@ def recovery(
     names: list[str] | None = None,
     colors: list[str] | None = None,
     standardize: bool = False,
+    show_scores: bool = True,
 ) -> None:
     """Plots each parameter's posterior means against its ground truth, in the ground truth's SDs
     if `standardize=True`, with Pearson's r and the normalized root mean squared error (NRMSE)
@@ -229,6 +241,8 @@ def recovery(
         'r': float(np.nanmean(correctness.correlation(draws, ground_truth, weights))),
         'NRMSE': float(np.nanmean(correctness.nrmse(draws, ground_truth, weights))),
     }
+    if not show_scores:
+        annotations = None
     absent = find_absent_in_targets(ground_truth)  # (b, p)
     means = summaries.measure_mean(draws, weights, absent)  # (b, p)
     recovery_from_scores(ax, means, ground_truth, names, colors, annotations, standardize)
@@ -238,42 +252,87 @@ def recovery(
 # posterior density
 # =====================================================================================
 
-# the x-range's half-width in posterior SDs around the posterior mean (metabeta's cap), so that a
-# posterior under a vague prior shows wider than a spike
-_CAP_SDS = 40
+# the x-range's half-width in posterior SDs around the posterior mean, so that a posterior under a
+# vague prior shows wider than a spike
+_CAP_SDS = 12
+
+# the share of the y-axis's data range up to the peak, so that a spike stays clear of the box
+_PEAK_SHARE = 0.8
 
 
 def posterior_density(
-    ax: Axes,
-    draws: np.ndarray,  # (s,)
-    prior: np.ndarray | None = None,  # (s'',)
-    ground_truth: float | None = None,
+    axes: Sequence[Axes],
+    draws: np.ndarray,  # (s, p)
+    prior: np.ndarray | None = None,  # (s, p)
+    ground_truth: np.ndarray | None = None,  # (p,)
     weights: np.ndarray | None = None,  # (s,)
+    show_scores: bool = True,
 ) -> None:
-    """Plots one parameter's posterior density in one dataset over its prior's, with the ground
-    truth's line and the contraction if a prior is given.
+    """Plots each parameter's posterior density in one dataset over its prior's, one parameter per
+    Axes, with the ground truth's line and the contraction if a prior is given. An absent
+    parameter's Axes stays empty.
 
-    The x-range spans the posterior's draws and the prior's, the latter capped at the posterior
-    mean ± 40 posterior SDs, and widens to the ground truth.
+    The x-range spans the posterior's draws, the ground truth and the prior's draws within the
+    posterior mean ± 12 posterior SDs. The y-range leaves room above the highest density for the
+    box.
     """
+    absent = find_absent_in_draws(draws[None])[0]  # (p,)
+    for j in np.flatnonzero(~absent):
+        _plot_density(axes[j], j, draws, prior, ground_truth, weights, show_scores)
+
+
+def _plot_density(
+    ax: Axes,
+    j: int,
+    draws: np.ndarray,  # (s, p)
+    prior: np.ndarray | None,  # (s, p)
+    ground_truth: np.ndarray | None,  # (p,)
+    weights: np.ndarray | None,  # (s,)
+    show_scores: bool,
+) -> None:
+    """Plots parameter j's posterior density over its prior's on the Axes."""
     annotations = None
     if prior is not None:
-        means, sds = summaries.measure_moments(draws[:, None], weights)  # (1,), (1,)
-        lowest = float(means[0] - _CAP_SDS * sds[0])
-        highest = float(means[0] + _CAP_SDS * sds[0])
-        prior_grid = np.linspace(
-            max(prior.min(), lowest), min(prior.max(), highest), look.GRID_POINTS
-        )
-        prior_densities = compute_kde(prior, prior_grid)  # (g,)
-        ax.plot(prior_grid, prior_densities, color=look.PRIOR_COLOR, label='Prior', **look.LINE)
+        _plot_prior(ax, prior[:, j], draws[:, j], weights)
         # the weights belong to the posterior's draws, so the prior's variance is that of its draws
-        _, prior_sds = summaries.measure_moments(prior[:, None])  # (1,)
-        contraction = summaries.measure_contraction(draws[:, None], prior_sds**2, weights)  # (1,)
-        annotations = {'contraction': float(contraction[0])}
-    grid = np.linspace(draws.min(), draws.max(), look.GRID_POINTS)  # (g,)
-    densities = compute_kde(draws, grid, weights)  # (g,)
+        _, prior_sds = summaries.measure_moments(prior[:, [j]])  # (1,)
+        contraction = summaries.measure_contraction(draws[:, [j]], prior_sds**2, weights)  # (1,)
+        annotations = {'contr.': float(contraction[0])}
+    if not show_scores:
+        annotations = None
+    grid = np.linspace(draws[:, j].min(), draws[:, j].max(), look.GRID_POINTS)  # (g,)
+    densities = compute_kde(draws[:, j], grid, weights)  # (g,)
     ax.plot(grid, densities, color=look.POSTERIOR_COLOR, label='Posterior', **look.LINE)
     if ground_truth is not None:
-        ax.axvline(ground_truth, **look.GUIDE)
+        ax.axvline(ground_truth[j], **look.GUIDE)
+    # the room above the peak joins the data limits, which a column that shares its y-axis unites
+    peak = ax.dataLim.y1
+    ax.update_datalim([(grid[0], peak / _PEAK_SHARE)])
     look.style_axes(ax, 'Draw', 'Density')
     look.annotate(ax, annotations, 'upper left')
+
+
+def _plot_prior(
+    ax: Axes,
+    prior: np.ndarray,  # (s,)
+    draws: np.ndarray,  # (s,)
+    weights: np.ndarray | None,  # (s,)
+) -> None:
+    """Plots the prior's density over all its draws, but widens the x-range only to its draws
+    within the cap. This way, a narrow posterior's prior reaches across a wider cell of a column
+    that shares its x-axis.
+    """
+    means, sds = summaries.measure_moments(draws[:, None], weights)  # (1,), (1,)
+    mean = float(means[0])
+    sd = float(sds[0])
+    # a grid evenly spaced in the asinh of the posterior's z-scores, dense around the posterior and
+    # sparse in the prior's far tails, so that the prior stays smooth in every cell's x-range
+    ends = np.arcsinh((np.array([prior.min(), prior.max()]) - mean) / sd)
+    grid = mean + sd * np.sinh(np.linspace(ends[0], ends[1], look.GRID_POINTS))  # (g,)
+    densities = compute_kde(prior, grid)  # (g,)
+    # an artist added as such leaves the data limits alone, which take only the part within the cap
+    ax.add_artist(Line2D(grid, densities, color=look.PRIOR_COLOR, label='Prior', **look.LINE))
+    lowest = max(float(prior.min()), mean - _CAP_SDS * sd)
+    highest = min(float(prior.max()), mean + _CAP_SDS * sd)
+    capped = (grid >= lowest) & (grid <= highest)  # (g,)
+    ax.update_datalim([(lowest, 0.0), (highest, float(densities[capped].max()))])
