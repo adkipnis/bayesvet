@@ -88,9 +88,9 @@ _PALETTE = [
 # the lines of the scores and the draws (e.g. one per parameter)
 LINE = {'linewidth': 3, 'alpha': 0.85}
 
-# MetaBeta's colors of a posterior and its prior, also of their predictives
+# the colors of a posterior (MetaBeta's) and of its prior, also of their predictives
 POSTERIOR_COLOR = 'darkgreen'
-PRIOR_COLOR = 'steelblue'
+PRIOR_COLOR = 'darkgrey'
 
 # the colors of the first and second band labels, and of every unlabeled band
 BAND_COLORS = ['grey', 'steelblue']
@@ -133,7 +133,7 @@ _FONT_SIZES = {
     'axes.labelsize': 19,
     'xtick.labelsize': 13,
     'ytick.labelsize': 13,
-    'legend.fontsize': 19,
+    'legend.fontsize': 17,
     'figure.labelsize': 22,  # the method names of `comparison`'s grid
 }
 
