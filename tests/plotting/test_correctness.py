@@ -80,11 +80,11 @@ def _build_edges(bands: correctness.Bands, parameter: int, shift: np.ndarray) ->
 
 
 @pytest.mark.parametrize('delta', DELTA)
-def test_posterior_pit_from_scores_plots_one_band_per_distinct_count_on_the_edges_of_the_bands(
+def test_posterior_pit_from_scores_plots_each_present_ecdf_in_one_band_per_distinct_count(
     ax: Axes, delta: bool
 ) -> None:
     """Parameters 0 and 1 share the band of 50 datasets, parameter 2 has the wider band of 30,
-    and the absent parameter 3 has none.
+    and the absent parameter 3 has neither band nor ECDF.
     """
     bands = _build_bands()
     plotting.posterior_pit_from_scores(ax, bands, delta=delta)
@@ -93,11 +93,18 @@ def test_posterior_pit_from_scores_plots_one_band_per_distinct_count_on_the_edge
     assert len(plotted) == 2
     np.testing.assert_allclose(plotted[0], _build_edges(bands, 0, shift))
     np.testing.assert_allclose(plotted[1], _build_edges(bands, 2, shift))
+    lines = _read_lines(ax)
+    assert list(lines) == ['0', '1', '2']
+    for parameter, points in enumerate(lines.values()):
+        expected = np.column_stack([bands.grid, bands.ecdf[:, parameter] - shift])
+        np.testing.assert_allclose(points, expected)
 
 
-def _build_grouped_bands() -> correctness.Bands:
+@pytest.fixture(scope='module')
+def grouped_bands() -> correctness.Bands:
     """The bands of five parameters' ranks from 99 draws, held by 512, 512, 256, 128 and 100
-    datasets, as a cell that stacks fixed and random effects holds them.
+    datasets, as a cell that stacks fixed and random effects holds them, simulated once for the
+    tests that read them.
     """
     ranks = np.random.default_rng(3).integers(0, 100, (512, 5)) / 99  # (b, p)
     ranks[256:, 2] = np.nan
@@ -116,38 +123,39 @@ def _read_band_legend(ax: Axes) -> list[tuple[str, str]]:
 
 
 def test_posterior_pit_from_scores_plots_the_widest_band_of_each_label_in_its_color(
-    ax: Axes,
+    ax: Axes, grouped_bands: correctness.Bands
 ) -> None:
     """The four fixed effects share the band of their fewest datasets, which is wide enough for
     each of them, and the random effect keeps its own.
     """
-    bands = _build_grouped_bands()
     labels = ['fixed', 'fixed', 'fixed', 'fixed', 'random']
-    plotting.posterior_pit_from_scores(ax, bands, band_labels=labels)
+    plotting.posterior_pit_from_scores(ax, grouped_bands, band_labels=labels)
     plotted = _read_edges(ax)
     assert len(plotted) == 2
-    np.testing.assert_allclose(plotted[0], _build_edges(bands, 3, bands.grid))
-    np.testing.assert_allclose(plotted[1], _build_edges(bands, 4, bands.grid))
+    np.testing.assert_allclose(plotted[0], _build_edges(grouped_bands, 3, grouped_bands.grid))
+    np.testing.assert_allclose(plotted[1], _build_edges(grouped_bands, 4, grouped_bands.grid))
     assert _read_band_legend(ax) == [('fixed', to_hex('grey')), ('random', to_hex('steelblue'))]
 
 
 THREE_LABELS = ['global', 'global', 'local', 'noise', 'noise']
 
 
-def test_posterior_pit_from_scores_asks_for_band_colors_for_a_third_label(ax: Axes) -> None:
+def test_posterior_pit_from_scores_asks_for_band_colors_for_a_third_label(
+    ax: Axes, grouped_bands: correctness.Bands
+) -> None:
     """Two bands never share a color silently, and the caller decides whether a third band
     crowds the cell.
     """
     with pytest.raises(ValueError, match='band_colors'):
-        plotting.posterior_pit_from_scores(ax, _build_grouped_bands(), band_labels=THREE_LABELS)
+        plotting.posterior_pit_from_scores(ax, grouped_bands, band_labels=THREE_LABELS)
 
 
 def test_posterior_pit_from_scores_colors_each_band_label_by_the_band_colors_given(
-    ax: Axes,
+    ax: Axes, grouped_bands: correctness.Bands
 ) -> None:
     band_colors = ['grey', 'steelblue', 'goldenrod']
     plotting.posterior_pit_from_scores(
-        ax, _build_grouped_bands(), band_labels=THREE_LABELS, band_colors=band_colors
+        ax, grouped_bands, band_labels=THREE_LABELS, band_colors=band_colors
     )
     expected = [
         (label, to_hex(color)) for label, color in zip(['global', 'local', 'noise'], band_colors)
@@ -155,25 +163,13 @@ def test_posterior_pit_from_scores_colors_each_band_label_by_the_band_colors_giv
     assert _read_band_legend(ax) == expected
 
 
-def test_posterior_pit_from_scores_colors_unlabeled_bands_by_the_first_band_color(ax: Axes) -> None:
+def test_posterior_pit_from_scores_colors_unlabeled_bands_by_the_first_band_color(
+    ax: Axes, grouped_bands: correctness.Bands
+) -> None:
     """The first band color is that of every unlabeled band, as grey is by default."""
-    plotting.posterior_pit_from_scores(ax, _build_grouped_bands(), band_colors=['firebrick'])
+    plotting.posterior_pit_from_scores(ax, grouped_bands, band_colors=['firebrick'])
     colors = {to_hex(band.get_facecolor()[0], keep_alpha=False) for band in ax.collections}
     assert colors == {to_hex('firebrick')}
-
-
-@pytest.mark.parametrize('delta', DELTA)
-def test_posterior_pit_from_scores_plots_the_ecdf_of_each_present_parameter(
-    ax: Axes, delta: bool
-) -> None:
-    bands = _build_bands()
-    plotting.posterior_pit_from_scores(ax, bands, delta=delta)
-    shift = bands.grid if delta else np.zeros_like(bands.grid)
-    lines = _read_lines(ax)
-    assert list(lines) == ['0', '1', '2']
-    for parameter, points in enumerate(lines.values()):
-        expected = np.column_stack([bands.grid, bands.ecdf[:, parameter] - shift])
-        np.testing.assert_allclose(points, expected)
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
@@ -455,28 +451,18 @@ def test_posterior_density_caps_a_wide_prior_at_12_posterior_sds_and_shows_the_g
     np.testing.assert_allclose(guide.get_xdata(), [ground_truth, ground_truth])
 
 
-def test_posterior_density_spans_a_narrow_posteriors_prior_across_a_shared_column() -> None:
-    """A narrow posterior's cap ends inside the x-range of a wider posterior that shares its
-    column, where its prior would end abruptly.
-    """
-    rng = np.random.default_rng(18)
-    prior = rng.normal(0.0, 1.0, size=(400, 1))  # (s, p)
-    _, axes = plotting.comparison(['Narrow', 'Wide'], ['Posterior density'])
-    plotting.posterior_density(axes[0], rng.normal(0.0, 0.05, size=(400, 1)), prior)
-    plotting.posterior_density(axes[1], rng.normal(0.0, 0.5, size=(400, 1)), prior)
-    for ax in axes[:, 0]:
-        ends = _read_lines(ax)['Prior'][[0, -1], 0]
-        np.testing.assert_allclose(ends, [prior.min(), prior.max()])
-
-
-def test_posterior_density_plots_the_posterior_in_dark_green_over_the_prior_in_grey(
+def test_posterior_density_plots_the_posterior_in_dark_green_over_the_prior_in_grey_on_one_y_axis(
     ax: Axes,
 ) -> None:
-    """The posterior keeps the marginal's dark green, and both lines are labeled for `legend`."""
+    """The posterior keeps the marginal's dark green, and both lines are labeled for `legend`.
+    A second y-axis would scale each density to its own height, and a narrow posterior would no
+    longer read as a spike over a flat prior.
+    """
     plotting.posterior_density([ax], *_build_density())
     lines = {line.get_label(): line for line in ax.get_lines()}
     assert same_color(lines['Posterior'].get_color(), 'darkgreen')
     assert same_color(lines['Prior'].get_color(), 'darkgrey')
+    assert ax.figure.axes == [ax]
 
 
 def test_posterior_density_without_a_prior_plots_the_posterior_alone_without_a_box(
@@ -542,14 +528,6 @@ def test_posterior_density_leaves_the_axes_of_an_absent_parameter_empty(
     assert list(_read_lines(axes[2])) == ['Prior', 'Posterior']
 
 
-def test_posterior_density_plots_both_densities_on_one_y_axis(ax: Axes) -> None:
-    """A second y-axis would scale each density to its own height, and a narrow posterior would no
-    longer read as a spike over a flat prior.
-    """
-    plotting.posterior_density([ax], *_build_density())
-    assert ax.figure.axes == [ax]
-
-
 def _measure_heights(ax: Axes) -> tuple[float, float]:
     """The highest density and the bottom of the box of scores, as shares of the cell's height."""
     renderer = ax.figure.canvas.get_renderer()
@@ -561,20 +539,23 @@ def _measure_heights(ax: Axes) -> tuple[float, float]:
     return (peak - low) / (high - low), bottom
 
 
-def test_posterior_density_keeps_a_spike_below_the_box_in_a_shared_column() -> None:
+def test_posterior_density_keeps_a_spike_below_the_box_and_the_whole_prior_in_a_grid() -> None:
     """A spike under a vague prior reaches the top of its cell, where the box would hide it. The
     spike's cell is filled first, so that a wider posterior filled after it cannot take back the
-    room above the spike.
+    room above the spike. The spike's cap ends inside the wider posterior's x-range, where its
+    prior would end abruptly.
     """
     rng = np.random.default_rng(17)
     prior = rng.normal(0.0, 1.0, size=(400, 1))  # (s, p)
     figure, axes = plotting.comparison(['Spike', 'Wide'], ['Posterior density'])
     plotting.posterior_density(axes[0], rng.normal(0.0, 0.01, size=(400, 1)), prior)
     plotting.posterior_density(axes[1], rng.normal(0.0, 0.5, size=(400, 1)), prior)
-    figure.canvas.draw()
+    figure.draw_without_rendering()
     for ax in axes[:, 0]:
         peak, bottom = _measure_heights(ax)
         assert peak < bottom
+        ends = _read_lines(ax)['Prior'][[0, -1], 0]
+        np.testing.assert_allclose(ends, [prior.min(), prior.max()])
 
 
 # =====================================================================================
