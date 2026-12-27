@@ -79,7 +79,7 @@ def test_a_filled_grid_labels_a_rows_repeated_y_axis_in_its_first_column_only() 
     rng = np.random.default_rng(1)
     for row in axes:
         for ax in reversed(row):
-            plotting.marginal(ax, rng.normal(size=30), rng.normal(size=30))
+            plotting.marginal([ax], rng.normal(size=(30, 1)), rng.normal(size=(30, 1)))
     assert [[ax.get_ylabel() for ax in row] for row in axes] == [['ECDF over draws', '']] * 2
 
 
@@ -102,6 +102,96 @@ def test_legend_holds_each_label_of_the_grid_once() -> None:
     plotting.coverage_from_scores(axes[1, 0], partial, LEVELS, names=['α', 'β', 'σ'])
     plotting.legend(figure)
     assert [text.get_text() for text in figure.legends[0].get_texts()] == ['α', 'β', 'σ']
+
+
+def _build_long_labels_grid() -> tuple[Figure, np.ndarray]:
+    """A grid of two columns, filled with long labels."""
+    figure, axes = plotting.comparison(['NUTS'], ['Coverage', 'Coverage'])
+    shares = np.tile(LEVELS[:, None], (1, 2))  # (levels, p)
+    for ax in axes[0]:
+        plotting.coverage_from_scores(ax, shares, LEVELS, names=['Prior', 'Posterior predictive'])
+    return figure, axes
+
+
+def _measure_cell(figure: Figure, ax: Axes) -> np.ndarray:
+    """The cell's width and height in inches, once the figure is drawn."""
+    figure.canvas.draw()
+    return ax.get_window_extent().size / figure.dpi
+
+
+@pytest.mark.parametrize(
+    'position',
+    [
+        pytest.param('right', id='beside the grid'),
+        pytest.param('below', id='below the grid'),
+    ],
+)
+def test_legend_grows_the_figure_so_that_the_cells_keep_their_size(position: str) -> None:
+    """A legend of long labels is wider than a cell, and the cells of a grid of few columns would
+    shrink until their tick labels collide. The layout's padding around the legend takes a few
+    hundredths of an inch from them.
+    """
+    figure, axes = _build_long_labels_grid()
+    plotting.legend(figure, position=position)
+    expected_figure, expected_axes = _build_long_labels_grid()
+    cell = _measure_cell(figure, axes[0, 0])
+    expected = _measure_cell(expected_figure, expected_axes[0, 0])
+    np.testing.assert_allclose(cell, expected, rtol=0.03)
+
+
+def test_legend_lists_its_labels_in_one_row_under_the_grid_by_default() -> None:
+    """A row of labels under a grid of few columns takes less room than a column beside it."""
+    figure, axes = _build_long_labels_grid()
+    plotting.legend(figure)
+    figure.canvas.draw()
+    box = figure.legends[0]
+    labels = [text.get_window_extent() for text in box.get_texts()]
+    assert labels[0].y0 == labels[1].y0
+    assert box.get_window_extent().y1 < axes[0, 0].get_window_extent().y0
+
+
+@pytest.mark.parametrize('columns', [1, 2, 3])
+def test_legend_below_centers_on_the_cells(columns: int) -> None:
+    """The method names and y labels left of the grid would pull a legend centered on the figure
+    off the cells, which a 3-column grid centers on its middle column.
+    """
+    figure, axes = plotting.comparison(METHODS, ['Coverage'] * columns)
+    shares = np.tile(LEVELS[:, None], (1, 2))  # (levels, p)
+    for ax in axes.ravel():
+        plotting.coverage_from_scores(ax, shares, LEVELS, names=['α', 'β'])
+    plotting.legend(figure)
+    figure.canvas.draw()
+    box = figure.legends[0].get_window_extent()
+    cells = (axes[0, 0].get_window_extent().x0 + axes[0, -1].get_window_extent().x1) / 2
+    np.testing.assert_allclose((box.x0 + box.x1) / 2, cells, atol=1)
+
+
+def test_legend_below_keeps_clear_of_the_grid() -> None:
+    """The legend would overlap the x labels of the lowest row, as matplotlib's default pad is a few
+    points.
+    """
+    figure, axes = _build_long_labels_grid()
+    plotting.legend(figure)
+    figure.canvas.draw()
+    renderer = figure.canvas.get_renderer()
+    grid_bottom = min(ax.get_tightbbox(renderer).y0 for ax in axes[0])
+    gap = (grid_bottom - figure.legends[0].get_window_extent().y1) / figure.dpi
+    assert gap > 0.05
+
+
+def test_legend_below_a_narrow_grid_fits_inside_the_figure() -> None:
+    """A row of long labels is wider than a grid of one column, and a figure saved without a tight
+    bounding box would cut its ends off.
+    """
+    figure, axes = plotting.comparison(['NUTS'], ['Coverage'])
+    shares = np.tile(LEVELS[:, None], (1, 2))  # (levels, p)
+    names = ['Prior predictive', 'Posterior predictive']
+    plotting.coverage_from_scores(axes[0, 0], shares, LEVELS, names=names)
+    plotting.legend(figure)
+    figure.canvas.draw()
+    box = figure.legends[0].get_window_extent()
+    assert box.x0 >= 0
+    assert box.x1 <= figure.bbox.width
 
 
 def test_legend_makes_its_handles_opaque_and_leaves_the_plots_alone() -> None:
@@ -172,7 +262,7 @@ def test_a_filled_grid_takes_a_papers_font_sizes_by_default() -> None:
     legend = figure.legends[0].get_texts()[0]
     tick = bottom.get_xticklabels()[0]
     sizes = [top.title, bottom.xaxis.label, top.yaxis.label, tick, box, legend, method]
-    assert [text.get_fontsize() for text in sizes] == [19, 19, 19, 13, 12, 19, 22]
+    assert [text.get_fontsize() for text in sizes] == [19, 19, 19, 13, 12, 17, 22]
 
 
 def _fill_recovery(ax: Axes) -> None:
@@ -200,7 +290,7 @@ def _read_legend_handles(
 @pytest.mark.parametrize(
     'rc, diameter',
     [
-        pytest.param(None, 13.3, id='the legend at its 19 pt'),
+        pytest.param(None, 11.9, id='the legend at its 17 pt'),
         pytest.param({'legend.fontsize': 30}, 21, id='the legend at 30 pt'),
     ],
 )
@@ -222,13 +312,13 @@ def test_legend_takes_a_title_at_its_own_font_size() -> None:
     plotting.legend(figure, title='Dataset')
     title = figure.legends[0].get_title()
     assert title.get_text() == 'Dataset'
-    assert title.get_fontsize() == 19
+    assert title.get_fontsize() == 17
 
 
 @pytest.mark.parametrize(
     'rc, width',
     [
-        pytest.param(None, 3.8, id='the legend at its 19 pt'),
+        pytest.param(None, 3.4, id='the legend at its 17 pt'),
         pytest.param({'legend.fontsize': 30}, 6, id='the legend at 30 pt'),
     ],
 )
