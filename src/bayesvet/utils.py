@@ -83,7 +83,7 @@ def log_normalize_weights(
 
 
 # =====================================================================================
-# correlation across datasets
+# moments and correlation across datasets
 # =====================================================================================
 
 
@@ -117,6 +117,8 @@ def measure_dataset_moments(
     spread = datasets >= 2  # (p,)
     means = np.full(values.shape[1], np.nan)  # (p,)
     sds = np.full(values.shape[1], np.nan)  # (p,)
+    # compress, unlike boolean indexing, copies in C order, which keeps the order of the sums and
+    # thus their last bit
     held = values.compress(spread, axis=1)  # (b, p held by 2 datasets or more)
     means[spread] = np.nanmean(held, axis=0)
     sds[spread] = np.nanstd(held, axis=0, ddof=1)
@@ -254,9 +256,8 @@ def compute_kde(
 ) -> np.ndarray:
     """Returns the weighted kernel density estimate (KDE) of the values at each point of the grid,
     reflected at the values' minimum and maximum, or at the grid's where they lie further out.
-    A sample piled at a bound (e.g. a scale near 0) thus shows no dip and no tail beyond it, and a
-    small sample keeps its tails across a grid wider than its range. Its bandwidth is scipy's
-    default, Scott's rule on the effective number of values.
+    A sample piled at a bound (e.g. a scale near 0) thus shows no dip and no tail beyond it.
+    Its bandwidth is scipy's default, Scott's rule on the effective number of values.
     """
     normalized = normalize_weights(weights, values.shape)  # (s,)
     kde = gaussian_kde(values, weights=normalized)
