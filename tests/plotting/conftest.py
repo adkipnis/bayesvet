@@ -36,6 +36,22 @@ def expected_ax() -> Axes:
     return ax
 
 
+def _create_axes(count: int) -> list[Axes]:
+    """Axes in figures of their own, so that each shows every axis label, as a row of cells to
+    fill in one call.
+    """
+    axes = []
+    for _ in range(count):
+        _, ax = plt.subplots()
+        axes += [ax]
+    return axes
+
+
+@pytest.fixture
+def create_axes() -> Callable[[int], list[Axes]]:
+    return _create_axes
+
+
 def _read_plot(ax: Axes) -> tuple[list[str], list[np.ndarray]]:
     """Everything plotted on an Axes: its axis labels and scales, its texts and the label of each
     line and collection, then each text's position, each line's points and color, each
