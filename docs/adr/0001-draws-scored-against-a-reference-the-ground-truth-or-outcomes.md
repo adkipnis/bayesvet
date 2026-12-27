@@ -212,28 +212,30 @@ importance-sampled candidate by its weights, without resampling it.
   - `bayesvet.plotting` needs matplotlib, which the extra `bayesvet[plotting]` installs. Nothing
     else in `bayesvet` imports it, so `import bayesvet` runs without matplotlib, and decision 4
     still lists every required dependency.
-  - Each plot takes one matplotlib `Axes`. Its variant `_from_scores` (e.g.
+  - Each plot takes one matplotlib `Axes`, but `marginal` and `posterior_density` take one per
+    parameter, so that a caller fills a grid's row in one call. Its variant `_from_scores` (e.g.
     `recovery_from_scores`) visualizes the arrays it is given and computes no score of its own. The
     posterior PIT plot's variant plots the `Bands` that `simultaneous_bands` returns.
   - The plot itself (e.g. `recovery`) scores one method's draws, weighted or not, with the panel
     and visualizes the scores through its variant. Its box averages the scores over the parameters
-    and leaves an absent one out. `plotting.w1_distance` plots an unweighted candidate beside its
-    permutation null and a weighted one beside the random-split null of the reference.
+    and leaves an absent one out, and `show_scores=False` leaves the box out.
+    `plotting.w1_distance` plots an unweighted candidate beside its permutation null and a weighted
+    one beside the random-split null of the reference.
   - `bayesvet.summaries` is public. It returns each posterior's mean, SD, central credible
     interval and contraction from its prior, weighted or not.
   - The ECDF of the predictive PITs gets no band, since the PITs of one dataset share one
     posterior and are dependent.
-  - `plotting.marginal` plots one parameter's marginals in one dataset as the ECDFs of the
+  - `plotting.marginal` plots each parameter's marginals in one dataset as the ECDFs of the
     candidate's and the reference's draws, in reference SDs from the reference's mean, and shades
     the area between them, which is the W1 that agreement returns. It has no variant `_from_scores`,
     since it visualizes the draws themselves.
-  - `plotting.posterior_density` plots one parameter's posterior density in one dataset over its
+  - `plotting.posterior_density` plots each parameter's posterior density in one dataset over its
     prior's, with the contraction in its box. `plotting.predictive_density` plots one dataset's
-    outcome density over the median and central interval of its replications' densities, or bars
-    of the outcomes' share per value where every outcome and replication is a whole number. The
-    densities come from scipy's weighted kernel density estimate (KDE), reflected at the sample's
-    minimum and maximum or at the plot's range where it lies further out, but `marginal` keeps its
-    ECDFs. Like `marginal`, neither density plot has a variant `_from_scores`.
+    outcome density over the median and central interval of its replications' densities, or, where
+    every outcome and replication is a whole number, the outcomes' share of each value as a line
+    across violins of the replications' shares. The densities and the violins come from scipy's
+    weighted kernel density estimate (KDE), reflected at the sample's minimum and maximum or at the
+    plot's range where it lies further out, but `marginal` keeps its ECDFs. Like `marginal`, neither density plot has a variant `_from_scores`.
 - **Why:**
   - arviz-plots 1.3.2 takes no precomputed bands, and its main removes its own. A (b, p) array
     also enters it only as an xarray `Dataset` with named dims.
