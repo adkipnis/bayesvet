@@ -11,10 +11,11 @@ from collections.abc import Callable
 import numpy as np
 import pytest
 from matplotlib.axes import Axes
-from matplotlib.collections import LineCollection, PathCollection
+from matplotlib.collections import LineCollection, PathCollection, PolyCollection
 from matplotlib.colors import same_color
 
 from bayesvet import correctness, plotting, prediction, summaries, utils
+from bayesvet.plotting import look
 
 
 def _build_replications() -> tuple[np.ndarray, np.ndarray]:
@@ -252,24 +253,24 @@ def test_predictive_check_plots_a_dataset_without_its_statistic_as_if_it_were_le
 
 
 def _build_density() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """One dataset's 40 replications of 30 outcomes, the outcomes, drawn wider, and 60 prior
+    """One dataset's 40 replications of 30 outcomes, the outcomes, drawn wider, and 40 prior
     replications, wider still.
     """
     rng = np.random.default_rng(40)
     replications = rng.normal(size=(40, 30))  # (s, n)
     outcomes = rng.normal(0.0, 1.5, size=30)  # (n,)
-    prior_replications = rng.normal(0.0, 3.0, size=(60, 30))  # (s'', n)
+    prior_replications = rng.normal(0.0, 3.0, size=(40, 30))  # (s, n)
     return replications, outcomes, prior_replications
 
 
 def _build_counts() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The counts of `_build_density`: 40 replications of 30 outcomes, the outcomes, drawn
-    larger, and 60 prior replications, larger still.
+    larger, and 40 prior replications, larger still.
     """
     rng = np.random.default_rng(43)
     replications = rng.poisson(3.0, size=(40, 30)).astype(float)  # (s, n)
     outcomes = rng.poisson(4.0, size=30).astype(float)  # (n,)
-    prior_replications = rng.poisson(6.0, size=(60, 30)).astype(float)  # (s'', n)
+    prior_replications = rng.poisson(6.0, size=(40, 30)).astype(float)  # (s, n)
     return replications, outcomes, prior_replications
 
 
@@ -307,17 +308,17 @@ def test_predictive_density_plots_identical_replications_as_an_envelope_of_zero_
     np.testing.assert_allclose(edges[:, 1], utils.compute_kde(replication, edges[:, 0]))
 
 
-@pytest.mark.parametrize('build', KINDS)
 def test_predictive_density_plots_integer_weights_as_the_replications_repeated_that_often(
     ax: Axes,
     expected_ax: Axes,
     assert_same_plot: Callable[[Axes, Axes], None],
-    build: Callable[[], tuple[np.ndarray, np.ndarray, np.ndarray]],
 ) -> None:
     """The weights act across the replications, not within one. Their cumulative sums over 9
-    never meet the median or the edges at 95%, so no tie breaks differently.
+    never meet the median or the edges at 95%, so no tie breaks differently. A violin of
+    whole-number outcomes reads its weights as a weighted KDE, whose bandwidth counts the weights,
+    not the repeated replications.
     """
-    replications, outcomes, _ = build()
+    replications, outcomes, _ = _build_density()
     replications = replications[:5]  # (s, n)
     counts = [1, 2, 3, 1, 2]
     plotting.predictive_density(ax, replications, outcomes, np.array(counts, dtype=float))
@@ -337,7 +338,7 @@ def test_predictive_density_leaves_out_an_absent_outcome_with_its_replications(
     """
     replications, outcomes, prior_replications = build()
     padded_replications = np.column_stack([replications, np.full(40, 100.0)])  # (s, n + 1)
-    padded_prior = np.column_stack([prior_replications, np.full(60, 3.0)])  # (s'', n + 1)
+    padded_prior = np.column_stack([prior_replications, np.full(40, 3.0)])  # (s, n + 1)
     padded_outcomes = np.append(outcomes, np.nan)  # (n + 1,)
     plotting.predictive_density(
         ax, padded_replications, padded_outcomes, prior_replications=padded_prior
@@ -348,7 +349,7 @@ def test_predictive_density_leaves_out_an_absent_outcome_with_its_replications(
     assert_same_plot(ax, expected_ax)
 
 
-def test_predictive_density_plots_the_prior_replications_in_steelblue_on_the_same_grid_if_given(
+def test_predictive_density_plots_the_prior_replications_in_grey_on_the_same_grid_if_given(
     ax: Axes,
     expected_ax: Axes,
 ) -> None:
@@ -356,11 +357,11 @@ def test_predictive_density_plots_the_prior_replications_in_steelblue_on_the_sam
     grid of the outcomes and the posterior's replications instead of squeezing both.
     """
     replications, outcomes, _ = _build_density()
-    prior_replications = np.random.default_rng(42).normal(0.0, 30.0, size=(60, 30))  # (s'', n)
+    prior_replications = np.random.default_rng(42).normal(0.0, 30.0, size=(40, 30))  # (s, n)
     plotting.predictive_density(ax, replications, outcomes, prior_replications=prior_replications)
     plotting.predictive_density(expected_ax, replications, outcomes)
     lines = {line.get_label(): line for line in ax.get_lines()}
-    assert same_color(lines['Prior predictive'].get_color(), 'steelblue')
+    assert same_color(lines['Prior predictive'].get_color(), 'darkgrey')
     grid = lines['Posterior predictive'].get_xdata()
     np.testing.assert_array_equal(lines['Prior predictive'].get_xdata(), grid)
     assert len(ax.collections) == 2
@@ -368,47 +369,125 @@ def test_predictive_density_plots_the_prior_replications_in_steelblue_on_the_sam
     assert len(expected_ax.collections) == 1
 
 
-def test_predictive_density_plots_whole_number_outcomes_as_bars_of_their_shares_under_points(
+def _read_violins(ax: Axes) -> dict[str, np.ndarray]:
+    """The center, lowest and highest share of each violin, by its label."""
+    violins = {}
+    for body in ax.collections:
+        if not isinstance(body, PolyCollection):
+            continue
+        corners = body.get_paths()[0].vertices
+        center = (corners[:, 0].min() + corners[:, 0].max()) / 2
+        extent = [center, corners[:, 1].min(), corners[:, 1].max()]
+        violins[body.get_label()] = violins.get(body.get_label(), []) + [extent]
+    return {label: np.array(extents) for label, extents in violins.items()}
+
+
+def _read_observed_shares(ax: Axes) -> LineCollection:
+    (lines,) = [lines for lines in ax.collections if lines.get_label() == 'Outcomes']
+    return lines
+
+
+def test_predictive_density_plots_each_values_share_over_violins_of_the_replications_shares(
     ax: Axes,
 ) -> None:
-    """A KDE would smooth 0/1 outcomes into a false density. The replications' shares of 0 are
-    0.5, 0.25 and 0, and of 1 are 0.5, 0.75 and 1, so their medians are 0.25 and 0.75 and their
-    intervals at 95% span all three.
+    """A KDE would smooth 0/1 outcomes into a false density. The outcomes' shares of 0 and 1 are
+    0.25 and 0.75, and the replications' shares of 0 are 0.5, 0.25 and 0, and of 1 are 0.5, 0.75
+    and 1, which each violin spans.
     """
     outcomes = np.array([0.0, 1.0, 1.0, 1.0])  # (n,)
     replications = np.array([[0, 0, 1, 1], [0, 1, 1, 1], [1, 1, 1, 1]], dtype=float)  # (s, n)
     plotting.predictive_density(ax, replications, outcomes)
-    bars = [[bar.get_x() + bar.get_width() / 2, bar.get_height()] for bar in ax.patches]
-    np.testing.assert_allclose(bars, [[0, 0.25], [1, 0.75]])
-    np.testing.assert_allclose(_read_points(ax)['Posterior predictive'], [[0, 0.25], [1, 0.75]])
-    np.testing.assert_allclose(_read_intervals(ax), [[0, 0.0, 0.5], [1, 0.5, 1.0]])
+    violins = _read_violins(ax)['Posterior predictive']
+    np.testing.assert_allclose(violins, [[0, 0, 0.5], [1, 0.5, 1]])
+    segments = _read_observed_shares(ax).get_segments()
+    observed = [[segment[:, 0].mean(), segment[0, 1]] for segment in segments]
+    np.testing.assert_allclose(observed, [[0, 0.25], [1, 0.75]])
     assert not ax.get_lines()
 
 
-def test_predictive_density_plots_the_prior_shares_in_steelblue_beside_the_posteriors_if_given(
+def test_predictive_density_plots_a_share_every_replication_holds_alike_as_a_flat_violin(
+    ax: Axes,
+) -> None:
+    """A KDE of equal values has no spread to smooth, and a value no replication takes (here 2)
+    is one that each holds at a share of 0.
+    """
+    outcomes = np.array([0.0, 1.0, 1.0, 2.0])  # (n,)
+    replications = np.tile([0.0, 1.0, 1.0, 1.0], (3, 1))  # (s, n)
+    plotting.predictive_density(ax, replications, outcomes)
+    violins = _read_violins(ax)['Posterior predictive']
+    np.testing.assert_allclose(violins, [[0, 0.25, 0.25], [1, 0.75, 0.75], [2, 0, 0]])
+
+
+@pytest.mark.parametrize('weights', [None, np.array([3.0, 1.0, 1.0, 2.0, 1.0, 2.0])])
+def test_predictive_density_shapes_each_violin_by_the_weighted_kde_of_its_shares(
+    ax: Axes, weights: np.ndarray | None
+) -> None:
+    """An importance-weighted predictive is plotted as it scores, so a violin's half-width at each
+    share follows the weighted KDE of the replications' shares of its value.
+    """
+    outcomes = np.array([0.0, 1.0, 1.0, 1.0])  # (n,)
+    replications = np.array(
+        [[0, 0, 1, 1], [0, 1, 1, 1], [1, 1, 1, 1], [0, 0, 0, 1], [0, 1, 1, 1], [1, 1, 1, 1]],
+        dtype=float,
+    )  # (s, n)
+    plotting.predictive_density(ax, replications, outcomes, weights)
+    (body, _) = [body for body in ax.collections if isinstance(body, PolyCollection)]
+    corners = body.get_paths()[0].vertices
+    right = corners[corners[:, 0] > 0]
+    right = right[np.argsort(right[:, 1])]
+    shares = np.mean(replications == 0, axis=1)  # (s,)
+    densities = utils.compute_kde(shares, right[:, 1], weights)  # (g,)
+    np.testing.assert_allclose(right[:, 0] / right[:, 0].max(), densities / densities.max())
+
+
+def test_predictive_density_draws_the_outcomes_shares_as_heavy_as_its_densities(ax: Axes) -> None:
+    """A figure shows both forms side by side (e.g. an outcome and whether it is positive)."""
+    replications, outcomes, _ = _build_counts()
+    plotting.predictive_density(ax, replications, outcomes)
+    widths = _read_observed_shares(ax).get_linewidths()
+    assert {float(width) for width in widths} == {look.LINE['linewidth']}
+
+
+def test_predictive_density_ticks_whole_number_outcomes_at_whole_numbers(ax: Axes) -> None:
+    """A wide cell would tick 0/1 outcomes at 0.5 too, a value no outcome takes."""
+    outcomes = np.array([0.0, 1.0, 1.0, 1.0])  # (n,)
+    replications = np.array([[0, 0, 1, 1], [0, 1, 1, 1], [1, 1, 1, 1]], dtype=float)  # (s, n)
+    plotting.predictive_density(ax, replications, outcomes)
+    ticks = ax.get_xticks()
+    np.testing.assert_array_equal(ticks, np.round(ticks))
+
+
+def test_predictive_density_ticks_the_shares_every_0_2(ax: Axes) -> None:
+    """A cell's automatic ticks fall to 0, 0.5 and 1, too few to read a share off, as in the PIT
+    plots.
+    """
+    replications, outcomes, _ = _build_counts()
+    plotting.predictive_density(ax, replications, outcomes)
+    ax.figure.draw_without_rendering()
+    np.testing.assert_allclose(np.diff(ax.get_yticks()), 0.2)
+
+
+def test_predictive_density_plots_the_prior_shares_in_grey_beside_the_posteriors_if_given(
     ax: Axes,
     expected_ax: Axes,
 ) -> None:
-    """At one value, the two points would hide each other's interval, so they sit apart on either
-    side of it, and the prior's are read at the values of the outcomes and the posterior's
-    replications.
+    """At one value, the two violins would hide each other, so they sit apart on either side of
+    it, and the prior's are read at the values of the outcomes and the posterior's replications.
     """
     replications, outcomes, prior_replications = _build_counts()
     plotting.predictive_density(ax, replications, outcomes, prior_replications=prior_replications)
     plotting.predictive_density(expected_ax, replications, outcomes)
-    points = _read_points(ax)
-    expected = _read_points(expected_ax)
+    violins = _read_violins(ax)
+    expected = _read_violins(expected_ax)
     assert list(expected) == ['Posterior predictive']
     values = expected['Posterior predictive'][:, 0]
-    posterior = points['Posterior predictive']
-    prior = points['Prior predictive']
-    np.testing.assert_array_equal(posterior[:, 1], expected['Posterior predictive'][:, 1])
+    posterior = violins['Posterior predictive']
+    prior = violins['Prior predictive']
+    np.testing.assert_allclose(posterior[:, 1:], expected['Posterior predictive'][:, 1:])
     assert np.all(posterior[:, 0] < values)
     np.testing.assert_allclose(posterior[:, 0] + prior[:, 0], 2 * values)
-    (prior_points,) = [
-        points for points in ax.collections if points.get_label() == 'Prior predictive'
-    ]
-    assert same_color(prior_points.get_facecolor()[0], 'steelblue')
+    bodies = [body for body in ax.collections if body.get_label() == 'Prior predictive']
+    assert all(same_color(body.get_facecolor()[0][:3], 'darkgrey') for body in bodies)
 
 
 def _spoil(array: np.ndarray, value: float) -> np.ndarray:
