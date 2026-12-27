@@ -129,42 +129,41 @@ def _read_legend(ax: Axes) -> list[tuple[str, str]]:
     return legend
 
 
+TAB10 = [to_hex(color) for color in matplotlib.colormaps['tab10'].colors[:4]]
+
+GIVEN = ['#000000', '#aa0000', '#00aa00', '#0000aa']
+
+# the colors a call passes and those of the four columns
+COLORS = [
+    pytest.param({}, TAB10, id='the palette, so a parameter keeps one color in every cell'),
+    pytest.param({'colors': GIVEN}, GIVEN, id='the colors given, e.g. β_k and α_k in one hue'),
+]
+
+
+@pytest.mark.parametrize(('options', 'colors'), COLORS)
 @pytest.mark.parametrize('plot', NAMED)
-def test_the_names_label_the_present_parameters_or_datasets_each_in_its_own_color(
-    ax: Axes, plot
+def test_the_names_label_the_present_parameters_or_datasets_each_in_the_color_of_its_index(
+    ax: Axes, plot, options: dict[str, list[str]], colors: list[str]
 ) -> None:
-    """The color follows a parameter's index, not the order of plotting, so a parameter keeps one
-    color in every cell of a grid, also where an earlier one is absent.
+    """The color follows a parameter's index, not the order of plotting, so a parameter keeps its
+    color also where an earlier one is absent.
     """
-    plot(ax, names=['α', 'β₁', 'β₂', 'σ'])
-    tab10 = matplotlib.colormaps['tab10'].colors
-    expected = [('β₁', to_hex(tab10[1])), ('β₂', to_hex(tab10[2])), ('σ', to_hex(tab10[3]))]
-    assert _read_legend(ax) == expected
-
-
-@pytest.mark.parametrize('plot', NAMED)
-def test_the_colors_color_the_present_parameters_or_datasets_by_their_index(ax: Axes, plot) -> None:
-    """A caller colors related parameters alike (e.g. β_k and α_k in one hue), and each keeps its
-    color where an earlier one is absent.
-    """
-    plot(ax, names=['α', 'β₁', 'β₂', 'σ'], colors=['#000000', '#aa0000', '#00aa00', '#0000aa'])
-    expected = [('β₁', '#aa0000'), ('β₂', '#00aa00'), ('σ', '#0000aa')]
-    assert _read_legend(ax) == expected
+    plot(ax, names=['α', 'β₁', 'β₂', 'σ'], **options)
+    assert _read_legend(ax) == list(zip(['β₁', 'β₂', 'σ'], colors[1:]))
 
 
 @pytest.mark.parametrize('plot', FROM_SCORES)
-def test_the_annotations_are_written_with_their_values(ax: Axes, plot) -> None:
+def test_only_the_annotations_given_are_written_with_their_values(
+    create_axes: Callable[[int], list[Axes]], plot
+) -> None:
     """No plot annotates by default, so every number written is one the caller passed."""
-    plot(ax, annotations={'coverage error': -0.0123, 'absolute coverage error': 0.0456})
-    text = '\n'.join(written.get_text() for written in ax.texts)
+    bare, annotated = create_axes(2)
+    plot(bare)
+    plot(annotated, annotations={'coverage error': -0.0123, 'absolute coverage error': 0.0456})
+    text = '\n'.join(written.get_text() for written in annotated.texts)
+    assert not bare.texts
     assert 'coverage error = -0.012' in text
     assert 'absolute coverage error = 0.046' in text
-
-
-@pytest.mark.parametrize('plot', FROM_SCORES)
-def test_no_annotations_write_no_text(ax: Axes, plot) -> None:
-    plot(ax)
-    assert not ax.texts
 
 
 # =====================================================================================
@@ -251,17 +250,27 @@ def _read_quarter(ax: Axes) -> str:
     return f'{vertical} {horizontal}'
 
 
+# the corner a call passes and the one the box takes
+CORNERS = [
+    pytest.param({}, 'upper left', id='by default'),
+    pytest.param({'corner': 'lower right'}, 'lower right', id='as specified'),
+]
+
+
+@pytest.mark.parametrize(('options', 'corner'), CORNERS)
 @pytest.mark.parametrize('plot', FROM_SCORES)
-def test_the_box_sits_at_the_upper_left_by_default(ax: Axes, plot) -> None:
-    plot(ax, annotations={'error': 0.01})
-    assert _read_quarter(ax) == 'upper left'
+def test_the_box_sits_at_the_upper_left_unless_told_otherwise(
+    ax: Axes, plot, options: dict[str, str], corner: str
+) -> None:
+    """No corner stays free in every cell, e.g. where a distance's steps run up both sides."""
+    plot(ax, annotations={'error': 0.01}, **options)
+    assert _read_quarter(ax) == corner
 
 
 @pytest.mark.parametrize('corner', ['upper left', 'upper right', 'lower left', 'lower right'])
-@pytest.mark.parametrize('plot', FROM_SCORES)
-def test_the_box_sits_in_the_specified_corner(ax: Axes, plot, corner: str) -> None:
-    """No corner stays free in every cell, e.g. where a distance's steps run up both sides."""
-    plot(ax, annotations={'error': 0.01}, corner=corner)
+def test_the_box_sits_in_each_corner(ax: Axes, corner: str) -> None:
+    """Every plot hands its corner to one table of the corners, so one plot checks them all."""
+    _plot_coverage(ax, annotations={'error': 0.01}, corner=corner)
     assert _read_quarter(ax) == corner
 
 
@@ -287,13 +296,13 @@ def test_a_pit_plot_in_a_grid_ticks_its_y_axis_at_round_steps_as_densely_as_its_
     pit = np.stack([grid**0.85, grid ** (1 / 0.85)])  # (b, n)
     figure, axes = plotting.comparison(['NUTS'], ['Predictive PIT'])
     plotting.predictive_pit_from_scores(axes[0, 0], pit)
-    figure.canvas.draw()
+    figure.draw_without_rendering()
     np.testing.assert_allclose(np.diff(axes[0, 0].get_yticks()), 0.02)
 
 
 def _measure_spacing(ax: Axes, axis: str) -> float:
     """The mean distance on screen between an axis's ticks in view, read once drawn."""
-    ax.figure.canvas.draw()
+    ax.figure.draw_without_rendering()
     if axis == 'x':
         ticks, limits, column = ax.get_xticks(), ax.get_xlim(), 0
     else:
@@ -371,45 +380,40 @@ def test_an_ecdf_leaves_a_margin_beyond_0_and_1(ax: Axes, plot) -> None:
 # =====================================================================================
 
 
-@pytest.mark.parametrize('plot', FROM_SCORES)
-def test_each_form_from_scores_leaves_the_rcparams_unchanged(ax: Axes, plot) -> None:
-    before = dict(matplotlib.rcParams)
-    plot(ax, annotations={'error': 0.01})
-    assert dict(matplotlib.rcParams) == before
-
-
-@pytest.mark.parametrize(
-    'plot',
-    [
-        pytest.param(_plot_marginal, id='marginal'),
-        pytest.param(_plot_posterior_density, id='posterior_density'),
-        pytest.param(_plot_predictive_density, id='predictive_density'),
-    ],
-)
-def test_each_plot_of_the_draws_themselves_leaves_the_rcparams_unchanged(ax: Axes, plot) -> None:
-    before = dict(matplotlib.rcParams)
-    plot(ax)
-    assert dict(matplotlib.rcParams) == before
-
-
-def _plot_comparison() -> None:
+def _plot_comparison(ax: Axes) -> None:
+    """A grid of its own, which leaves the Axes given empty."""
     plotting.comparison(['NUTS', 'ADVI'], ['Coverage'])
 
 
-def _plot_legend() -> None:
+def _plot_legend(ax: Axes) -> None:
     figure, axes = plotting.comparison(['NUTS'], ['Coverage'])
     _plot_coverage(axes[0, 0])
     plotting.legend(figure)
 
 
-@pytest.mark.parametrize(
-    'plot',
-    [
-        pytest.param(_plot_comparison, id='comparison'),
-        pytest.param(_plot_legend, id='legend'),
-    ],
-)
-def test_the_layout_leaves_the_rcparams_unchanged(plot) -> None:
+BOX = {'annotations': {'error': 0.01}}
+
+# every public plot, each from scores with its box, and the layout
+EVERY_PLOT = [
+    pytest.param(_plot_posterior_pit, BOX, id='posterior_pit_from_scores'),
+    pytest.param(_plot_coverage, BOX, id='coverage_from_scores'),
+    pytest.param(_plot_recovery, BOX, id='recovery_from_scores'),
+    pytest.param(_plot_location_scale, BOX, id='location_scale_from_scores'),
+    pytest.param(_plot_distance, BOX, id='distance_from_scores'),
+    pytest.param(_plot_predictive_pit, BOX, id='predictive_pit_from_scores'),
+    pytest.param(_plot_predictive_check, BOX, id='predictive_check_from_scores'),
+    pytest.param(_plot_marginal, {}, id='marginal'),
+    pytest.param(_plot_posterior_density, {}, id='posterior_density'),
+    pytest.param(_plot_predictive_density, {}, id='predictive_density'),
+    pytest.param(_plot_comparison, {}, id='comparison'),
+    pytest.param(_plot_legend, {}, id='legend'),
+]
+
+
+@pytest.mark.parametrize(('plot', 'options'), EVERY_PLOT)
+def test_every_plot_and_the_layout_leave_the_rcparams_unchanged(
+    ax: Axes, plot, options: dict[str, dict[str, float]]
+) -> None:
     before = dict(matplotlib.rcParams)
-    plot()
+    plot(ax, **options)
     assert dict(matplotlib.rcParams) == before
