@@ -169,7 +169,7 @@ def _read_label_extents(ax: Axes) -> list[tuple[float, float]]:
     """The left and right edge of each visible x tick label in pixels, read once the figure is
     drawn.
     """
-    ax.figure.canvas.draw()
+    ax.figure.draw_without_rendering()
     extents = []
     for label in ax.get_xticklabels():
         if label.get_visible() and label.get_text():
