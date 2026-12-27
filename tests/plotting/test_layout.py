@@ -49,24 +49,16 @@ def test_comparison_shares_the_axes_of_each_column() -> None:
     assert axes[0, 1].get_ylim() != axes[0, 0].get_ylim()
 
 
-def test_comparison_keeps_the_x_tick_labels_of_the_upper_rows() -> None:
-    """Sharing through `plt.subplots(sharex='col')` would hide them, so a method's cell could not
-    be read without the bottom row.
-    """
-    figure, axes = plotting.comparison(METHODS, ['Coverage'])
-    figure.canvas.draw()
-    assert _read_x_tick_labels(axes[0, 0]) == _read_x_tick_labels(axes[1, 0])
-
-
 def test_a_filled_grid_labels_each_columns_x_axis_on_its_bottom_row_only() -> None:
     """The rows of a column share their x-axis, so an upper row's x label would repeat the bottom
-    row's and take room from the cells. The tick labels stay, so a method's cell reads on its own.
+    row's and take room from the cells. The tick labels stay, which sharing through
+    `plt.subplots(sharex='col')` would hide, so a method's cell reads on its own.
     """
     figure, axes = plotting.comparison(METHODS, ['Recovery'])
     ground_truth = np.random.default_rng(0).normal(size=(10, 2))  # (b, p)
     for ax in axes[:, 0]:
         plotting.recovery_from_scores(ax, ground_truth, ground_truth)
-    figure.canvas.draw()
+    figure.draw_without_rendering()
     assert [ax.get_xlabel() for ax in axes[:, 0]] == ['', 'Ground Truth']
     assert _read_x_tick_labels(axes[0, 0]) == _read_x_tick_labels(axes[1, 0])
 
@@ -115,7 +107,7 @@ def _build_long_labels_grid() -> tuple[Figure, np.ndarray]:
 
 def _measure_cell(figure: Figure, ax: Axes) -> np.ndarray:
     """The cell's width and height in inches, once the figure is drawn."""
-    figure.canvas.draw()
+    figure.draw_without_rendering()
     return ax.get_window_extent().size / figure.dpi
 
 
@@ -139,15 +131,21 @@ def test_legend_grows_the_figure_so_that_the_cells_keep_their_size(position: str
     np.testing.assert_allclose(cell, expected, rtol=0.03)
 
 
-def test_legend_lists_its_labels_in_one_row_under_the_grid_by_default() -> None:
-    """A row of labels under a grid of few columns takes less room than a column beside it."""
+def test_legend_lists_its_labels_in_one_row_clear_below_the_grid_by_default() -> None:
+    """A row of labels under a grid of few columns takes less room than a column beside it.
+    The legend would overlap the x labels of the lowest row, as matplotlib's default pad is a few
+    points.
+    """
     figure, axes = _build_long_labels_grid()
     plotting.legend(figure)
-    figure.canvas.draw()
+    figure.draw_without_rendering()
     box = figure.legends[0]
     labels = [text.get_window_extent() for text in box.get_texts()]
     assert labels[0].y0 == labels[1].y0
-    assert box.get_window_extent().y1 < axes[0, 0].get_window_extent().y0
+    renderer = figure.canvas.get_renderer()
+    grid_bottom = min(ax.get_tightbbox(renderer).y0 for ax in axes[0])
+    gap = (grid_bottom - box.get_window_extent().y1) / figure.dpi
+    assert gap > 0.05
 
 
 @pytest.mark.parametrize('columns', [1, 2, 3])
@@ -160,23 +158,10 @@ def test_legend_below_centers_on_the_cells(columns: int) -> None:
     for ax in axes.ravel():
         plotting.coverage_from_scores(ax, shares, LEVELS, names=['α', 'β'])
     plotting.legend(figure)
-    figure.canvas.draw()
+    figure.draw_without_rendering()
     box = figure.legends[0].get_window_extent()
     cells = (axes[0, 0].get_window_extent().x0 + axes[0, -1].get_window_extent().x1) / 2
     np.testing.assert_allclose((box.x0 + box.x1) / 2, cells, atol=1)
-
-
-def test_legend_below_keeps_clear_of_the_grid() -> None:
-    """The legend would overlap the x labels of the lowest row, as matplotlib's default pad is a few
-    points.
-    """
-    figure, axes = _build_long_labels_grid()
-    plotting.legend(figure)
-    figure.canvas.draw()
-    renderer = figure.canvas.get_renderer()
-    grid_bottom = min(ax.get_tightbbox(renderer).y0 for ax in axes[0])
-    gap = (grid_bottom - figure.legends[0].get_window_extent().y1) / figure.dpi
-    assert gap > 0.05
 
 
 def test_legend_below_a_narrow_grid_fits_inside_the_figure() -> None:
@@ -188,7 +173,7 @@ def test_legend_below_a_narrow_grid_fits_inside_the_figure() -> None:
     names = ['Prior predictive', 'Posterior predictive']
     plotting.coverage_from_scores(axes[0, 0], shares, LEVELS, names=names)
     plotting.legend(figure)
-    figure.canvas.draw()
+    figure.draw_without_rendering()
     box = figure.legends[0].get_window_extent()
     assert box.x0 >= 0
     assert box.x1 <= figure.bbox.width
@@ -224,17 +209,26 @@ def _build_filled_grid(rc: dict[str, float] | None = None) -> Figure:
 
 def _read_font_sizes(figure: Figure) -> set[float]:
     """The sizes of every visible text, read once the figure is drawn."""
-    figure.canvas.draw()
+    figure.draw_without_rendering()
     texts = [text for text in figure.findobj(Text) if text.get_visible() and text.get_text()]
     return {text.get_fontsize() for text in texts}
 
 
-def test_every_text_of_a_filled_grid_follows_the_font_size_of_its_rc_context() -> None:
-    """A caller who sizes a grid for another width than a paper's column scales its titles, method
-    names, axis labels, ticks, boxes and legend in one line, also when the figure is drawn after
-    the context closes, as when it is saved.
+def test_a_filled_grid_takes_a_papers_font_sizes_which_font_size_scales() -> None:
+    """A grid of 4-inch cells shrinks to a paper's column, where matplotlib's 10 pt would print at a
+    few points, so its titles and labels stand well above the ticks without any rc context.
+    A caller who sizes a grid for another width scales its titles, method names, axis labels,
+    ticks, boxes and legend in one line, also when the figure is drawn after the context closes,
+    as when it is saved.
     """
-    default = _read_font_sizes(_build_filled_grid({'font.size': 10}))
+    figure = _build_filled_grid()
+    default = _read_font_sizes(figure)
+    top, bottom = figure.axes[0], figure.axes[2]
+    (method, box) = top.texts
+    legend = figure.legends[0].get_texts()[0]
+    tick = bottom.get_xticklabels()[0]
+    sizes = [top.title, bottom.xaxis.label, top.yaxis.label, tick, box, legend, method]
+    assert [text.get_fontsize() for text in sizes] == [19, 19, 19, 13, 12, 17, 22]
     small = _read_font_sizes(_build_filled_grid({'font.size': 5}))
     assert default == {2 * size for size in small}
 
@@ -245,24 +239,10 @@ def test_a_parts_rc_key_overrides_its_default_size_and_font_size_scales_the_rest
     scale from 12 pt at 10 pt to 18 pt at 15 pt.
     """
     figure = _build_filled_grid({'font.size': 15, 'legend.fontsize': 20, 'figure.labelsize': 21})
-    figure.canvas.draw()
+    figure.draw_without_rendering()
     (method, box) = figure.axes[0].texts
     legend = figure.legends[0].get_texts()[0]
     assert [text.get_fontsize() for text in [method, legend, box]] == [21, 20, 18]
-
-
-def test_a_filled_grid_takes_a_papers_font_sizes_by_default() -> None:
-    """A grid of 4-inch cells shrinks to a paper's column, where matplotlib's 10 pt would print at a
-    few points, so its titles and labels stand well above the ticks without any rc context.
-    """
-    figure = _build_filled_grid()
-    figure.canvas.draw()
-    top, bottom = figure.axes[0], figure.axes[2]
-    (method, box) = top.texts
-    legend = figure.legends[0].get_texts()[0]
-    tick = bottom.get_xticklabels()[0]
-    sizes = [top.title, bottom.xaxis.label, top.yaxis.label, tick, box, legend, method]
-    assert [text.get_fontsize() for text in sizes] == [19, 19, 19, 13, 12, 17, 22]
 
 
 def _fill_recovery(ax: Axes) -> None:
