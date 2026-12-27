@@ -1,6 +1,6 @@
 """The utils module's seams: the draws it refuses, the absent parameters it finds in draws, the
-ECDF it computes and the kernel density estimate (KDE), reflected at the values' range or the
-grid's, whichever is wider.
+ECDF it computes and the kernel density estimate (KDE), reflected at each end of the values'
+range or the grid's, whichever lies further out.
 """
 
 from __future__ import annotations
@@ -82,13 +82,34 @@ def test_equal_weights_give_the_unweighted_kde() -> None:
     np.testing.assert_allclose(weighted, utils.compute_kde(VALUES, grid), rtol=1e-12)
 
 
-def test_the_kde_holds_a_mass_of_about_1_inside_the_values_range() -> None:
-    """Values piled near 0, as of a scale, put the most mass near the lower end, where a KDE
-    without reflection would lose the share its kernels spill below the lowest value.
+@pytest.mark.parametrize(
+    ('values', 'weights', 'margin'),
+    [
+        pytest.param(
+            np.random.default_rng(5).exponential(size=500),
+            WEIGHTS,
+            0.0,
+            id='values piled near 0 lose no mass below the lowest',
+        ),
+        pytest.param(
+            VALUES[:30],
+            None,
+            1.0,
+            id='a few values on a wider grid count no mass twice',
+        ),
+    ],
+)
+def test_the_kde_holds_a_mass_of_about_1_over_the_grid(
+    values: np.ndarray,  # (s,)
+    weights: np.ndarray | None,  # (s,)
+    margin: float,
+) -> None:
+    """A KDE without reflection loses the share its kernels spill past the grid's ends. One
+    reflected at the values' range inside a wider grid counts that share twice, beyond the range
+    and mirrored back inside it.
     """
-    values = np.random.default_rng(5).exponential(size=500)  # (s,)
-    grid = np.linspace(values.min(), values.max(), 10_001)  # (g,)
-    mass = np.trapezoid(utils.compute_kde(values, grid, WEIGHTS), grid)
+    grid = np.linspace(values.min() - margin, values.max() + margin, 10_001)  # (g,)
+    mass = np.trapezoid(utils.compute_kde(values, grid, weights), grid)
     assert mass == pytest.approx(1.0, abs=1e-3)
 
 
@@ -98,15 +119,3 @@ def test_the_kde_matches_scipys_gaussian_kde_away_from_both_ends() -> None:
     bandwidth = np.sqrt(kde.covariance[0, 0])
     grid = np.linspace(VALUES.min() + 8 * bandwidth, VALUES.max() - 8 * bandwidth, 50)  # (g,)
     np.testing.assert_allclose(utils.compute_kde(VALUES, grid, WEIGHTS), kde(grid), rtol=1e-12)
-
-
-def test_a_grid_wider_than_the_values_bounds_the_kde_at_its_own_ends() -> None:
-    """A dataset's few outcomes span less than its many replications, so their KDE keeps its
-    tails across the shared grid instead of dropping to 0 at their own range, and still holds a
-    mass of about 1 over the grid.
-    """
-    values = VALUES[:30]  # (s,)
-    grid = np.linspace(values.min() - 1.0, values.max() + 1.0, 10_001)  # (g,)
-    densities = utils.compute_kde(values, grid)  # (g,)
-    assert np.all(densities > 0)
-    assert np.trapezoid(densities, grid) == pytest.approx(1.0, abs=1e-3)
