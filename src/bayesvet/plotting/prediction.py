@@ -347,6 +347,11 @@ def _measure_violin(
     """Returns what `Axes.violin` reads: the weighted KDE of one value's shares across their range,
     or a flat line where every replication holds the value alike.
     """
+    if weights is not None:
+        # leave out the replications of weight 0, which leave the KDE no spread if the others agree
+        weighted = weights != 0  # (s,)
+        shares = shares[weighted]
+        weights = weights[weighted]
     lowest = float(shares.min())
     highest = float(shares.max())
     if lowest == highest:
