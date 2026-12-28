@@ -5,22 +5,22 @@ to the Axes of a plot. This way, a caller's other figures keep their look.
 
 contents:
 ---------
-LINE                the line style of scores and draws
+LINE                the line style of the scores and the draws
 POSTERIOR_COLOR     the color of a posterior and its predictive
 PRIOR_COLOR         the color of a prior and its predictive
 SHADE               the style of a shaded region
-Band                one band's edges, label and color
-GUIDE               the line style of an ideal method
-GRID_POINTS         the points of each density's grid
-Corner              the corners where the box of scores may sit
-resolve_font_size   the font size of a part of a plot, the caller's or BayesVet's
-plot_lines          plots each column against x as a line
+Band                the edges, label and color of a band
+GUIDE               the line style of an ideal method and of the ground truth
+GRID_POINTS         the number of points on the grid of a density
+Corner              the corners in which the box of scores may sit
+resolve_font_size   returns the font size of a part of a plot (the caller's or BayesVet's)
+plot_lines          plots each column against `x` as a line
 plot_steps          plots the ECDF of each column as steps
-plot_scatter        plots each column of y against that of x as points
-style_axes          sets the grid, the spines, the margins, the ticks and the axis labels
+plot_scatter        plots each column of `y` against that of `x` as points
+style_axes          sets the grid, spines, margins, ticks and labels of the axes
 set_decimal_ticks   writes the ticks of a log scale as decimals
-plot_ecdf           plots each column's ECDF against the fractional ranks (optionally inside bands)
-annotate            writes the caller's scores in a box in the specified corner
+plot_ecdf           plots each ECDF against the fractional ranks (optionally inside bands)
+annotate            writes the scores in a box in the specified corner
 """
 
 from __future__ import annotations
@@ -86,28 +86,28 @@ _PALETTE = [
 # the lines of the scores and the draws (e.g. one per parameter)
 LINE = {'linewidth': 3, 'alpha': 0.85}
 
-# the colors of a posterior (MetaBeta's) and of its prior, also of their predictives
+# the colors of a posterior (as in MetaBeta) and of its prior, also used for their predictives
 POSTERIOR_COLOR = 'darkgreen'
 PRIOR_COLOR = 'darkgrey'
 
 # a shaded region (e.g. a band or an interval), light enough for the lines over it
 SHADE = {'alpha': 0.15, 'linewidth': 0}
 
-# a band's lower and upper edges, (g,) each, its label (None leaves it out of the legend) and its
-# color
+# the lower edge, upper edge, label and color of a band
+# (each edge is (g,), and a label of None keeps the band out of the legend)
 Band = tuple[np.ndarray, np.ndarray, str | None, str]
 
-# the dashed grey lines of an ideal method (e.g. the diagonal of perfect coverage), plotted below
-# the scores
+# the dashed lines of an ideal method (e.g. the diagonal of perfect coverage) and of the ground
+# truth, plotted below the lines of the scores and the draws
 GUIDE = {'linestyle': '--', 'color': 'grey', 'linewidth': 2, 'alpha': 0.5, 'zorder': 1}
 
-# the points of each density's grid, ArviZ's default for its KDE
+# the number of points on the grid of a density (as in ArviZ's KDE)
 GRID_POINTS = 512
 
 # the corners of an Axes, as matplotlib names them
 Corner = Literal['upper left', 'upper right', 'lower left', 'lower right']
 
-# the anchor of each corner in Axes coordinates, and how the box of scores aligns to it
+# the anchor of each corner in Axes coordinates and the alignment of the box of scores to it
 _CORNERS = {
     'upper left': (0.05, 0.95, 'left', 'top'),
     'upper right': (0.95, 0.95, 'right', 'top'),
@@ -118,11 +118,10 @@ _CORNERS = {
 # =====================================================================================
 # font sizes
 # =====================================================================================
-# a grid of 4-inch cells shrinks to a paper's column, where matplotlib's 10 pt prints at a few
-# points, so the plots set larger sizes of their own, with the titles and labels well above the
-# ticks
+# a grid of 4-inch cells shrinks to the column of a paper, in which matplotlib's default of 10 pt
+# prints at a few points. Thus, we use larger sizes, with the titles and labels well above the ticks
 
-# the font size of each part at matplotlib's default font.size of 10 pt, by the rc key that sizes it
+# the font size of each part (named by its rc key) at matplotlib's default font.size of 10 pt
 _FONT_SIZES = {
     'axes.titlesize': 19,
     'axes.labelsize': 19,
@@ -132,13 +131,13 @@ _FONT_SIZES = {
     'figure.labelsize': 22,  # the method names of `comparison`'s grid
 }
 
-# the font size of the box of scores at 10 pt, which no rc key sizes
-_BOX_SIZE = 12
+# the font size of the box of scores at the same default (no rc key sets it)
+_BOX_FONT_SIZE = 12
 
 
 def resolve_font_size(key: str) -> float | str:
-    """Returns the font size of the part that the rc `key` sizes: the caller's where an rc context
-    or a style sets the key, else BayesVet's, scaled by font.size.
+    """Returns the font size of the part that the rc `key` names. We use the size of the caller if
+    an rc context or a style sheet changes the key, else that of BayesVet, scaled by font.size.
     """
     if rcParams[key] != rcParamsDefault[key]:
         return rcParams[key]
@@ -146,7 +145,7 @@ def resolve_font_size(key: str) -> float | str:
 
 
 def _scale_font_size(size: float) -> float:
-    """Returns a size chosen at matplotlib's default font.size, scaled by the current one."""
+    """Scales a size chosen at matplotlib's default font.size to the current font.size."""
     return size * rcParams['font.size'] / rcParamsDefault['font.size']
 
 
@@ -198,8 +197,8 @@ def plot_scatter(
     names: list[str] | None,
     colors: list[str] | None,
 ) -> None:
-    """Plots each column of `y` against the same column of `x`.
-    A pair with a NaN is left out, and so is a column without a complete pair.
+    """Plots each column of `y` against the same column of `x`. A pair with a NaN is left out,
+    and so is a column without a complete pair.
     """
     complete = ~np.isnan(x) & ~np.isnan(y)  # (b, p)
     for j in range(x.shape[1]):
@@ -222,10 +221,12 @@ def plot_scatter(
 
 
 def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
-    """Sets a grid behind the data, hides the top and right spines, leaves a margin around the data
-    and labels the axes. In a grid (e.g. `comparison`'s), a label shows once among the cells that
-    repeat it: an x label on the lowest cell of its column, a y label on the leftmost of its row.
-    A linear y-axis ticks about as densely as the x-axis, so that the grid's cells are about square.
+    """Sets gridlines behind the data, hides the top and right spines, leaves a margin around the
+    data and labels the axes. A linear y-axis ticks about as densely as the x-axis, so that the
+    gridlines form squares (approximately).
+
+    In a grid of plots (e.g. from `comparison`), a repeated label is only kept once: an x label on
+    the lowest cell of its column, a y label on the leftmost cell of its row.
     """
     ax.grid(True, alpha=0.8)
     ax.set_axisbelow(True)
@@ -244,33 +245,34 @@ def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
 
 
 class _SquareGridLocator(Locator):
-    """Ticks a linear y-axis at the round step (1, 2 or 5 times a power of ten) whose gridlines lie
-    closest to the x-axis's on screen, so that the grid's cells are about square.
+    """Ticks a linear y-axis at a round step (1, 2 or 5 times a power of ten). We use the step with
+    the spacing on screen that is closest to that of the x-axis, so that the gridlines form squares
+    (approximately).
     """
 
     def __call__(self) -> np.ndarray:
         low, high = sorted(self.axis.get_view_interval())
         ax = self.axis.axes
-        # the x-axis's spacing on screen, in data units of the y-axis
-        target = self._measure_x_spacing(ax) / ax.bbox.height * (high - low)
-        power = 10.0 ** math.floor(math.log10(target))
+        # convert the spacing of the x ticks to data units of the y-axis
+        spacing = self._measure_x_spacing(ax) / ax.bbox.height * (high - low)
+        power = 10.0 ** math.floor(math.log10(spacing))
         steps = [power, 2 * power, 5 * power, 10 * power]
-        step = min(steps, key=lambda candidate: abs(math.log(candidate / target)))
+        step = min(steps, key=lambda size: abs(math.log(size / spacing)))
         return np.arange(math.ceil(low / step), math.floor(high / step) + 1) * step
 
     @staticmethod
     def _measure_x_spacing(ax: Axes) -> float:
-        """Returns the mean distance on screen between the x-axis's ticks."""
-        # the locator's ticks beyond the view count too, since a narrow log axis shows one
+        """Returns the mean distance on screen between the ticks of the x-axis."""
+        # include the ticks beyond the view (a narrow log axis may only show one)
         ticks = ax.get_xticks()
         points = np.column_stack([ticks, np.zeros_like(ticks)])
         return float(np.mean(np.diff(ax.transData.transform(points)[:, 0])))
 
 
 def _drop_repeated_labels(ax: Axes) -> None:
-    """Clears each label of the grid that repeats the x label of a lower cell in its column or the
-    y label of a cell further left in its row. Each filled cell checks again, so that the order in
-    which a caller fills the cells doesn't matter.
+    """Clears each x label that a lower cell in the same column repeats, and each y label that a
+    cell further left in the same row repeats. We check this again for each filled cell, so that
+    the caller can fill the cells in any order.
     """
     spec = ax.get_subplotspec()
     if spec is None:
@@ -280,16 +282,16 @@ def _drop_repeated_labels(ax: Axes) -> None:
         if other is ax or other_spec is None:
             continue
         if other_spec.colspan == spec.colspan and other.get_xlabel() == ax.get_xlabel():
-            higher = ax if spec.rowspan.start < other_spec.rowspan.start else other
-            higher.set_xlabel('')
+            upper = ax if spec.rowspan.start < other_spec.rowspan.start else other
+            upper.set_xlabel('')
         if other_spec.rowspan == spec.rowspan and other.get_ylabel() == ax.get_ylabel():
-            inner = ax if spec.colspan.start > other_spec.colspan.start else other
-            inner.set_ylabel('')
+            right = ax if spec.colspan.start > other_spec.colspan.start else other
+            right.set_ylabel('')
 
 
 def set_decimal_ticks(axis: Axis, subs: tuple[float, ...] = (1, 2, 5)) -> None:
-    """Puts the ticks of a log scale at the `subs` times a power of ten and writes them as decimals
-    (the default labels overlap within a decade or two).
+    """Sets the ticks of a log scale to `subs` times each power of ten and writes them as decimals
+    (the default labels overlap if the axis only spans a decade or two).
     """
     axis.set_major_locator(LogLocator(subs=subs))
     axis.set_major_formatter(StrMethodFormatter('{x:g}'))
@@ -305,24 +307,24 @@ def plot_ecdf(
     delta: bool,
     bands: Sequence[Band] = (),
 ) -> None:
-    """Plots each column of `ecdf` against the `grid` of fractional ranks, inside the `bands`.
-    A dashed line marks the CDF of the uniform distribution, and `delta=True` subtracts it from the
-    curves and the bands.
+    """Plots each column of `ecdf` against the `grid` of fractional ranks (inside the `bands`, if
+    given). A dashed line marks the CDF of the uniform distribution. With `delta=True`, we subtract
+    this CDF from everything in the plot.
     """
     if delta:
         shift = grid  # (g,)
-        diagonal = (0, 0)
+        uniform = (0, 0)
         ylabel = 'Δ ECDF'
     else:
         shift = np.zeros_like(grid)  # (g,)
-        diagonal = (0, 1)
+        uniform = (0, 1)
         ylabel = 'ECDF'
     plot_lines(ax, grid, ecdf - shift[:, None], names, colors)
     for lower, upper, label, color in bands:
         ax.fill_between(grid, lower - shift, upper - shift, color=color, label=label, **SHADE)
-    ax.plot((0, 1), diagonal, **GUIDE)
+    ax.plot((0, 1), uniform, **GUIDE)
     ax.set_xlim(-0.02, 1.02)
-    # a tick every 0.2, since a small cell's automatic ticks fall to 0 and 1 alone
+    # a tick every 0.2 (the automatic ticks of a small cell are only 0 and 1)
     ax.xaxis.set_major_locator(MultipleLocator(0.2))
     style_axes(ax, 'Fractional Rank', ylabel)
 
@@ -342,16 +344,16 @@ def annotate(ax: Axes, annotations: dict[str, float] | None, corner: Corner) -> 
         horizontalalignment=horizontal,
         verticalalignment=vertical,
         multialignment='center',
-        fontsize=_scale_font_size(_BOX_SIZE),
+        fontsize=_scale_font_size(_BOX_FONT_SIZE),
         bbox=box,
     )
 
 
 def _build_box(x0: float, y0: float, width: float, height: float, mutation_size: float) -> Path:
-    """Returns the round box around the scores, but without the room for descenders that the font
-    keeps below the last line. This way, the digits sit in the vertical center of the box.
+    """Returns a box with round corners around the scores, but without the room for descenders below
+    the last line. This way, the digits are vertically centered in the box.
     """
-    # DejaVu Sans keeps about a quarter of its size below the baseline
+    # the room for descenders in DejaVu Sans, about a quarter of the font size
     descent = 0.25 * mutation_size
     return BoxStyle.Round(pad=0.3)(x0, y0 + descent, width, height - descent, mutation_size)
 
@@ -362,9 +364,9 @@ def _build_box(x0: float, y0: float, width: float, height: float, mutation_size:
 
 
 def _resolve_column(j: int, names: list[str] | None, colors: list[str] | None) -> tuple[str, str]:
-    """Returns the label of column j (its name, or j without `names`) and its color (the j-th of
-    `colors`, or of the palette without them). This way, a parameter keeps one color in every cell
-    of a grid.
+    """Returns the name and color of column j (without `names`, its index, and without `colors`, its
+    color in the palette). Both depend only on j, so a parameter keeps its color in every cell of a
+    grid (also where another parameter is absent).
     """
     label = str(j) if names is None else names[j]
     color = _PALETTE[j % len(_PALETTE)] if colors is None else colors[j]
