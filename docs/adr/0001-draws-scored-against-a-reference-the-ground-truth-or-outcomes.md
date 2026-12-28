@@ -247,31 +247,34 @@ importance-sampled candidate by its weights, without resampling it.
 ## Amendment 2026-12-28: density plots and a contraction without ground truth
 
 - **Decision:**
-  - `plotting.posterior_density` plots each parameter's posterior density for a single dataset. If
-    prior draws are given, the prior's density lies behind it, and the box shows the contraction.
-  - `plotting.predictive_density` plots the density of a single dataset's outcomes over the median
-    and central interval of its replications' densities. If every outcome and replication is a
-    whole number, it instead plots the outcomes' share of each value as a line across violins of
-    the replications' shares.
-  - The densities and the violins come from scipy's weighted kernel density estimate (KDE). It is
-    reflected at the sample's minimum and maximum, or at the ends of the plot's range where they
-    lie further out. `marginal` keeps its ECDFs.
-  - Neither density plot has a variant `_from_scores`, since both visualize the draws themselves.
-  - `posterior_density` and `marginal` take one `Axes` per parameter. In 0.7.0, `marginal` took one
-    parameter on one `Axes`.
-  - Every plot that scores the draws and shows a box leaves the box out if `show_scores=False`.
-  - `summaries.measure_contraction` returns each posterior's contraction from its prior, weighted
-    or not. It replaces `correctness.contraction` and takes the absent parameters instead of the
+  - `plotting.posterior_density` plots the posterior density of each parameter for a single dataset.
+    If `prior` draws are provided, the prior's density is plotted behind it, and the score box shows
+    the contraction.
+  - `plotting.predictive_density` plots the density of a single dataset's outcomes over the
+    densities of its replications (their median and central interval). If all outcomes and
+    replications are whole numbers (e.g. counts), we instead plot the outcomes' share of each value
+    as a line across violins of the replications' shares.
+  - For the densities and the violins, we use scipy's weighted kernel density estimate (KDE). We
+    reflect the kernels at each end of the range across the sample or the plot, whichever lies
+    further out. `marginal` keeps its ECDFs.
+  - Neither density plot has a `_from_scores` variant (both visualize the draws themselves).
+  - `posterior_density` takes one `Axes` per parameter. `marginal` now does so too, instead of
+    plotting a single parameter.
+  - If `show_scores=False`, a plot leaves out its score box.
+  - `summaries.measure_contraction` replaces `correctness.contraction`. It returns the (weighted)
+    contraction of each posterior from its prior, and it takes an `absent` mask instead of the
     ground truth.
 - **Why:**
-  - A caller fills a grid's row in one call.
+  - With one `Axes` per parameter, a caller fills the row of a grid in one call.
   - The contraction compares a posterior with its prior and needs no ground truth. Thus, it also
     summarizes the posterior of a real dataset.
-  - In densities, a narrow posterior reads as a spike over a flat prior. In ECDFs, it only reads as
-    a steep step.
-  - The KDE of arviz-stats 1.3.3 takes no weights, but scipy's does. We reflect it, as ArviZ does
-    with its own, and keep scipy's default bandwidth (Scott's rule on the effective number of
-    draws).
-  - The outcomes of one dataset are few, and their range ends inside the support. A KDE reflected
-    at that range would drop to 0 beyond it, so the plot's range bounds it better.
-  - A KDE of 0/1 outcomes would smooth them into a false density.
+  - We plot a posterior and its prior as densities, as a narrow posterior then reads as a spike over
+    a flat prior. In ECDFs, the same posterior only reads as a steep step.
+  - We use scipy's KDE, as the KDE of arviz-stats 1.3.3 takes no weights. The bandwidth is scipy's
+    default (Scott's rule on the effective number of draws).
+  - Without the reflection, a sample piled at a bound (e.g. a scale near 0) would dip at that bound
+    and have a tail beyond it. ArviZ also reflects its KDE.
+  - A single dataset holds few outcomes, which span less than their support. If we reflected at the
+    ends of their own range, their density would be 0 beyond it. Thus, we reflect at the ends of the
+    plot if they lie further out.
+  - A KDE would smooth discrete outcomes into a false density.
