@@ -212,30 +212,21 @@ importance-sampled candidate by its weights, without resampling it.
   - `bayesvet.plotting` needs matplotlib, which the extra `bayesvet[plotting]` installs. Nothing
     else in `bayesvet` imports it, so `import bayesvet` runs without matplotlib, and decision 4
     still lists every required dependency.
-  - Each plot takes one matplotlib `Axes`, but `marginal` and `posterior_density` take one per
-    parameter, so that a caller fills a grid's row in one call. Its variant `_from_scores` (e.g.
+  - Each plot takes one matplotlib `Axes`. Its variant `_from_scores` (e.g.
     `recovery_from_scores`) visualizes the arrays it is given and computes no score of its own. The
     posterior PIT plot's variant plots the `Bands` that `simultaneous_bands` returns.
   - The plot itself (e.g. `recovery`) scores one method's draws, weighted or not, with the panel
     and visualizes the scores through its variant. Its box averages the scores over the parameters
-    and leaves an absent one out, and `show_scores=False` leaves the box out.
-    `plotting.w1_distance` plots an unweighted candidate beside its permutation null and a weighted
-    one beside the random-split null of the reference.
-  - `bayesvet.summaries` is public. It returns each posterior's mean, SD, central credible
-    interval and contraction from its prior, weighted or not.
+    and leaves an absent one out. `plotting.w1_distance` plots an unweighted candidate beside its
+    permutation null and a weighted one beside the random-split null of the reference.
+  - `bayesvet.summaries` is public. It returns each posterior's mean, SD and central credible
+    interval, weighted or not.
   - The ECDF of the predictive PITs gets no band, since the PITs of one dataset share one
     posterior and are dependent.
-  - `plotting.marginal` plots each parameter's marginals in one dataset as the ECDFs of the
+  - `plotting.marginal` plots one parameter's marginals in one dataset as the ECDFs of the
     candidate's and the reference's draws, in reference SDs from the reference's mean, and shades
     the area between them, which is the W1 that agreement returns. It has no variant `_from_scores`,
     since it visualizes the draws themselves.
-  - `plotting.posterior_density` plots each parameter's posterior density in one dataset over its
-    prior's, with the contraction in its box. `plotting.predictive_density` plots one dataset's
-    outcome density over the median and central interval of its replications' densities, or, where
-    every outcome and replication is a whole number, the outcomes' share of each value as a line
-    across violins of the replications' shares. The densities and the violins come from scipy's
-    weighted kernel density estimate (KDE), reflected at the sample's minimum and maximum or at the
-    plot's range where it lies further out, but `marginal` keeps its ECDFs. Like `marginal`, neither density plot has a variant `_from_scores`.
 - **Why:**
   - arviz-plots 1.3.2 takes no precomputed bands, and its main removes its own. A (b, p) array
     also enters it only as an xarray `Dataset` with named dims.
@@ -245,19 +236,42 @@ importance-sampled candidate by its weights, without resampling it.
     names what the variant takes, and the bare name goes to the plot that takes the draws.
   - The permutation null takes no weights, since a weighted candidate's draws are not
     exchangeable with the reference's.
-  - A recovery scatter needs the posterior means, which only a private helper returned. The
-    contraction compares a posterior with its prior and needs no ground truth, so it also
-    summarizes the posterior of a real dataset.
+  - A recovery scatter needs the posterior means, which only a private helper returned.
   - arviz-plots 1.3.2 deprecates its band on the PIT for the same reason.
   - A density of the marginals needs a kernel density estimate, but the `kde` of arviz-stats 1.3.3
     takes no weights, scipy's `gaussian_kde` corrects no boundary, and either needs a bandwidth.
     The derivative of an ECDF needs a bandwidth too, since it is a spike at each draw until it is
     smoothed. The ECDFs need none, and the area between them is W1, while the area between two
     densities is twice their total variation distance.
-  - A narrow posterior reads as a spike over a flat prior in densities, but as a steep step in
-    ECDFs. Both density plots reflect scipy's weighted KDE at the draws' range, as ArviZ corrects
-    its bounds, since the KDE of arviz-stats 1.3.3 takes no weights. Its bandwidth is scipy's
-    default, Scott's rule on the effective number of draws.
-  - One dataset holds few outcomes, whose range ends inside the support, so a KDE reflected at
-    their own range would drop to 0 there, and the plot's range bounds it better. A KDE of 0/1
-    outcomes would smooth them into a false density.
+
+## Amendment 2026-12-28: density plots and a contraction without ground truth
+
+- **Decision:**
+  - `plotting.posterior_density` plots each parameter's posterior density for a single dataset. If
+    prior draws are given, the prior's density lies behind it, and the box shows the contraction.
+  - `plotting.predictive_density` plots the density of a single dataset's outcomes over the median
+    and central interval of its replications' densities. If every outcome and replication is a
+    whole number, it instead plots the outcomes' share of each value as a line across violins of
+    the replications' shares.
+  - The densities and the violins come from scipy's weighted kernel density estimate (KDE). It is
+    reflected at the sample's minimum and maximum, or at the ends of the plot's range where they
+    lie further out. `marginal` keeps its ECDFs.
+  - Neither density plot has a variant `_from_scores`, since both visualize the draws themselves.
+  - `posterior_density` and `marginal` take one `Axes` per parameter. In 0.7.0, `marginal` took one
+    parameter on one `Axes`.
+  - Every plot that scores the draws and shows a box leaves the box out if `show_scores=False`.
+  - `summaries.measure_contraction` returns each posterior's contraction from its prior, weighted
+    or not. It replaces `correctness.contraction` and takes the absent parameters instead of the
+    ground truth.
+- **Why:**
+  - A caller fills a grid's row in one call.
+  - The contraction compares a posterior with its prior and needs no ground truth. Thus, it also
+    summarizes the posterior of a real dataset.
+  - In densities, a narrow posterior reads as a spike over a flat prior. In ECDFs, it only reads as
+    a steep step.
+  - The KDE of arviz-stats 1.3.3 takes no weights, but scipy's does. We reflect it, as ArviZ does
+    with its own, and keep scipy's default bandwidth (Scott's rule on the effective number of
+    draws).
+  - The outcomes of one dataset are few, and their range ends inside the support. A KDE reflected
+    at that range would drop to 0 beyond it, so the plot's range bounds it better.
+  - A KDE of 0/1 outcomes would smooth them into a false density.
