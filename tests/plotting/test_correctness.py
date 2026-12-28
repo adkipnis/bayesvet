@@ -451,6 +451,13 @@ def test_posterior_density_caps_a_wide_prior_at_12_posterior_sds_and_shows_the_g
     np.testing.assert_allclose(guide.get_xdata(), [ground_truth, ground_truth])
 
 
+def test_posterior_density_spans_a_posterior_beyond_every_prior_draw(ax: Axes) -> None:
+    """A prior in conflict with the data may have no draw within the cap."""
+    draws, prior = _build_density()
+    plotting.posterior_density([ax], draws, prior - 100)
+    np.testing.assert_allclose(ax.dataLim.intervalx, [draws.min(), draws.max()])
+
+
 def test_posterior_density_plots_the_posterior_in_dark_green_over_the_prior_in_grey_on_one_y_axis(
     ax: Axes,
 ) -> None:
