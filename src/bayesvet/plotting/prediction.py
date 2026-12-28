@@ -306,6 +306,9 @@ def _plot_shares(
     ax.hlines(shares, starts, ends, color='black', label='Outcomes', **look.LINE)
     # only tick whole numbers
     ax.xaxis.set_major_locator(MaxNLocator(integer=True, **look.TICKS))
+    # give the y-axis the ticks that `style_axes` gives a linear x-axis (shares from 0 to 1 would
+    # otherwise only tick at 0, 0.5 and 1)
+    ax.yaxis.set_major_locator(MaxNLocator(**look.TICKS))
     look.style_axes(ax, 'Outcome', 'Share')
 
 
