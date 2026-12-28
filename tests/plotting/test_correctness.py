@@ -172,6 +172,17 @@ def test_posterior_pit_from_scores_colors_unlabeled_bands_by_the_first_band_colo
     assert colors == {to_hex('firebrick')}
 
 
+def test_posterior_pit_leaves_out_the_band_of_an_absent_label_whose_color_stays_reserved(
+    ax: Axes,
+) -> None:
+    """A label would change its color between the cells of a grid if absent labels didn't count."""
+    draws, ground_truth = _build_posteriors()
+    ground_truth[:, 0] = np.nan
+    labels = ['location', 'scale', 'scale']
+    plotting.posterior_pit(ax, draws, ground_truth, np.random.default_rng(12), band_labels=labels)
+    assert _read_band_legend(ax) == [('scale', to_hex('steelblue'))]
+
+
 @pytest.mark.parametrize('weights', WEIGHTS)
 def test_posterior_pit_plots_its_scores_through_posterior_pit_from_scores(
     ax: Axes,
@@ -236,28 +247,19 @@ def test_coverage_from_scores_names_its_axes_without_the_coverage_its_title_name
     assert ax.get_ylabel() == 'Empirical'
 
 
-def _read_tick_labels(ax: Axes) -> list[str]:
-    """The visible tick labels of both axes, read once the figure is drawn."""
-    ax.figure.draw_without_rendering()
-    labels = ax.get_xticklabels() + ax.get_yticklabels()
-    return [label.get_text() for label in labels if label.get_visible()]
-
-
-def test_coverage_from_scores_writes_its_ticks_as_decimals(ax: Axes) -> None:
-    """Coverage reads on the scale of the SBC plot's ranks and of the coverage errors in its box."""
-    plotting.coverage_from_scores(ax, np.tile(LEVELS[:, None], (1, 2)), LEVELS)
-    labels = _read_tick_labels(ax)
-    assert '0.8' in labels
-    assert not [label for label in labels if '%' in label]
-
-
-def test_coverage_from_scores_ticks_the_levels_every_tenth(ax: Axes) -> None:
-    """A small cell's automatic ticks fall to every 0.2, too coarse for levels from 0.5 to 0.99."""
+def test_coverage_from_scores_ticks_the_levels_every_tenth_as_decimals(ax: Axes) -> None:
+    """A small cell's automatic ticks fall to every 0.2, too coarse for levels from 0.5 to 0.99.
+    Decimals keep the scale of the SBC plot's ranks and of the coverage errors in the box.
+    """
     ax.figure.set_size_inches(3, 3)
     levels = correctness.REPORTED_LEVELS  # (levels,)
     shares = correctness.coverage(np.random.default_rng(2).random((40, 3)), levels)  # (levels, p)
     plotting.coverage_from_scores(ax, shares, levels)
     np.testing.assert_allclose(np.diff(ax.get_xticks()), 0.1)
+    ax.figure.draw_without_rendering()
+    labels = [label.get_text() for label in ax.get_xticklabels() + ax.get_yticklabels()]
+    assert '0.8' in labels
+    assert not [label for label in labels if '%' in label]
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
@@ -431,8 +433,9 @@ def test_posterior_density_writes_the_contraction_of_its_draws_against_the_unwei
     assert box.get_text() == f'contr. = {contraction[0]:.3f}'
 
 
+@pytest.mark.parametrize('weights', DENSITY_WEIGHTS)
 def test_posterior_density_caps_a_wide_prior_at_12_posterior_sds_and_shows_the_ground_truth(
-    ax: Axes,
+    ax: Axes, weights: np.ndarray | None
 ) -> None:
     """On a vague prior's range, the posterior would shrink to a spike too thin to see, so the
     x-range spans the prior only within the cap, while its line spans all its draws. A ground truth
@@ -440,15 +443,28 @@ def test_posterior_density_caps_a_wide_prior_at_12_posterior_sds_and_shows_the_g
     """
     draws, _ = _build_density()
     prior = np.random.default_rng(16).normal(0.0, 1000.0, size=(400, 1))  # (s, p)
-    mean = draws.mean()
-    sd = draws.std(ddof=1)
+    means, sds = summaries.measure_moments(draws, weights)  # (p,), (p,)
+    mean = means[0]
+    sd = sds[0]
     ground_truth = mean + 20 * sd
-    plotting.posterior_density([ax], draws, prior, np.array([ground_truth]))
+    plotting.posterior_density([ax], draws, prior, np.array([ground_truth]), weights)
     np.testing.assert_allclose(ax.dataLim.intervalx, [mean - 12 * sd, ground_truth])
     ends = _read_lines(ax)['Prior'][[0, -1], 0]
     np.testing.assert_allclose(ends, [prior.min(), prior.max()])
     (guide,) = [line for line in ax.get_lines() if line.get_label().startswith('_')]
     np.testing.assert_allclose(guide.get_xdata(), [ground_truth, ground_truth])
+
+
+def test_posterior_density_resolves_a_wide_prior_around_the_posterior(ax: Axes) -> None:
+    """An evenly spaced grid over a prior 2,000 times wider than the posterior would leave hardly
+    any of its points around the posterior.
+    """
+    draws, _ = _build_density()
+    prior = np.random.default_rng(16).normal(0.0, 1000.0, size=(400, 1))  # (s, p)
+    plotting.posterior_density([ax], draws, prior)
+    positions = _read_lines(ax)['Prior'][:, 0]  # (g,)
+    near = np.abs(positions - draws.mean()) <= 12 * draws.std(ddof=1)  # (g,)
+    assert np.count_nonzero(near) > 100
 
 
 def test_posterior_density_spans_a_posterior_beyond_every_prior_draw(ax: Axes) -> None:
