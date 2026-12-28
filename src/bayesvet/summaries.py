@@ -60,10 +60,11 @@ def measure_intervals(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Returns the lower and upper edge of each posterior's central credible interval, which
     holds the middle share `level` of its draws (or of their weight, if weighted).
-    Raises if a draw of a present parameter is NaN or infinite.
 
     Each interval edge is the smallest draw whose cumulative weight reaches (1 - level)/2 or
     (1 + level)/2, i.e. the quantile of the inverted cumulative distribution function (CDF).
+
+    Raises if a draw of a present parameter is NaN or infinite.
     """
     if weights is not None:
         normalized = normalize_weights(weights, draws.shape[:-1])  # (..., s)
@@ -94,14 +95,15 @@ def measure_contraction(
 ) -> np.ndarray:
     """Returns the relative reduction in variance from the prior to the posterior
     (Schad et al., 2021). It is 1 for a posterior that collapses to a point, 0 for one as wide as
-    the prior and negative for one wider than the prior. Each posterior has a prior variance of
+    the prior and negative for one wider than the prior. Each posterior gets a prior variance of
     its own, since priors may differ across datasets.
-    Raises if a draw of a present parameter is NaN or infinite, or if its prior variance is not
-    positive and finite.
 
     contraction = 1 - σ²/v, with σ the posterior SD and v the prior variance.
+
+    Raises if a draw of a present parameter is NaN or infinite, or if its prior variance is not
+    positive and finite.
     """
-    # an infinite prior variance, as of a half-Cauchy prior, would give 1 for every posterior
+    # an infinite prior variance (as of a half-Cauchy prior) would give 1 for every posterior
     valid = np.isfinite(prior_variances) & (prior_variances > 0)  # (..., p)
     if not np.all(valid | absent):
         raise ValueError('a prior variance of a present parameter is not positive and finite')
