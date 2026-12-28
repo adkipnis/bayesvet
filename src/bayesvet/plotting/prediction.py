@@ -25,7 +25,13 @@ from matplotlib.ticker import MaxNLocator, MultipleLocator
 from bayesvet import correctness, prediction, summaries
 from bayesvet.plotting import look
 from bayesvet.plotting.correctness import coverage_from_scores
-from bayesvet.utils import compute_ecdf, compute_kde, find_absent_in_targets, refuse_invalid
+from bayesvet.utils import (
+    compute_ecdf,
+    compute_kde,
+    find_absent_in_targets,
+    normalize_weights,
+    refuse_invalid,
+)
 
 # =====================================================================================
 # probability integral transform
@@ -338,11 +344,11 @@ def _measure_violin(
     (weighted) KDE over their range. If every replication has the same share, the violin is a flat
     line.
     """
-    if weights is not None:
-        # leave out the replications of weight 0 (the KDE has no spread if all others are equal)
-        weighted = weights != 0  # (s,)
-        shares = shares[weighted]
-        weights = weights[weighted]
+    normalized = normalize_weights(weights, shares.shape)  # (s,)
+    # leave out the replications of weight 0 (the KDE has no spread if all others are equal)
+    weighted = normalized > 0  # (s,)
+    shares = shares[weighted]
+    normalized = normalized[weighted]
     lowest = float(shares.min())
     highest = float(shares.max())
     if lowest == highest:
@@ -351,7 +357,7 @@ def _measure_violin(
         densities = np.ones(1)
     else:
         coords = np.linspace(lowest, highest, look.GRID_POINTS)  # (g,)
-        densities = compute_kde(shares, coords, weights)  # (g,)
+        densities = compute_kde(shares, coords, normalized)  # (g,)
     # `Axes.violin` requires a mean and a median, but we show neither
     return {
         'coords': coords,
