@@ -91,8 +91,7 @@ def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarra
 # the legend
 # =====================================================================================
 
-# the diameter of a legend dot per point of the legend's font size (as in MetaBeta's comparison
-# figure)
+# the diameter of a legend dot per point of the legend's font size
 _DOT_DIAMETER = 0.7
 
 # the width of a legend line per point of the legend's font size
@@ -138,7 +137,7 @@ def legend(
 
 
 def _place_below(figure: Figure, box: Legend) -> None:
-    """Heightens the figure by a band below the grid and places the legend in the band. The legend
+    """Heightens the figure by a band below the grid and places the legend in that band. The legend
     sits two paddings below the lowest labels and is centered on the cells (e.g. on the middle
     column of three), so that the method names left of the grid don't pull it aside.
     """
