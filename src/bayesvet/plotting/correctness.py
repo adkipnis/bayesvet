@@ -25,7 +25,7 @@ from collections.abc import Sequence
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
-from matplotlib.ticker import MaxNLocator, MultipleLocator
+from matplotlib.ticker import MaxNLocator
 
 from bayesvet import correctness, summaries
 from bayesvet.plotting import look
@@ -157,8 +157,6 @@ def coverage_from_scores(
     look.plot_lines(ax, levels, shares, names, colors)
     ends = (float(levels.min()), float(levels.max()))
     ax.plot(ends, ends, **look.GUIDE)
-    # a tick every 0.1, since a small cell's automatic ticks fall to every 0.2
-    ax.xaxis.set_major_locator(MultipleLocator(0.1))
     look.style_axes(ax, 'Nominal', 'Empirical')
     look.annotate(ax, annotations, corner)
 
@@ -218,11 +216,9 @@ def recovery_from_scores(
     # span the diagonal over the values of both axes, so that autoscaling gives both the same limits
     # (also across the cells of a shared column)
     ax.plot(ends, ends, **look.GUIDE)
+    # the ticks of the x-axis, since both axes have equal limits
+    ax.yaxis.set_major_locator(MaxNLocator(**look.TICKS))
     look.style_axes(ax, 'Ground Truth', 'Estimate')
-    # a fixed number of ticks on both axes after the look's own, so that their equal limits take
-    # equal ticks (the default fits as many as each axis's length and tick labels allow)
-    ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
-    ax.yaxis.set_major_locator(MaxNLocator(nbins=5))
     look.annotate(ax, annotations, corner)
 
 

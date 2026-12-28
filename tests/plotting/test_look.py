@@ -15,8 +15,10 @@ import pytest
 from matplotlib.axes import Axes
 from matplotlib.colors import to_hex
 from matplotlib.lines import Line2D
+from matplotlib.ticker import FixedLocator
 
 from bayesvet import correctness, plotting
+from bayesvet.plotting import look
 
 LEVELS = np.array([0.5, 0.9])  # (levels,)
 
@@ -315,9 +317,9 @@ def _measure_spacing(ax: Axes, axis: str) -> float:
     return float(np.mean(np.diff(ax.transData.transform(points)[:, column])))
 
 
-def _read_mantissa(ax: Axes) -> float:
-    """The y-axis's step divided by its power of ten."""
-    step = float(np.diff(ax.get_yticks())[0])
+def _read_mantissa(ticks: np.ndarray) -> float:
+    """The step between the ticks divided by its power of ten."""
+    step = float(np.diff(ticks)[0])
     return round(step / 10 ** math.floor(math.log10(step)), 6)
 
 
@@ -340,16 +342,49 @@ def test_a_linear_y_axis_ticks_at_a_round_step_spaced_about_as_its_x_axis(ax: Ax
     ax.figure.set_size_inches(4, 4)
     plot(ax)
     ratio = _measure_spacing(ax, 'y') / _measure_spacing(ax, 'x')
-    assert _read_mantissa(ax) in {1, 2, 5}
+    assert _read_mantissa(ax.get_yticks()) in {1, 2, 5}
     assert 1 / math.sqrt(2.5) <= ratio <= math.sqrt(2.5)
 
 
-def test_a_distance_plot_with_one_x_tick_in_view_draws(ax: Axes) -> None:
-    """Distances within one decade (here 0.1 and 0.2) leave one x tick in view, which spaces no
-    two ticks, so the y-axis reads its spacing off the ticks beyond the view too.
+def test_a_distance_plot_with_one_x_tick_in_view_still_ticks_the_middle_of_its_y_axis(
+    ax: Axes,
+) -> None:
+    """Distances within one decade (here 0.1 and 0.2) leave one x tick in view. Its spacing to the
+    ticks beyond the view exceeds the plot, and squares of that size would leave the y tick at 0.
     """
     plotting.distance_from_scores(ax, np.array([[0.1], [0.2]]))
     ax.figure.draw_without_rendering()
+    np.testing.assert_allclose(ax.get_yticks(), [0, 0.5, 1])
+
+
+def test_a_linear_x_axis_ticks_at_a_round_step(ax: Axes) -> None:
+    """matplotlib's own ticks also step by 1.5 or 2.5 times a power of ten, here every 1.5."""
+    ground_truth = np.linspace(-3.2, 3.2, 20)[:, None]  # (b, p)
+    ax.figure.set_size_inches(4, 4)
+    plotting.recovery_from_scores(ax, ground_truth, ground_truth)
+    assert _read_mantissa(ax.get_xticks()) in {1, 2, 5}
+
+
+def test_style_axes_keeps_the_ticks_a_plot_chose(ax: Axes) -> None:
+    ax.plot([0, 1], [0, 1])
+    ax.xaxis.set_major_locator(FixedLocator([0.3]))
+    ax.yaxis.set_major_locator(FixedLocator([0.7]))
+    look.style_axes(ax, 'x', 'y')
+    assert (list(ax.get_xticks()), list(ax.get_yticks())) == ([0.3], [0.7])
+
+
+@pytest.mark.parametrize(
+    'plot',
+    [
+        pytest.param(_plot_recovery, id='recovery_from_scores'),
+        pytest.param(_plot_location_scale, id='location_scale_from_scores'),
+    ],
+)
+def test_the_points_cover_the_dashed_guides(ax: Axes, plot) -> None:
+    """matplotlib gives points the guides' zorder, so the guides, plotted last, would cover them."""
+    plot(ax)
+    highest_guide = max(line.get_zorder() for line in ax.get_lines())
+    assert all(points.get_zorder() > highest_guide for points in ax.collections)
 
 
 def test_a_grid_shows_a_columns_repeated_x_label_on_its_lowest_cell_whatever_the_order() -> None:

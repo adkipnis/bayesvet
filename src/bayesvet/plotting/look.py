@@ -11,6 +11,7 @@ PRIOR_COLOR         the color of a prior and its predictive
 SHADE               the style of a shaded region
 Band                the edges, label and color of a band
 GUIDE               the line style of an ideal method and of the ground truth
+TICKS               the ticks of a linear x-axis
 GRID_POINTS         the number of points on the grid of a density
 Corner              the corners in which the box of scores may sit
 resolve_font_size   returns the font size of a part of a plot (the caller's or BayesVet's)
@@ -36,9 +37,10 @@ from matplotlib.axis import Axis
 from matplotlib.patches import BoxStyle
 from matplotlib.path import Path
 from matplotlib.ticker import (
+    AutoLocator,
     Locator,
     LogLocator,
-    MultipleLocator,
+    MaxNLocator,
     NullFormatter,
     StrMethodFormatter,
 )
@@ -98,8 +100,12 @@ SHADE = {'alpha': 0.15, 'linewidth': 0}
 Band = tuple[np.ndarray, np.ndarray, str | None, str]
 
 # the dashed lines of an ideal method (e.g. the diagonal of perfect coverage) and of the ground
-# truth, plotted below the lines of the scores and the draws
+# truth, plotted below the lines and points of the scores and the draws
 GUIDE = {'linestyle': '--', 'color': 'grey', 'linewidth': 2, 'alpha': 0.5, 'zorder': 1}
+
+# the ticks of a linear x-axis: at most 7, at a round step (1, 2 or 5 times a power of ten), also in
+# a small cell (in which the automatic ticks thin out)
+TICKS = {'nbins': 6, 'steps': [1, 2, 5, 10]}
 
 # the number of points on the grid of a density (as in ArviZ's KDE)
 GRID_POINTS = 512
@@ -215,6 +221,7 @@ def plot_scatter(
             color=color,
             alpha=0.4,
             linewidths=0,
+            zorder=2,  # that of a line, above the guides
             label=label,
             rasterized=True,
         )
@@ -222,8 +229,9 @@ def plot_scatter(
 
 def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
     """Sets gridlines behind the data, hides the top and right spines, leaves a margin around the
-    data and labels the axes. A linear y-axis ticks about as densely as the x-axis, so that the
-    gridlines form squares (approximately).
+    data and labels the axes. A linear x-axis ticks at a round step, and a linear y-axis about as
+    densely, so that the gridlines form squares (approximately). Ticks that the plot has already
+    set are kept.
 
     In a grid of plots (e.g. from `comparison`), a repeated label is only kept once: an x label on
     the lowest cell of its column, a y label on the leftmost cell of its row.
@@ -239,7 +247,10 @@ def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
     ax.set_ylabel(ylabel, fontsize=resolve_font_size('axes.labelsize'))
     ax.tick_params(axis='x', labelsize=resolve_font_size('xtick.labelsize'))
     ax.tick_params(axis='y', labelsize=resolve_font_size('ytick.labelsize'))
-    if ax.get_yscale() == 'linear':
+    # only an axis without ticks of its own still has matplotlib's default locator
+    if isinstance(ax.xaxis.get_major_locator(), AutoLocator):
+        ax.xaxis.set_major_locator(MaxNLocator(**TICKS))
+    if isinstance(ax.yaxis.get_major_locator(), AutoLocator):
         ax.yaxis.set_major_locator(_SquareGridLocator())
     _drop_repeated_labels(ax)
 
@@ -253,8 +264,10 @@ class _SquareGridLocator(Locator):
     def __call__(self) -> np.ndarray:
         low, high = sorted(self.axis.get_view_interval())
         ax = self.axis.axes
-        # convert the spacing of the x ticks to data units of the y-axis
-        spacing = self._measure_x_spacing(ax) / ax.bbox.height * (high - low)
+        # the spacing of the x ticks as a share of the height, at most a third (a narrow log axis
+        # may only show one tick, and the y-axis needs more than that)
+        share = min(self._measure_x_spacing(ax) / ax.bbox.height, 1 / 3)
+        spacing = share * (high - low)  # in data units of the y-axis
         power = 10.0 ** math.floor(math.log10(spacing))
         steps = [power, 2 * power, 5 * power, 10 * power]
         step = min(steps, key=lambda size: abs(math.log(size / spacing)))
@@ -324,8 +337,6 @@ def plot_ecdf(
         ax.fill_between(grid, lower - shift, upper - shift, color=color, label=label, **SHADE)
     ax.plot((0, 1), uniform, **GUIDE)
     ax.set_xlim(-0.02, 1.02)
-    # a tick every 0.2 (the automatic ticks of a small cell are only 0 and 1)
-    ax.xaxis.set_major_locator(MultipleLocator(0.2))
     style_axes(ax, 'Fractional Rank', ylabel)
 
 

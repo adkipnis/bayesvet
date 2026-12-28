@@ -313,11 +313,10 @@ def _plot_shares(
         shares, values - _REACH, values + _REACH, color='black', label='Outcomes', **look.LINE
     )
     # ticks at the values an outcome can take
-    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
-    look.style_axes(ax, 'Outcome', 'Share')
-    # a tick every 0.2 after the look's own, as in the PIT plots, since a cell's automatic ticks
-    # fall to 0, 0.5 and 1
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True, **look.TICKS))
+    # a tick every 0.2, as in the PIT plots, since a cell's automatic ticks fall to 0, 0.5 and 1
     ax.yaxis.set_major_locator(MultipleLocator(0.2))
+    look.style_axes(ax, 'Outcome', 'Share')
 
 
 def _plot_violins(
