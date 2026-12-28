@@ -1,5 +1,5 @@
 """The seams of the layout: the grid that `comparison` returns and the legend that `legend`
-adds beside it.
+adds below or beside it.
 """
 
 from __future__ import annotations
@@ -177,6 +177,22 @@ def test_legend_below_a_narrow_grid_fits_inside_the_figure() -> None:
     box = figure.legends[0].get_window_extent()
     assert box.x0 >= 0
     assert box.x1 <= figure.bbox.width
+
+
+def test_legend_beside_a_short_grid_fits_inside_the_figure() -> None:
+    """A column of one label per dataset is taller than a grid of one row, and a figure saved
+    without a tight bounding box would cut its ends off.
+    """
+    figure, axes = plotting.comparison(['NUTS'], ['Coverage'])
+    datasets = 20
+    shares = np.tile(LEVELS[:, None], (1, datasets))  # (levels, b)
+    names = [str(index) for index in range(datasets)]
+    plotting.coverage_from_scores(axes[0, 0], shares, LEVELS, names=names)
+    plotting.legend(figure, title='Dataset', position='right')
+    figure.draw_without_rendering()
+    box = figure.legends[0].get_window_extent()
+    assert box.y0 >= 0
+    assert box.y1 <= figure.bbox.height
 
 
 def test_legend_makes_its_handles_opaque_and_leaves_the_plots_alone() -> None:
