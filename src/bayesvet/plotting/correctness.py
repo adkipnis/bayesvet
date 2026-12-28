@@ -40,7 +40,7 @@ from bayesvet.utils import (
 # simulation-based calibration
 # =====================================================================================
 
-# the colors of the first and second band labels, and of every unlabeled band
+# the default colors of the bands, one per distinct band label (unlabeled bands take the first)
 _BAND_COLORS = ['grey', 'steelblue']
 
 
@@ -61,6 +61,8 @@ def posterior_pit_from_scores(
     The parameters of one band label (e.g. the fixed effects) share their widest band, plotted
     once in the label's band color and named in the legend. Without band labels, each distinct
     band is plotted once in the first band color, unlabeled.
+
+    Raises if there are more distinct band labels than band colors.
     """
     present = np.flatnonzero(~np.all(np.isnan(bands.ecdf), axis=0))
     palette = _BAND_COLORS if band_colors is None else band_colors
@@ -75,10 +77,10 @@ def posterior_pit_from_scores(
 def _find_distinct_bands(
     bands: correctness.Bands, present: np.ndarray, color: str
 ) -> list[look.Band]:
-    """Returns each distinct band once, unlabeled and in the color given, since parameters held by
-    equally many datasets share their band.
+    """Returns each distinct band once (parameters held by equally many datasets share theirs),
+    unlabeled and in the given color.
     """
-    edges = np.concatenate([bands.lower, bands.upper])[:, present]  # (2g, p)
+    edges = np.concatenate([bands.lower, bands.upper])[:, present]  # (2g, present)
     _, firsts = np.unique(edges, axis=1, return_index=True)
     shown = []
     for j in present[np.sort(firsts)]:
@@ -92,11 +94,11 @@ def _find_widest_bands(
     band_labels: list[str],
     palette: list[str],
 ) -> list[look.Band]:
-    """Returns the widest band of each band label (that of its fewest datasets), labeled and in the
-    label's color, for every label that holds a present parameter.
+    """Returns the widest band of each band label (that of its parameter held by the fewest
+    datasets) with its label and color. A label without a present parameter is left out.
     """
-    # a label takes its color by its first appearance among all parameters, so that it keeps its
-    # color in every cell of a grid, also where its parameters are absent
+    # assign the colors in the order in which the labels first appear among all parameters (also the
+    # absent ones), so that a label keeps its color in every cell of a grid
     distinct = []
     for label in band_labels:
         if label not in distinct:
@@ -129,7 +131,7 @@ def posterior_pit(
     level: float = 0.95,
 ) -> None:
     """Plots the ECDF of each parameter's SBC ranks inside its simultaneous bands at the given
-    `level`.
+    `level`. The band labels and band colors work as in `posterior_pit_from_scores`.
     """
     ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
     bands = correctness.simultaneous_bands(ranks, draws.shape[1], rng, level)
@@ -201,9 +203,10 @@ def recovery_from_scores(
     corner: look.Corner = 'upper left',
 ) -> None:
     """Plots each parameter's estimates (e.g. posterior means) against its ground truth, which a
-    perfect recovery puts on the diagonal. With `standardize=True`, both read in the ground
-    truth's SDs from its mean, the unit of the NRMSE, so the root mean square distance of a
-    parameter's points from the diagonal is its NRMSE.
+    perfect recovery puts on the diagonal. With `standardize=True`, both are given in SDs of the
+    ground truth from its mean, the unit of the normalized root mean squared error (NRMSE). This
+    way, the root mean square vertical distance of a parameter's points from the diagonal is its
+    NRMSE.
     """
     if standardize:
         means, sds = measure_batch_moments(ground_truth)  # (p,) each
@@ -216,7 +219,7 @@ def recovery_from_scores(
     # span the diagonal over the values of both axes, so that autoscaling gives both the same limits
     # (also across the cells of a shared column)
     ax.plot(ends, ends, **look.GUIDE)
-    # the ticks of the x-axis, since both axes have equal limits
+    # give the y-axis the ticks that `style_axes` gives the x-axis, since both have the same limits
     ax.yaxis.set_major_locator(MaxNLocator(**look.TICKS))
     look.style_axes(ax, 'Ground Truth', 'Estimate')
     look.annotate(ax, annotations, corner)
@@ -232,9 +235,8 @@ def recovery(
     standardize: bool = False,
     show_scores: bool = True,
 ) -> None:
-    """Plots each parameter's posterior means against its ground truth, in the ground truth's SDs
-    if `standardize=True`, with Pearson's r and the normalized root mean squared error (NRMSE)
-    averaged over the present parameters.
+    """Plots each parameter's posterior means against its ground truth (in the ground truth's SDs
+    if `standardize=True`), with Pearson's r and the NRMSE averaged over the present parameters.
     """
     annotations = {
         'r': float(np.nanmean(correctness.correlation(draws, ground_truth, weights))),
@@ -251,11 +253,12 @@ def recovery(
 # posterior density
 # =====================================================================================
 
-# the x-range's half-width in posterior SDs around the posterior mean, so that a posterior under a
-# vague prior shows wider than a spike
+# how far the x-range follows the prior to either side of the posterior mean, in posterior SDs
+# (the full range of a vague prior would shrink the posterior to a spike)
 _CAP_SDS = 12
 
-# the share of the y-axis's data range up to the peak, so that a spike stays clear of the box
+# the height of the peak as a share of the y-axis's data range, so that a spike ends below the box
+# of scores
 _PEAK_SHARE = 0.8
 
 
@@ -267,13 +270,13 @@ def posterior_density(
     weights: np.ndarray | None = None,  # (s,)
     show_scores: bool = True,
 ) -> None:
-    """Plots each parameter's posterior density in one dataset over its prior's, one parameter per
-    Axes, with the ground truth's line and the contraction if a prior is given. An absent
-    parameter's Axes stays empty.
+    """Plots each parameter's posterior density in one dataset, one parameter per Axes. If given,
+    the prior's density lies behind it, and a dashed line marks the ground truth. The box of scores
+    holds the contraction, which needs a prior. An absent parameter's Axes stays empty.
 
-    The x-range spans the posterior's draws, the ground truth and the prior's draws within the
-    posterior mean ± 12 posterior SDs. The y-range leaves room above the highest density for the
-    box.
+    The x-range spans the posterior's draws, the ground truth and the prior's draws within 12
+    posterior SDs of the posterior mean. The y-range leaves room for the box above the highest
+    density.
     """
     absent = find_absent_in_draws(draws[None])[0]  # (p,)
     for j in np.flatnonzero(~absent):
@@ -293,7 +296,7 @@ def _plot_density(
     annotations = None
     if prior is not None:
         _plot_prior(ax, prior[:, j], draws[:, j], weights)
-        # the weights belong to the posterior's draws, so the prior's variance is that of its draws
+        # measure the prior's SD without the weights, which belong to the posterior's draws
         _, prior_sds = summaries.measure_moments(prior[:, [j]])  # (1,)
         contraction = summaries.measure_contraction(draws[:, [j]], prior_sds**2, weights)  # (1,)
         annotations = {'contr.': float(contraction[0])}
@@ -304,7 +307,8 @@ def _plot_density(
     ax.plot(grid, densities, color=look.POSTERIOR_COLOR, label='Posterior', **look.LINE)
     if ground_truth is not None:
         ax.axvline(ground_truth[j], **look.GUIDE)
-    # the room above the peak joins the data limits, which a column that shares its y-axis unites
+    # add the room above the peak to the data limits, since cells with a shared y-axis take the
+    # union of theirs
     peak = ax.dataLim.y1
     ax.update_datalim([(grid[0], peak / _PEAK_SHARE)])
     look.style_axes(ax, 'Draw', 'Density')
@@ -317,23 +321,23 @@ def _plot_prior(
     draws: np.ndarray,  # (s,)
     weights: np.ndarray | None,  # (s,)
 ) -> None:
-    """Plots the prior's density over all its draws, but widens the x-range only to its draws
-    within the cap. This way, a narrow posterior's prior reaches across a wider cell of a column
-    that shares its x-axis.
+    """Plots the prior's density over all its draws, but extends the x-range only to those within
+    the cap. This way, the prior still spans the whole cell if a wider posterior in the same column
+    stretches the shared x-axis.
     """
     means, sds = summaries.measure_moments(draws[:, None], weights)  # (1,), (1,)
     mean = float(means[0])
     sd = float(sds[0])
-    # a grid evenly spaced in the asinh of the posterior's z-scores, dense around the posterior and
-    # sparse in the prior's far tails, so that the prior stays smooth in every cell's x-range
+    # space the grid evenly in the asinh of the posterior's z-scores, i.e. densely around the
+    # posterior and sparsely in the prior's far tails, so that the prior is smooth in any x-range
     ends = np.arcsinh((np.array([prior.min(), prior.max()]) - mean) / sd)
     grid = mean + sd * np.sinh(np.linspace(ends[0], ends[1], look.GRID_POINTS))  # (g,)
     densities = compute_kde(prior, grid)  # (g,)
-    # an artist added as such leaves the data limits alone, which take only the part within the cap
+    # add the line as a bare artist, since `ax.plot` would extend the data limits to all its draws
     ax.add_artist(Line2D(grid, densities, color=look.PRIOR_COLOR, label='Prior', **look.LINE))
     lowest = max(float(prior.min()), mean - _CAP_SDS * sd)
     highest = min(float(prior.max()), mean + _CAP_SDS * sd)
-    capped = (grid >= lowest) & (grid <= highest)  # (g,)
+    within_cap = (grid >= lowest) & (grid <= highest)  # (g,)
     # a posterior beyond every prior draw leaves none of them within the cap
-    if capped.any():
-        ax.update_datalim([(lowest, 0.0), (highest, float(densities[capped].max()))])
+    if within_cap.any():
+        ax.update_datalim([(lowest, 0.0), (highest, float(densities[within_cap].max()))])
