@@ -266,12 +266,12 @@ importance-sampled candidate by its weights, without resampling it.
     ground truth.
 - **Why:**
   - With one `Axes` per parameter, a caller fills the row of a grid in one call.
+  - `show_scores` is a convenience for figures that the score box would clutter.
   - The contraction compares a posterior with its prior and needs no ground truth. Thus, it also
     summarizes the posterior of a real dataset.
   - We plot a posterior and its prior as densities, as a narrow posterior then reads as a spike over
     a flat prior. In ECDFs, the same posterior only reads as a steep step.
-  - We use scipy's KDE, as the KDE of arviz-stats 1.3.3 takes no weights. The bandwidth is scipy's
-    default (Scott's rule on the effective number of draws).
+  - We use scipy's KDE, as the KDE of arviz-stats 1.3.3 takes no weights.
   - Without the reflection, a sample piled at a bound (e.g. a scale near 0) would dip at that bound
     and have a tail beyond it. ArviZ also reflects its KDE.
   - A single dataset holds few outcomes, which span less than their support. If we reflected at the
