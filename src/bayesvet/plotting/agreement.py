@@ -92,7 +92,8 @@ def distance_from_scores(
     corner: look.Corner = 'upper left',
 ) -> None:
     """Plots the ECDF over the datasets of each parameter's distance (e.g. W1 or the PIT
-    distance), and in black the ECDF of the null if given.
+    distance). If a `null` is provided, its ECDF pooled over the parameters is plotted as a dashed
+    black line.
     """
     look.plot_steps(ax, distances, names, colors)
     if null is not None:
@@ -101,9 +102,9 @@ def distance_from_scores(
         # dash the null, so that the lines of a candidate in agreement show below it
         # black sets it apart from the grey guides, which are fixed lines
         ax.ecdf(pooled, color='black', linestyle='--', linewidth=2, alpha=0.7, label='Null')
-    # a candidate in agreement and one far off differ by orders of magnitude, and a tick at 1 and
-    # 3 times a power of ten leaves room between the labels of two decades in a small cell
+    # a candidate in agreement and one far off differ by orders of magnitude
     ax.set_xscale('log')
+    # only tick twice per decade, so that the labels stay apart in a small cell
     look.set_decimal_ticks(ax.xaxis, subs=(1, 3))
     look.style_axes(ax, metric, 'ECDF')
     look.annotate(ax, annotations, corner)
@@ -158,9 +159,10 @@ def marginal(
     weights: np.ndarray | None = None,  # (s,), of the candidate's draws
     show_scores: bool = True,
 ) -> None:
-    """Plots the ECDFs of each parameter's draws for a single dataset, one parameter per Axes, the
-    candidate's weighted if given, and shades the area between them, which is the candidate's W1.
-    Its box holds the W1 and the PIT distance. An absent parameter's Axes stays empty.
+    """Plots the ECDFs of each parameter's draws for a single dataset, one parameter per Axes. Both
+    samples are standardized by the reference's mean and SD, so that the shaded area between their
+    ECDFs is the candidate's W1. If `weights` are provided, the candidate's ECDF is weighted. The
+    score box shows the W1 and the PIT distance. An absent parameter's Axes stays empty.
     """
     # the scores take a batch of one dataset
     batched_weights = None if weights is None else weights[None]  # (1, s)
@@ -240,10 +242,10 @@ def _compute_ecdf(
 def _average_medians(
     scores: np.ndarray,  # (b, p)
 ) -> float:
-    """Returns the median of each parameter's scores over the datasets that hold it, averaged over
+    """Returns the median of each parameter's scores over the datasets it occurs in, averaged over
     the present parameters.
     """
-    # numpy warns on the median of a parameter that no dataset holds
+    # numpy warns on the median of a parameter that occurs in no dataset
     present = ~np.all(np.isnan(scores), axis=0)  # (p,)
     medians = np.nanmedian(scores[:, present], axis=0)  # one per present parameter
     return float(np.mean(medians))
