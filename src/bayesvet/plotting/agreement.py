@@ -141,10 +141,11 @@ def w1_distance(
         w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
         null = nulls.random_split_null(agreement.w1_distance, reference, rng)  # (b, p)
         annotations = {'W1': _average_medians(w1)}
+    metric = 'Distance'  # the box names W1
     if not show_scores:
         annotations = None
-    # the box names the metric, so the x-axis reads the default 'Distance'
-    distance_from_scores(ax, w1, null, names, colors, annotations, corner='lower right')
+        metric = 'W1 Distance'
+    distance_from_scores(ax, w1, null, names, colors, annotations, metric, corner='lower right')
 
 
 # =====================================================================================
