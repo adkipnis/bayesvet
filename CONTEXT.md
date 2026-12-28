@@ -5,7 +5,7 @@ BayesVet scores the draws of a Bayesian method against a reference posterior, th
 ## Language
 
 **Draws**:
-A method's samples from a posterior or a posterior predictive distribution.
+A method's samples from a posterior or a posterior predictive distribution. The samples of a prior are its prior draws.
 
 **Reference**:
 The unweighted draws of a trusted sampler on the same model and data, which a method's draws are scored against.
