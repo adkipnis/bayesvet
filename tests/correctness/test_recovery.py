@@ -100,46 +100,28 @@ def test_a_parameter_in_too_few_datasets_for_a_score_gets_nan_without_a_warning(
 # =====================================================================================
 
 
-@pytest.mark.parametrize(
-    ('draws', 'ground_truth', 'z_scores'),
-    [
-        pytest.param(
-            np.array([[[0.0], [2.0], [4.0]], [[3.0], [5.0], [7.0]]]),
-            np.array([[1.0], [7.0]]),
-            [[0.5], [-1.0]],
-            id='means 2 and 5 with SD 2 against 1 and 7: (2 - 1)/2 and (5 - 7)/2',
-        ),
-        pytest.param(
-            np.array([[[0.0], [2.0], [4.0]], [[1.0], [3.0], [5.0]]]),
-            np.array([[2.0], [3.0]]),
-            [[0.0], [0.0]],
-            id='means equal to the ground truth: 0 whatever the SD',
-        ),
-    ],
-)
-def test_the_z_score_of_two_datasets_matches_its_values_worked_by_hand(
-    draws: np.ndarray, ground_truth: np.ndarray, z_scores: list
-) -> None:
-    assert recovery.z_score(draws, ground_truth) == pytest.approx(np.array(z_scores))
+def test_the_z_score_of_three_datasets_matches_its_values_worked_by_hand() -> None:
+    """The posteriors have the means 2, 5 and 3 and the SD 2, which against 1, 7 and 3 give
+    (2 - 1)/2, (5 - 7)/2 and 0 for a mean that hits the ground truth.
+    """
+    draws = np.array(
+        [[[0.0], [2.0], [4.0]], [[3.0], [5.0], [7.0]], [[1.0], [3.0], [5.0]]]
+    )  # (b, s, p)
+    ground_truth = np.array([[1.0], [7.0], [3.0]])  # (b, p)
+    assert recovery.z_score(draws, ground_truth) == pytest.approx(np.array([[0.5], [-1.0], [0.0]]))
 
 
-PER_DATASET = [
-    pytest.param(recovery.z_score, id='z-score'),
-]
-
-
-@pytest.mark.parametrize('metric', PER_DATASET)
-def test_an_absent_parameter_scores_nan_and_the_other_datasets_score_as_without_it(
-    metric: Callable[[np.ndarray, np.ndarray], np.ndarray],
+def test_an_absent_parameter_gets_a_nan_z_score_and_the_other_datasets_score_as_without_it(
     posteriors: tuple[np.ndarray, np.ndarray],
     absent: tuple[np.ndarray, np.ndarray],
 ) -> None:
     draws, ground_truth = posteriors
-    scores = metric(*absent)
+    scores = recovery.z_score(*absent)
     held = [0, 2, 3, 4]
+    without = recovery.z_score(draws[held], ground_truth[held])
     assert np.isnan(scores[1, 2])
-    np.testing.assert_allclose(scores[held, 2], metric(draws[held], ground_truth[held])[:, 2])
-    np.testing.assert_allclose(scores[:, :2], metric(draws, ground_truth)[:, :2])
+    np.testing.assert_allclose(scores[held, 2], without[:, 2])
+    np.testing.assert_allclose(scores[:, :2], recovery.z_score(draws, ground_truth)[:, :2])
 
 
 # =====================================================================================
@@ -147,7 +129,7 @@ def test_an_absent_parameter_scores_nan_and_the_other_datasets_score_as_without_
 # =====================================================================================
 
 
-SCORES = [*ACROSS_DATASETS, *PER_DATASET]
+SCORES = [*ACROSS_DATASETS, pytest.param(recovery.z_score, id='z-score')]
 
 
 @pytest.mark.parametrize('metric', SCORES)
@@ -180,11 +162,10 @@ def test_invalid_inputs_raise(
 # =====================================================================================
 
 
-WEIGHTINGS = [pytest.param('', id='unweighted'), pytest.param('_weighted', id='weighted')]
-
-
-@pytest.mark.parametrize('suffix', WEIGHTINGS)
-@pytest.mark.parametrize('metric', [*ACROSS_DATASETS, pytest.param(recovery.z_score, id='z-score')])
+@pytest.mark.parametrize(
+    'suffix', [pytest.param('', id='unweighted'), pytest.param('_weighted', id='weighted')]
+)
+@pytest.mark.parametrize('metric', SCORES)
 def test_the_scores_return_their_stored_numbers(
     metric: Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray], suffix: str
 ) -> None:
