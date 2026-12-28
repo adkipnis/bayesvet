@@ -1,8 +1,8 @@
 """recovery.py defines functions to check how close a method's posteriors lie to the ground truth.
 
-Each metric reads each posterior's mean, its SD or both, from `summaries`. We call the
-(posterior) error the difference between the posterior mean m_i and the ground truth θ*_i
-of dataset i. Each metric optionally takes weights (e.g. from importance sampling).
+Each metric reads each posterior's mean from `summaries`, and the z-score also reads its SD.
+We call the (posterior) error the difference between the posterior mean m_i and the ground
+truth θ*_i of dataset i. Each metric optionally takes weights (e.g. from importance sampling).
 
 contents:
 ---------
