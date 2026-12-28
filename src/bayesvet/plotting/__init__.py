@@ -1,4 +1,4 @@
-"""Plotting visualizes the panels' outputs, or scores the draws first, on one Axes each."""
+"""Plotting visualizes the panels' outputs, or scores the draws first, on the Axes it is given."""
 
 from bayesvet.plotting.agreement import (
     distance_from_scores,
