@@ -466,14 +466,19 @@ def test_predictive_density_ticks_whole_number_outcomes_at_whole_numbers(ax: Axe
     np.testing.assert_array_equal(ticks, np.round(ticks))
 
 
-def test_predictive_density_ticks_the_shares_every_0_2(ax: Axes) -> None:
-    """A cell's automatic ticks fall to 0, 0.5 and 1, too few to read a share off, as in the PIT
-    plots.
+def test_predictive_density_ticks_the_shares_of_many_values_more_than_once(ax: Axes) -> None:
+    """The shares of 0/1 outcomes reach far higher than those of counts with many values, which a
+    fixed step of 0.2 would leave with a single tick at 0.
     """
-    replications, outcomes, _ = _build_counts()
+    rng = np.random.default_rng(44)
+    replications = rng.poisson(20.0, size=(40, 300)).astype(float)  # (s, n)
+    outcomes = rng.poisson(20.0, size=300).astype(float)  # (n,)
     plotting.predictive_density(ax, replications, outcomes)
     ax.figure.draw_without_rendering()
-    np.testing.assert_allclose(np.diff(ax.get_yticks()), 0.2)
+    low, high = ax.get_ylim()
+    ticks = ax.get_yticks()
+    in_view = ticks[(ticks >= low) & (ticks <= high)]
+    assert len(in_view) >= 3
 
 
 def test_predictive_density_plots_the_prior_shares_in_grey_beside_the_posteriors_if_given(
