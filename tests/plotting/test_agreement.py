@@ -143,8 +143,8 @@ def test_distance_from_scores_plots_the_ecdf_of_each_present_parameter(ax: Axes)
 def test_distance_from_scores_plots_the_null_pooled_over_the_present_parameters_in_black(
     ax: Axes,
 ) -> None:
-    """One line of the null stays apart from the parameters' colors and the grey guides, and
-    parameter 2 is absent.
+    """One line of the null stays apart from the parameters' colors and the grey guides, and its
+    dashes keep the lines of a candidate in agreement visible below it. Parameter 2 is absent.
     """
     distances = np.array([[0.5, 0.6, np.nan], [0.7, 0.8, np.nan]])  # (b, p)
     null = np.array([[0.4, 0.1, np.nan], [0.2, 0.3, np.nan]])  # (b, p)
@@ -153,6 +153,7 @@ def test_distance_from_scores_plots_the_null_pooled_over_the_present_parameters_
     np.testing.assert_allclose(_read_steps(ax)['Null'], expected)
     (line,) = [line for line in ax.get_lines() if line.get_label() == 'Null']
     assert same_color(line.get_color(), 'black')
+    assert line.get_linestyle() == '--'
 
 
 def test_distance_from_scores_puts_the_distances_on_a_log_scale_with_their_ticks_in_decimals(
@@ -186,7 +187,7 @@ def test_distance_from_scores_leaves_room_between_its_tick_labels() -> None:
     distances = np.geomspace(0.02, 2, 30)[:, None]  # (b, p)
     plotting.distance_from_scores(axes[0, 0], distances)
     extents = _read_label_extents(axes[0, 0])
-    gaps = [right[0] - left[1] for left, right in zip(extents, extents[1:])]
+    gaps = [right[0] - left[1] for left, right in pairwise(extents)]
     assert min(gaps) > 0
 
 
@@ -338,7 +339,7 @@ def test_marginal_plots_the_candidate_in_dark_green_and_the_reference_dashed_in_
     candidate, reference = ax.get_lines()
     assert same_color(candidate.get_color(), 'darkgreen')
     assert same_color(reference.get_color(), 'darkgoldenrod')
-    assert reference.get_linestyle() == '--'
+    assert (candidate.get_linestyle(), reference.get_linestyle()) == ('-', '--')
 
 
 def test_marginal_names_the_draws_on_its_axes(ax: Axes) -> None:
@@ -402,7 +403,7 @@ def test_marginal_leaves_the_axes_of_an_absent_parameter_empty(
 
 def _hold_some_datasets() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """One parameter absent from datasets 0 to 9 of a padded batch, with both samples NaN there,
-    and the datasets that hold it alone.
+    and the datasets it occurs in alone.
     """
     candidate, reference = _build_samples()
     candidate = candidate[..., :1]  # (b, s, 1)
