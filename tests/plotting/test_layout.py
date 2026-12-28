@@ -12,6 +12,7 @@ import pytest
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.patches import Patch
 from matplotlib.text import Text
 
 from bayesvet import plotting
@@ -195,7 +196,7 @@ def test_legend_beside_a_short_grid_fits_inside_the_figure() -> None:
     assert box.y1 <= figure.bbox.height
 
 
-def test_legend_makes_its_handles_opaque_and_leaves_the_plots_alone() -> None:
+def test_legend_makes_its_lines_opaque_and_leaves_the_plots_alone() -> None:
     """A faint handle is hard to match to its line, while the lines stay translucent, so that
     overlapping ones still show.
     """
@@ -299,6 +300,37 @@ def test_legend_dots_grow_with_the_legends_text(
     dots = _read_legend_handles('Recovery', _fill_recovery, rc)
     diameters = np.sqrt([dot.get_sizes()[0] for dot in dots])  # the sizes are areas
     np.testing.assert_allclose(diameters, diameter)
+
+
+def _fill_band(ax: Axes) -> None:
+    """Two parameters inside one labeled band."""
+    rng = np.random.default_rng(2)
+    ground_truth = rng.normal(size=(10, 2))  # (b, p)
+    draws = rng.normal(size=(10, 20, 2))  # (b, s, p)
+    plotting.posterior_pit(ax, draws, ground_truth, rng, band_labels=['Fixed', 'Fixed'])
+
+
+def _fill_violins(ax: Axes) -> None:
+    """A binary outcome over the violins of its replications."""
+    rng = np.random.default_rng(3)
+    plotting.predictive_density(ax, rng.integers(0, 2, (20, 30)), rng.integers(0, 2, 30))
+
+
+@pytest.mark.parametrize(
+    'fill, alpha',
+    [
+        pytest.param(_fill_band, look.SHADE['alpha'], id='a band'),
+        pytest.param(_fill_violins, 0.4, id='violins'),
+    ],
+)
+def test_legend_patches_keep_the_alpha_of_their_fill(
+    fill: Callable[[Axes], None], alpha: float
+) -> None:
+    """An opaque patch would look far darker than the translucent fill it names."""
+    handles = _read_legend_handles('Fill', fill, None)
+    # a patch holds its alpha in its color
+    colors = [handle.get_facecolor() for handle in handles if isinstance(handle, Patch)]
+    assert [color[3] for color in colors] == [alpha]
 
 
 def test_legend_takes_a_title_at_its_own_font_size() -> None:
