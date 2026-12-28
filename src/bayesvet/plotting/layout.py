@@ -125,14 +125,16 @@ def legend(
         case 'right':
             box = figure.legend(*entries, loc='outside right center', **style)
             _make_room_beside(figure, box)
-    # make the symbols opaque in the legend alone (its handles are copies) and grow them with the
-    # legend's text (a scatter's size is an area)
+    # make the dots and lines opaque in the legend alone (its handles are copies) and grow them with
+    # the legend's text (a scatter's size is an area). The patch of a band or a violin keeps its
+    # alpha, so that it looks like the fill it names
     size = box.prop.get_size_in_points()
     for handle in box.legend_handles:
-        handle.set_alpha(1)
         if isinstance(handle, PathCollection):
+            handle.set_alpha(1)
             handle.set_sizes([(_DOT_DIAMETER * size) ** 2])
         if isinstance(handle, Line2D | LineCollection):
+            handle.set_alpha(1)
             handle.set_linewidth(_LINE_WIDTH * size)
 
 
