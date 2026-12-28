@@ -548,6 +548,23 @@ def test_predictive_density_ticks_whole_number_outcomes_at_whole_numbers(ax: Axe
     np.testing.assert_array_equal(ticks, np.round(ticks))
 
 
+def _read_ticks_in_view(ax: Axes) -> np.ndarray:
+    ax.figure.draw_without_rendering()
+    low, high = ax.get_ylim()
+    ticks = ax.get_yticks()
+    return ticks[(ticks >= low) & (ticks <= high)]
+
+
+def test_predictive_density_ticks_shares_from_0_to_1_every_0_2(ax: Axes) -> None:
+    """The two values of 0/1 outcomes lie far apart, so a y-axis that forms squares with the x-axis
+    would only tick at 0, 0.5 and 1.
+    """
+    outcomes = np.array([0.0, 1.0, 1.0, 1.0])  # (n,)
+    replications = np.array([[0, 0, 0, 0], [0, 1, 1, 1], [1, 1, 1, 1]], dtype=float)  # (s, n)
+    plotting.predictive_density(ax, replications, outcomes)
+    np.testing.assert_allclose(_read_ticks_in_view(ax), np.arange(6) / 5, atol=1e-12)
+
+
 def test_predictive_density_ticks_the_shares_of_many_values_more_than_once(ax: Axes) -> None:
     """The shares of 0/1 outcomes reach far higher than those of counts with many values, which a
     fixed step of 0.2 would leave with a single tick at 0.
@@ -556,11 +573,7 @@ def test_predictive_density_ticks_the_shares_of_many_values_more_than_once(ax: A
     replications = rng.poisson(20.0, size=(40, 300)).astype(float)  # (s, n)
     outcomes = rng.poisson(20.0, size=300).astype(float)  # (n,)
     plotting.predictive_density(ax, replications, outcomes)
-    ax.figure.draw_without_rendering()
-    low, high = ax.get_ylim()
-    ticks = ax.get_yticks()
-    in_view = ticks[(ticks >= low) & (ticks <= high)]
-    assert len(in_view) >= 3
+    assert len(_read_ticks_in_view(ax)) >= 3
 
 
 def test_predictive_density_plots_the_prior_shares_in_grey_beside_the_posteriors_if_given(
