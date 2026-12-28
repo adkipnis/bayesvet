@@ -40,6 +40,9 @@ from bayesvet.utils import (
 # simulation-based calibration
 # =====================================================================================
 
+# the colors of the first and second band labels, and of every unlabeled band
+_BAND_COLORS = ['grey', 'steelblue']
+
 
 def posterior_pit_from_scores(
     ax: Axes,
@@ -60,7 +63,7 @@ def posterior_pit_from_scores(
     band is plotted once in the first band color, unlabeled.
     """
     present = np.flatnonzero(~np.all(np.isnan(bands.ecdf), axis=0))
-    palette = look.BAND_COLORS if band_colors is None else band_colors
+    palette = _BAND_COLORS if band_colors is None else band_colors
     if band_labels is None:
         shown = _find_distinct_bands(bands, present, palette[0])
     else:

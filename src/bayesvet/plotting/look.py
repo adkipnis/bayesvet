@@ -8,7 +8,6 @@ contents:
 LINE                the line style of scores and draws
 POSTERIOR_COLOR     the color of a posterior and its predictive
 PRIOR_COLOR         the color of a prior and its predictive
-BAND_COLORS         the colors of the bands, by label
 SHADE               the style of a shaded region
 Band                one band's edges, label and color
 GUIDE               the line style of an ideal method
@@ -28,7 +27,6 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from operator import itemgetter
 from typing import Literal
 
 import numpy as np
@@ -91,9 +89,6 @@ LINE = {'linewidth': 3, 'alpha': 0.85}
 # the colors of a posterior (MetaBeta's) and of its prior, also of their predictives
 POSTERIOR_COLOR = 'darkgreen'
 PRIOR_COLOR = 'darkgrey'
-
-# the colors of the first and second band labels, and of every unlabeled band
-BAND_COLORS = ['grey', 'steelblue']
 
 # a shaded region (e.g. a band or an interval), light enough for the lines over it
 SHADE = {'alpha': 0.15, 'linewidth': 0}
@@ -254,10 +249,7 @@ class _SquareGridLocator(Locator):
     """
 
     def __call__(self) -> np.ndarray:
-        return self.tick_values(*self.axis.get_view_interval())
-
-    def tick_values(self, vmin: float, vmax: float) -> np.ndarray:
-        low, high = sorted((vmin, vmax))
+        low, high = sorted(self.axis.get_view_interval())
         ax = self.axis.axes
         # the x-axis's spacing on screen, in data units of the y-axis
         target = self._measure_x_spacing(ax) / ax.bbox.height * (high - low)
@@ -283,21 +275,16 @@ def _drop_repeated_labels(ax: Axes) -> None:
     spec = ax.get_subplotspec()
     if spec is None:
         return
-    column = []  # (row, x-axis) of each cell of the column that shows this x label
-    row = []  # (column, y-axis) of each cell of the row that shows this y label
     for other in ax.figure.axes:
         other_spec = other.get_subplotspec()
-        if other_spec is None:
+        if other is ax or other_spec is None:
             continue
         if other_spec.colspan == spec.colspan and other.get_xlabel() == ax.get_xlabel():
-            column += [(other_spec.rowspan.start, other.xaxis)]
+            higher = ax if spec.rowspan.start < other_spec.rowspan.start else other
+            higher.set_xlabel('')
         if other_spec.rowspan == spec.rowspan and other.get_ylabel() == ax.get_ylabel():
-            row += [(other_spec.colspan.start, other.yaxis)]
-    # the lowest cell keeps the x label, and the leftmost the y label
-    lowest_first = sorted(column, key=itemgetter(0), reverse=True)
-    leftmost_first = sorted(row, key=itemgetter(0))
-    for _, axis in lowest_first[1:] + leftmost_first[1:]:
-        axis.set_label_text('')
+            inner = ax if spec.colspan.start > other_spec.colspan.start else other
+            inner.set_ylabel('')
 
 
 def set_decimal_ticks(axis: Axis, subs: tuple[float, ...] = (1, 2, 5)) -> None:
