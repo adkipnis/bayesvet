@@ -9,14 +9,13 @@ from bayesvet.correctness.calibration import (
     fractional_ranks,
     simultaneous_bands,
 )
-from bayesvet.correctness.recovery import bias, contraction, correlation, nrmse, rmse, z_score
+from bayesvet.correctness.recovery import bias, correlation, nrmse, rmse, z_score
 
 __all__ = [
     'REPORTED_LEVELS',
     'Bands',
     'absolute_coverage_error',
     'bias',
-    'contraction',
     'correlation',
     'coverage',
     'coverage_error',

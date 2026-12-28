@@ -9,6 +9,7 @@ split_chunks             splits datasets, parameters or outcomes into chunks of 
 normalize_weights        divides each posterior's weights by their sum
 log_normalize_weights    takes the log of each posterior's normalized weights
 correlate                returns Pearson's r over the datasets where neither value is NaN
+measure_batch_moments    returns each column's mean and SD over the datasets that hold it
 find_absent_in_targets   finds the absent parameters or outcomes and raises on an infinite one
 find_absent_in_draws     finds the absent parameters, where every draw is NaN
 refuse_non_finite        raises on a present parameter's non-finite sum over draws
@@ -18,12 +19,13 @@ mask_absent              sets a score to NaN wherever its parameter or outcome i
 sum_present              sums each dataset's scores over its present outcomes
 average_present          averages each dataset's scores over its present outcomes
 compute_ecdf             computes the share of each column's values at or below each grid point
+compute_kde              estimates the weighted density of a sample at each grid point
 """
 
 from __future__ import annotations
 
 import numpy as np
-from scipy.stats import pearsonr
+from scipy.stats import gaussian_kde, pearsonr
 
 # =====================================================================================
 # chunks
@@ -81,7 +83,7 @@ def log_normalize_weights(
 
 
 # =====================================================================================
-# correlation across datasets
+# moments and correlation across datasets
 # =====================================================================================
 
 
@@ -102,6 +104,24 @@ def correlate(
         result = pearsonr(estimates[rows, parameter], targets[rows, parameter])
         correlations[parameter] = result.statistic
     return correlations  # (p,)
+
+
+def measure_batch_moments(
+    values: np.ndarray,  # (b, p)
+) -> tuple[np.ndarray, np.ndarray]:
+    """Returns each column's mean and SD (with ddof=1) over the datasets that hold it,
+    both NaN for a column that fewer than 2 datasets hold.
+    """
+    datasets_per_parameter = np.count_nonzero(~np.isnan(values), axis=0)  # (p,)
+    # the SD with ddof=1 needs at least 2 datasets (numpy warns otherwise)
+    valid = datasets_per_parameter >= 2  # (p,)
+    means = np.full(values.shape[1], np.nan)  # (p,)
+    sds = np.full(values.shape[1], np.nan)  # (p,)
+    # compress copies in C order, such that sums keep their last bit
+    held = values.compress(valid, axis=1)  # (b, valid)
+    means[valid] = np.nanmean(held, axis=0)
+    sds[valid] = np.nanstd(held, axis=0, ddof=1)
+    return means, sds  # (p,), (p,)
 
 
 # =====================================================================================
@@ -221,3 +241,31 @@ def compute_ecdf(
     # a column without a present value gets 0 / 0, i.e. no ECDF
     with np.errstate(invalid='ignore'):
         return positions / counts  # (g, p)
+
+
+# =====================================================================================
+# kernel density estimate
+# =====================================================================================
+
+
+def compute_kde(
+    values: np.ndarray,  # (s,)
+    grid: np.ndarray,  # (g,)
+    weights: np.ndarray | None = None,  # (s,)
+) -> np.ndarray:
+    """Returns the weighted kernel density estimate (KDE) of the values at each grid point.
+    It reflects the kernels at each end of the range across `values` or `grid`,
+    whichever lies further out. This way, a sample piled at a bound (e.g. a scale near 0)
+    neither dips at that bound, nor does it have a tail beyond it.
+
+    Based on `kde_convolution` in
+    https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/density.py
+    """
+    normalized = normalize_weights(weights, values.shape)  # (s,)
+    kde = gaussian_kde(values, weights=normalized)
+    # a few values (e.g. one dataset's outcomes) span less than their support,
+    # but a wider grid gets closer to such ends
+    lowest = min(values.min(), grid.min())
+    highest = max(values.max(), grid.max())
+    # fold the density back inside at the ends
+    return kde(grid) + kde(2 * lowest - grid) + kde(2 * highest - grid)  # (g,)

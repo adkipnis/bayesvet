@@ -13,6 +13,7 @@ Release 0.6.0 scored the PIT distance as releases 0.1.0 and 0.5.0 scored the oth
 parameter.
 Release 0.7.0 halved the PIT distance's numbers, since it no longer doubles the area, and kept
 its p-values.
+Release 0.8.0 moved the contraction from correctness to summaries, which keeps its key and numbers.
 
 It runs once, from the repository root at the latest release commit:
     uv run python tests/fixtures/stored.py
@@ -25,7 +26,7 @@ from pathlib import Path
 import numpy as np
 from scipy.stats import norm
 
-from bayesvet import agreement, correctness, nulls, prediction
+from bayesvet import agreement, correctness, nulls, prediction, summaries
 
 # the generator of the nulls, of the bands and of C2ST
 SEED = 1
@@ -88,8 +89,8 @@ def score_posteriors(
     reference = posteriors['reference']
     ranks = correctness.fractional_ranks(draws, ground_truth, weights)
     bands = correctness.simultaneous_bands(ranks, DRAWS, np.random.default_rng(SEED))
-    contraction = correctness.contraction(
-        draws, ground_truth, posteriors['prior_variances'], weights
+    contraction = summaries.measure_contraction(
+        draws, posteriors['prior_variances'], weights, np.isnan(ground_truth)
     )
     numbers = {
         'correctness_fractional_ranks': ranks,

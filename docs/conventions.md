@@ -336,9 +336,10 @@ Each module owns one part of the scores, and its docstring states the decisions 
 - **`plotting`:** the plots, which score the draws first, and their `_from_scores` variants, which
   visualize the panels' outputs. It has one module per panel, plus `look` and `layout`, and
   nothing in `bayesvet` imports it.
-- **`summaries`:** each posterior's mean, SD and central credible interval, weighted or not.
-- **`utils`:** the weights, absence checks, refusals, chunks and ECDF that the panels and the
-  plots share.
+- **`summaries`:** each posterior's mean, SD, central credible interval and contraction, weighted
+  or not.
+- **`utils`:** the weights, absence checks, refusals, chunks, moments and correlation across
+  datasets, ECDF and KDE that the panels and the plots share.
 
 ### Changing code
 
@@ -353,8 +354,8 @@ Each module owns one part of the scores, and its docstring states the decisions 
 
 - **Roles:** two arguments of one kind are named by role (`candidate`, `reference`), not by kind
   (`draws`).
-- **Draws:** the noun for posterior samples. A plotting function plots or visualizes, never
-  draws (`plot_lines`, not `draw_lines`).
+- **Draws:** the noun for samples of a posterior or a prior (`prior draws`). A plotting function
+  plots or visualizes, never draws (`plot_lines`, not `draw_lines`).
 - **Grids:** a grid of plots keeps matplotlib's rows and columns, since it holds no data.
 - **Intermediates:** named for what they hold (`starts`, `heights`, `features`), not for their
   place in a formula (`upper`, `lower`).

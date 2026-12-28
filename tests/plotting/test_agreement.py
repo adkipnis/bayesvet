@@ -50,6 +50,8 @@ WEIGHTS = [
 
 NAMES = ['α', 'β', 'σ']
 
+COLORS = ['black', 'firebrick', 'goldenrod']
+
 
 # =====================================================================================
 # bias and sigma ratio
@@ -108,14 +110,14 @@ def test_location_scale_plots_its_scores_through_location_scale_from_scores(
     weights: np.ndarray | None,
 ) -> None:
     candidate, reference = _build_samples()
-    plotting.location_scale(ax, candidate, reference, weights, NAMES)
+    plotting.location_scale(ax, candidate, reference, weights, NAMES, COLORS)
     bias = agreement.bias(candidate, reference, weights)  # (b, p)
     sigma_ratio = agreement.sigma_ratio(candidate, reference, weights)  # (b, p)
     annotations = {
         'bias': float(np.mean(np.median(bias, axis=0))),
         'sigma ratio': float(np.mean(np.median(sigma_ratio, axis=0))),
     }
-    plotting.location_scale_from_scores(expected_ax, bias, sigma_ratio, NAMES, annotations)
+    plotting.location_scale_from_scores(expected_ax, bias, sigma_ratio, NAMES, COLORS, annotations)
     assert_same_plot(ax, expected_ax)
 
 
@@ -141,8 +143,8 @@ def test_distance_from_scores_plots_the_ecdf_of_each_present_parameter(ax: Axes)
 def test_distance_from_scores_plots_the_null_pooled_over_the_present_parameters_in_black(
     ax: Axes,
 ) -> None:
-    """One line of the null stays apart from the parameters' colors and the grey guides, and
-    parameter 2 is absent.
+    """One line of the null stays apart from the parameters' colors and the grey guides, and its
+    dashes keep the lines of a candidate in agreement visible below it. Parameter 2 is absent.
     """
     distances = np.array([[0.5, 0.6, np.nan], [0.7, 0.8, np.nan]])  # (b, p)
     null = np.array([[0.4, 0.1, np.nan], [0.2, 0.3, np.nan]])  # (b, p)
@@ -151,6 +153,7 @@ def test_distance_from_scores_plots_the_null_pooled_over_the_present_parameters_
     np.testing.assert_allclose(_read_steps(ax)['Null'], expected)
     (line,) = [line for line in ax.get_lines() if line.get_label() == 'Null']
     assert same_color(line.get_color(), 'black')
+    assert line.get_linestyle() == '--'
 
 
 def test_distance_from_scores_puts_the_distances_on_a_log_scale_with_their_ticks_in_decimals(
@@ -160,7 +163,32 @@ def test_distance_from_scores_puts_the_distances_on_a_log_scale_with_their_ticks
     plotting.distance_from_scores(ax, np.array([[0.03], [2.0]]))
     assert ax.get_xscale() == 'log'
     ax.figure.draw_without_rendering()
-    assert '0.05' in _read_tick_labels(ax.get_xticklabels())
+    assert '0.3' in _read_tick_labels(ax.get_xticklabels())
+
+
+def _read_label_extents(ax: Axes) -> list[tuple[float, float]]:
+    """The left and right edge of each visible x tick label in pixels, read once the figure is
+    drawn.
+    """
+    ax.figure.draw_without_rendering()
+    extents = []
+    for label in ax.get_xticklabels():
+        if label.get_visible() and label.get_text():
+            box = label.get_window_extent()
+            extents += [(box.x0, box.x1)]
+    return extents
+
+
+def test_distance_from_scores_leaves_room_between_its_tick_labels() -> None:
+    """Distances spanning two decades in a grid's 4-inch cell, whose labels at 1, 2 and 5 times a
+    power of ten ran into each other at the default font sizes.
+    """
+    _, axes = plotting.comparison(['NUTS'], ['Distance'])
+    distances = np.geomspace(0.02, 2, 30)[:, None]  # (b, p)
+    plotting.distance_from_scores(axes[0, 0], distances)
+    extents = _read_label_extents(axes[0, 0])
+    gaps = [right[0] - left[1] for left, right in pairwise(extents)]
+    assert min(gaps) > 0
 
 
 def test_distance_from_scores_names_the_metric_given_on_its_x_axis(ax: Axes) -> None:
@@ -179,7 +207,9 @@ def test_w1_distance_plots_an_unweighted_candidate_beside_its_permutation_null(
     and the box sits in the lower right.
     """
     candidate, reference = _build_samples()
-    plotting.w1_distance(ax, candidate, reference, np.random.default_rng(22), names=NAMES)
+    plotting.w1_distance(
+        ax, candidate, reference, np.random.default_rng(22), names=NAMES, colors=COLORS
+    )
     rng = np.random.default_rng(22)
     w1 = nulls.permutation_null(agreement.w1_distance, candidate, reference, rng)
     annotations = {
@@ -191,8 +221,8 @@ def test_w1_distance_plots_an_unweighted_candidate_beside_its_permutation_null(
         w1.statistic,
         w1.null[0],
         NAMES,
+        COLORS,
         annotations,
-        metric='W1 Distance',
         corner='lower right',
     )
     assert_same_plot(ax, expected_ax)
@@ -206,7 +236,9 @@ def test_w1_distance_plots_a_weighted_candidate_beside_the_random_split_null(
     """
     candidate, reference = _build_samples()
     weights = np.random.default_rng(21).exponential(size=(30, 40))  # (b, s)
-    plotting.w1_distance(ax, candidate, reference, np.random.default_rng(22), weights, NAMES)
+    plotting.w1_distance(
+        ax, candidate, reference, np.random.default_rng(22), weights, NAMES, COLORS
+    )
     w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
     rng = np.random.default_rng(22)
     null = nulls.random_split_null(agreement.w1_distance, reference, rng)  # (b, p)
@@ -216,11 +248,25 @@ def test_w1_distance_plots_a_weighted_candidate_beside_the_random_split_null(
         w1,
         null,
         NAMES,
+        COLORS,
         annotations,
-        metric='W1 Distance',
         corner='lower right',
     )
     assert_same_plot(ax, expected_ax)
+
+
+@pytest.mark.parametrize(
+    ('options', 'label'),
+    [
+        pytest.param({}, 'Distance', id='the box names W1'),
+        pytest.param({'show_scores': False}, 'W1 Distance', id='no box'),
+    ],
+)
+def test_w1_distance_names_its_metric_once(ax: Axes, options: dict[str, bool], label: str) -> None:
+    """The metric is read off the box, or off the x-axis if the box is hidden."""
+    candidate, reference = _build_samples()
+    plotting.w1_distance(ax, candidate, reference, np.random.default_rng(22), **options)
+    assert ax.get_xlabel() == label
 
 
 # =====================================================================================
@@ -261,11 +307,11 @@ def test_marginal_shades_an_area_equal_to_w1(ax: Axes, weights: np.ndarray | Non
     between both ECDFs is the candidate's W1, also where they cross.
     """
     rng = np.random.default_rng(7)
-    candidate = rng.normal(0.3, 0.7, size=40)  # (s,)
-    reference = rng.normal(1.0, 2.0, size=30)  # (s',)
-    plotting.marginal(ax, candidate, reference, weights)
+    candidate = rng.normal(0.3, 0.7, size=(40, 1))  # (s, p)
+    reference = rng.normal(1.0, 2.0, size=(30, 1))  # (s', p)
+    plotting.marginal([ax], candidate, reference, weights)
     batched = None if weights is None else weights[None]
-    w1 = agreement.w1_distance(candidate[None, :, None], reference[None, :, None], batched)
+    w1 = agreement.w1_distance(candidate[None], reference[None], batched)
     np.testing.assert_allclose(_measure_shaded_area(ax), w1[0, 0])
 
 
@@ -273,9 +319,9 @@ def test_marginal_plots_both_ecdfs_in_reference_sds_from_the_reference_mean(ax: 
     """The reference's draws 2, 4 and 6 have mean 4 and SD 2, so they read -1, 0 and 1, and the
     candidate's draws 3 and 8 read -0.5 and 2, stepping up by their weights 3/4 and 1/4.
     """
-    candidate = np.array([3.0, 8.0])  # (s,)
-    reference = np.array([2.0, 4.0, 6.0])  # (s',)
-    plotting.marginal(ax, candidate, reference, np.array([3.0, 1.0]))
+    candidate = np.array([[3.0], [8.0]])  # (s, p)
+    reference = np.array([[2.0], [4.0], [6.0]])  # (s', p)
+    plotting.marginal([ax], candidate, reference, np.array([3.0, 1.0]))
     steps = _read_steps(ax)
     expected = np.array([[-0.5, 0], [-0.5, 0.75], [2, 1]])
     np.testing.assert_allclose(steps['Candidate'], expected)
@@ -289,18 +335,18 @@ def test_marginal_plots_the_candidate_in_dark_green_and_the_reference_dashed_in_
     """MetaBeta's colors of the marginals, and a dashed reference keeps the line of a candidate
     in agreement visible below it.
     """
-    plotting.marginal(ax, np.array([0.0, 1.0]), np.array([0.5, 1.5]))
+    plotting.marginal([ax], np.array([[0.0], [1.0]]), np.array([[0.5], [1.5]]))
     candidate, reference = ax.get_lines()
     assert same_color(candidate.get_color(), 'darkgreen')
     assert same_color(reference.get_color(), 'darkgoldenrod')
-    assert reference.get_linestyle() == '--'
+    assert (candidate.get_linestyle(), reference.get_linestyle()) == ('-', '--')
 
 
 def test_marginal_names_the_draws_on_its_axes(ax: Axes) -> None:
     """A reader never mistakes the ECDF over one dataset's draws for one over the datasets."""
-    plotting.marginal(ax, np.array([0.0, 1.0]), np.array([0.5, 1.5]))
-    assert ax.get_xlabel() == 'Standardized Draw'
-    assert ax.get_ylabel() == 'ECDF over Draws'
+    plotting.marginal([ax], np.array([[0.0], [1.0]]), np.array([[0.5], [1.5]]))
+    assert ax.get_xlabel() == 'Standardized draw'
+    assert ax.get_ylabel() == 'ECDF over draws'
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
@@ -312,7 +358,7 @@ def test_marginal_writes_the_scores_that_a_batch_gives_its_dataset_and_parameter
     """
     candidate, reference = _build_samples()
     dataset_weights = None if weights is None else weights[4]  # (s,)
-    plotting.marginal(ax, candidate[4, :, 1], reference[4, :, 1], dataset_weights)
+    plotting.marginal([ax], candidate[4][:, [1]], reference[4][:, [1]], dataset_weights)
     w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
     pit_distance = agreement.pit_distance(candidate, reference, weights)  # (b, p)
     (box,) = ax.texts
@@ -322,6 +368,34 @@ def test_marginal_writes_the_scores_that_a_batch_gives_its_dataset_and_parameter
     assert y < 0.5
 
 
+def test_marginal_plots_each_parameter_in_its_own_axes_as_a_one_cell_row_does(
+    create_axes: Callable[[int], list[Axes]],
+    assert_same_plot: Callable[[Axes, Axes], None],
+) -> None:
+    """A caller fills one row of a grid in one call, one cell per parameter."""
+    candidate, reference = _build_samples()
+    axes = create_axes(3)
+    plotting.marginal(axes, candidate[4], reference[4])
+    for j, ax in enumerate(axes):
+        expected = create_axes(1)
+        plotting.marginal(expected, candidate[4][:, [j]], reference[4][:, [j]])
+        assert_same_plot(ax, expected[0])
+
+
+def test_marginal_leaves_the_axes_of_an_absent_parameter_empty(
+    create_axes: Callable[[int], list[Axes]],
+) -> None:
+    """A padded dataset marks a parameter it lacks by NaN draws in both samples."""
+    candidate, reference = _build_samples()
+    candidate[4, :, 1] = np.nan
+    reference[4, :, 1] = np.nan
+    axes = create_axes(3)
+    plotting.marginal(axes, candidate[4], reference[4])
+    assert not axes[1].get_lines()
+    assert not axes[1].texts
+    assert [line.get_label() for line in axes[2].get_lines()] == ['Candidate', 'Reference']
+
+
 # =====================================================================================
 # every plot
 # =====================================================================================
@@ -329,7 +403,7 @@ def test_marginal_writes_the_scores_that_a_batch_gives_its_dataset_and_parameter
 
 def _hold_some_datasets() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """One parameter absent from datasets 0 to 9 of a padded batch, with both samples NaN there,
-    and the datasets that hold it alone.
+    and the datasets it occurs in alone.
     """
     candidate, reference = _build_samples()
     candidate = candidate[..., :1]  # (b, s, 1)

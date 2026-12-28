@@ -1,8 +1,8 @@
 """plotting/agreement.py defines the plots for the agreement panel: each parameter's bias and
 sigma ratio, the empirical cumulative distribution function (ECDF) of its distance metrics, and
-its marginals in one dataset. Each plot scores the draws first, and its `_from_scores` variant
-visualizes the scores it is given. Exception: The marginals have none, since they visualize the
-draws themselves.
+its marginals for a single dataset. Each plot scores the draws first, and its `_from_scores`
+variant visualizes the scores it is given. Exception: The marginals have none, since they visualize
+the draws themselves.
 
 Agreement's distance metrics are the Wasserstein-1 distance (W1) and the probability integral
 transform (PIT) distance.
@@ -13,17 +13,19 @@ location_scale_from_scores   plots each parameter's sigma ratio against its bias
 location_scale               scores and plots each parameter's sigma ratio against its bias
 distance_from_scores         plots the ECDF of each parameter's distances, beside their null
 w1_distance                  scores and plots the ECDF of each parameter's W1, beside its null
-marginal                     scores and plots the ECDFs of one parameter's draws in one dataset
+marginal                     for a single dataset, scores and plots each parameter's ECDFs
 """
 
 from __future__ import annotations
+
+from collections.abc import Sequence
 
 import numpy as np
 from matplotlib.axes import Axes
 
 from bayesvet import agreement, nulls, summaries
 from bayesvet.plotting import look
-from bayesvet.utils import normalize_weights
+from bayesvet.utils import find_absent_in_draws, normalize_weights
 
 # =====================================================================================
 # bias and sigma ratio
@@ -35,11 +37,12 @@ def location_scale_from_scores(
     bias: np.ndarray,  # (b, p)
     sigma_ratio: np.ndarray,  # (b, p)
     names: list[str] | None = None,
+    colors: list[str] | None = None,
     annotations: dict[str, float] | None = None,
     corner: look.Corner = 'upper left',
 ) -> None:
     """Plots each parameter's sigma ratio against its bias."""
-    look.plot_scatter(ax, bias, sigma_ratio, names)
+    look.plot_scatter(ax, bias, sigma_ratio, names, colors)
     # a candidate in agreement sits where both lines cross
     ax.axvline(0, **look.GUIDE)
     ax.axhline(1, **look.GUIDE)
@@ -56,6 +59,8 @@ def location_scale(
     reference: np.ndarray,  # (b, s', p)
     weights: np.ndarray | None = None,  # (b, s), of the candidate's draws
     names: list[str] | None = None,
+    colors: list[str] | None = None,
+    show_scores: bool = True,
 ) -> None:
     """Plots each parameter's sigma ratio against its bias, with both medians over the datasets
     averaged over the present parameters.
@@ -66,7 +71,9 @@ def location_scale(
         'bias': _average_medians(bias),
         'sigma ratio': _average_medians(sigma_ratio),
     }
-    location_scale_from_scores(ax, bias, sigma_ratio, names, annotations)
+    if not show_scores:
+        annotations = None
+    location_scale_from_scores(ax, bias, sigma_ratio, names, colors, annotations)
 
 
 # =====================================================================================
@@ -79,14 +86,16 @@ def distance_from_scores(
     distances: np.ndarray,  # (b, p)
     null: np.ndarray | None = None,  # (b, p)
     names: list[str] | None = None,
+    colors: list[str] | None = None,
     annotations: dict[str, float] | None = None,
     metric: str = 'Distance',
     corner: look.Corner = 'upper left',
 ) -> None:
     """Plots the ECDF over the datasets of each parameter's distance (e.g. W1 or the PIT
-    distance), and in black the ECDF of the null if given.
+    distance). If a `null` is provided, its ECDF pooled over the parameters is plotted as a dashed
+    black line.
     """
-    look.plot_steps(ax, distances, names)
+    look.plot_steps(ax, distances, names, colors)
     if null is not None:
         # pool the nulls into one line, since a distance reads on one scale for every parameter
         pooled = null[~np.isnan(null)]
@@ -95,7 +104,8 @@ def distance_from_scores(
         ax.ecdf(pooled, color='black', linestyle='--', linewidth=2, alpha=0.7, label='Null')
     # a candidate in agreement and one far off differ by orders of magnitude
     ax.set_xscale('log')
-    look.set_decimal_ticks(ax.xaxis)
+    # only tick twice per decade, so that the labels stay apart in a small cell
+    look.set_decimal_ticks(ax.xaxis, subs=(1, 3))
     look.style_axes(ax, metric, 'ECDF')
     look.annotate(ax, annotations, corner)
 
@@ -107,6 +117,8 @@ def w1_distance(
     rng: np.random.Generator,
     weights: np.ndarray | None = None,  # (b, s), of the candidate's draws
     names: list[str] | None = None,
+    colors: list[str] | None = None,
+    show_scores: bool = True,
 ) -> None:
     """Plots the ECDF of each parameter's W1 over the datasets beside its null, with the median W1
     over the datasets averaged over the present parameters.
@@ -129,9 +141,11 @@ def w1_distance(
         w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
         null = nulls.random_split_null(agreement.w1_distance, reference, rng)  # (b, p)
         annotations = {'W1': _average_medians(w1)}
-    distance_from_scores(
-        ax, w1, null, names, annotations, metric='W1 Distance', corner='lower right'
-    )
+    metric = 'Distance'  # the box names W1
+    if not show_scores:
+        annotations = None
+        metric = 'W1 Distance'
+    distance_from_scores(ax, w1, null, names, colors, annotations, metric, corner='lower right')
 
 
 # =====================================================================================
@@ -140,26 +154,30 @@ def w1_distance(
 
 
 def marginal(
-    ax: Axes,
-    candidate: np.ndarray,  # (s,)
-    reference: np.ndarray,  # (s',)
+    axes: Sequence[Axes],
+    candidate: np.ndarray,  # (s, p)
+    reference: np.ndarray,  # (s', p)
     weights: np.ndarray | None = None,  # (s,), of the candidate's draws
+    show_scores: bool = True,
 ) -> None:
-    """Plots the ECDFs of one parameter's draws in one dataset, the candidate's weighted if given,
-    and shades the area between them, which is the candidate's W1. Its box holds the W1 and the
-    PIT distance.
+    """Plots the ECDFs of each parameter's draws for a single dataset, one parameter per Axes. Both
+    samples are standardized by the reference's mean and SD, so that the shaded area between their
+    ECDFs is the candidate's W1. If `weights` are provided, the candidate's ECDF is weighted. The
+    score box shows the W1 and the PIT distance. An absent parameter's Axes stays empty.
     """
-    # the scores take a batch of one dataset and one parameter
-    batched_candidate = candidate[None, :, None]  # (1, s, 1)
-    batched_reference = reference[None, :, None]  # (1, s', 1)
+    # the scores take a batch of one dataset
     batched_weights = None if weights is None else weights[None]  # (1, s)
-    w1 = agreement.w1_distance(batched_candidate, batched_reference, batched_weights)  # (1, 1)
+    w1 = agreement.w1_distance(candidate[None], reference[None], batched_weights)  # (1, p)
     pit_distance = agreement.pit_distance(
-        batched_candidate, batched_reference, batched_weights
-    )  # (1, 1)
-    annotations = {'W1': float(w1[0, 0]), 'PIT Δ': float(pit_distance[0, 0])}
-    _plot_marginal(ax, candidate, reference, weights)
-    look.annotate(ax, annotations, 'lower right')
+        candidate[None], reference[None], batched_weights
+    )  # (1, p)
+    absent = find_absent_in_draws(reference[None])[0]  # (p,)
+    for j in np.flatnonzero(~absent):
+        _plot_marginal(axes[j], candidate[:, j], reference[:, j], weights)
+        annotations = {'W1': float(w1[0, j]), 'PIT Δ': float(pit_distance[0, j])}
+        if not show_scores:
+            annotations = None
+        look.annotate(axes[j], annotations, 'lower right')
 
 
 def _plot_marginal(
@@ -182,13 +200,13 @@ def _plot_marginal(
     candidate_ecdf = _compute_ecdf(standardized_candidate, candidate_steps, grid)  # (s + s',)
     reference_ecdf = _compute_ecdf(standardized_reference, reference_steps, grid)  # (s + s',)
     ax.fill_between(
-        grid, candidate_ecdf, reference_ecdf, step='post', color='crimson', alpha=0.15, linewidth=0
+        grid, candidate_ecdf, reference_ecdf, step='post', color='crimson', **look.SHADE
     )
     # MetaBeta's colors of the marginals
     ax.ecdf(
         standardized_candidate,
         weights=candidate_steps,
-        color='darkgreen',
+        color=look.POSTERIOR_COLOR,
         label='Candidate',
         **look.LINE,
     )
@@ -200,7 +218,7 @@ def _plot_marginal(
         label='Reference',
         **look.LINE,
     )
-    look.style_axes(ax, 'Standardized Draw', 'ECDF over Draws')
+    look.style_axes(ax, 'Standardized draw', 'ECDF over draws')
 
 
 def _compute_ecdf(
@@ -225,10 +243,10 @@ def _compute_ecdf(
 def _average_medians(
     scores: np.ndarray,  # (b, p)
 ) -> float:
-    """Returns the median of each parameter's scores over the datasets that hold it, averaged over
+    """Returns the median of each parameter's scores over the datasets it occurs in, averaged over
     the present parameters.
     """
-    # numpy warns on the median of a parameter that no dataset holds
+    # numpy warns on the median of a parameter that occurs in no dataset
     present = ~np.all(np.isnan(scores), axis=0)  # (p,)
     medians = np.nanmedian(scores[:, present], axis=0)  # one per present parameter
     return float(np.mean(medians))

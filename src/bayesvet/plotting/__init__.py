@@ -1,4 +1,4 @@
-"""Plotting visualizes the panels' outputs, or scores the draws first, on one Axes each."""
+"""Plotting visualizes the panels' outputs, or scores the draws first, on the Axes it is given."""
 
 from bayesvet.plotting.agreement import (
     distance_from_scores,
@@ -10,6 +10,7 @@ from bayesvet.plotting.agreement import (
 from bayesvet.plotting.correctness import (
     coverage_from_scores,
     posterior_coverage,
+    posterior_density,
     posterior_pit,
     posterior_pit_from_scores,
     recovery,
@@ -20,6 +21,7 @@ from bayesvet.plotting.prediction import (
     predictive_check,
     predictive_check_from_scores,
     predictive_coverage,
+    predictive_density,
     predictive_pit,
     predictive_pit_from_scores,
 )
@@ -33,11 +35,13 @@ __all__ = [
     'location_scale_from_scores',
     'marginal',
     'posterior_coverage',
+    'posterior_density',
     'posterior_pit',
     'posterior_pit_from_scores',
     'predictive_check',
     'predictive_check_from_scores',
     'predictive_coverage',
+    'predictive_density',
     'predictive_pit',
     'predictive_pit_from_scores',
     'recovery',

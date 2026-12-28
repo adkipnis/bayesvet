@@ -12,6 +12,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from matplotlib.axes import Axes
+from matplotlib.colors import to_rgba
 
 # plot without a window, as CI does
 matplotlib.use('Agg')
@@ -35,21 +36,40 @@ def expected_ax() -> Axes:
     return ax
 
 
+def _create_axes(count: int) -> list[Axes]:
+    """Axes in figures of their own, so that each shows every axis label, as a row of cells to
+    fill in one call.
+    """
+    axes = []
+    for _ in range(count):
+        _, ax = plt.subplots()
+        axes += [ax]
+    return axes
+
+
+@pytest.fixture
+def create_axes() -> Callable[[int], list[Axes]]:
+    return _create_axes
+
+
 def _read_plot(ax: Axes) -> tuple[list[str], list[np.ndarray]]:
     """Everything plotted on an Axes: its axis labels and scales, its texts and the label of each
-    line and collection, then each text's position, each line's points and each collection's
-    points and paths.
+    line and collection, then each text's position, each line's points and color, each
+    collection's points, paths and colors and each bar's corners and color.
     """
     words = [ax.get_xlabel(), ax.get_ylabel(), ax.get_xscale(), ax.get_yscale()]
     words += [text.get_text() for text in ax.texts]
     arrays = [np.asarray(text.get_position()) for text in ax.texts]
     for line in ax.get_lines():
         words += [line.get_label()]
-        arrays += [line.get_xydata()]
+        arrays += [line.get_xydata(), np.asarray(to_rgba(line.get_color()))]
     for collection in ax.collections:
         words += [collection.get_label()]
         arrays += [np.asarray(collection.get_offsets())]
         arrays += [path.vertices for path in collection.get_paths()]
+        arrays += [collection.get_facecolor(), collection.get_edgecolor()]
+    for patch in ax.patches:
+        arrays += [patch.get_bbox().get_points(), np.asarray(patch.get_facecolor())]
     return words, arrays
 
 

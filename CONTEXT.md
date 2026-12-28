@@ -5,7 +5,7 @@ BayesVet scores the draws of a Bayesian method against a reference posterior, th
 ## Language
 
 **Draws**:
-A method's samples from a posterior or a posterior predictive distribution.
+A method's samples from a posterior or a posterior predictive distribution. The samples of a prior are its prior draws.
 
 **Reference**:
 The unweighted draws of a trusted sampler on the same model and data, which a method's draws are scored against.
@@ -18,6 +18,10 @@ _Avoid_: model
 **Ground Truth**:
 The parameter values a simulated dataset was drawn from.
 _Avoid_: truth
+
+**Contraction**:
+How much narrower a posterior is than its prior, as the share of the prior variance that the data removed. It needs no ground truth. Thus, it also summarizes the posterior of a real dataset.
+_Avoid_: shrinkage
 
 **Panel**:
 A collection of metrics for scoring draws, named by what they are scored against: agreement (against a reference), correctness (against ground truth) or prediction (against observed outcomes).
@@ -52,7 +56,7 @@ An observed value of a dataset's response, which predictive draws or a pointwise
 _Avoid_: target, label
 
 **Replication**:
-A draw of a dataset's outcomes from the posterior predictive, one per posterior draw.
+A draw of a dataset's outcomes from the posterior predictive (one per posterior draw) or from the prior predictive (one per prior draw).
 
 **Absent outcome**:
 An outcome some datasets do not hold (e.g. a padded row of a smaller dataset), marked by a NaN outcome or a log-likelihood that is NaN in every draw, and left out of every score.
