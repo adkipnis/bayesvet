@@ -15,7 +15,7 @@ coverage_from_scores        plots each parameter's coverage against the levels
 posterior_coverage          scores and plots each parameter's coverage at the reported levels
 recovery_from_scores        plots each parameter's estimates against its ground truth
 recovery                    scores and plots each parameter's means against its ground truth
-posterior_density           plots each parameter's posterior density in one dataset over its prior's
+posterior_density           for a single dataset, plots each parameter's posterior over its prior
 """
 
 from __future__ import annotations
@@ -77,8 +77,8 @@ def posterior_pit_from_scores(
 def _find_distinct_bands(
     bands: correctness.Bands, present: np.ndarray, color: str
 ) -> list[look.Band]:
-    """Returns each distinct band once (parameters held by equally many datasets share theirs),
-    unlabeled and in the given color.
+    """Returns each distinct band once (parameters occurring in equally many datasets share
+    theirs), unlabeled and in the given color.
     """
     edges = np.concatenate([bands.lower, bands.upper])[:, present]  # (2g, present)
     _, firsts = np.unique(edges, axis=1, return_index=True)
@@ -94,7 +94,7 @@ def _find_widest_bands(
     band_labels: list[str],
     palette: list[str],
 ) -> list[look.Band]:
-    """Returns the widest band of each band label (that of its parameter held by the fewest
+    """Returns the widest band of each band label (that of the parameter occurring in the fewest
     datasets) with its label and color. A label without a present parameter is left out.
     """
     # assign the colors in the order in which the labels first appear among all parameters (also the
@@ -253,12 +253,11 @@ def recovery(
 # posterior density
 # =====================================================================================
 
-# how far the x-range follows the prior to either side of the posterior mean, in posterior SDs
-# (the full range of a vague prior would shrink the posterior to a spike)
+# cap the x-range at _CAP_SDS × the posterior SD on both sides
+# to keep the posterior visible under wide priors
 _CAP_SDS = 12
 
-# the height of the peak as a share of the y-axis's data range, so that a spike ends below the box
-# of scores
+# set the y-axis high enough that the mode of the posterior density reaches at most 80%
 _PEAK_SHARE = 0.8
 
 
@@ -270,9 +269,10 @@ def posterior_density(
     weights: np.ndarray | None = None,  # (s,)
     show_scores: bool = True,
 ) -> None:
-    """Plots each parameter's posterior density in one dataset, one parameter per Axes. If given,
-    the prior's density lies behind it, and a dashed line marks the ground truth. The box of scores
-    holds the contraction, which needs a prior. An absent parameter's Axes stays empty.
+    """Plots each parameter's posterior density for a single dataset, one parameter per Axes.
+    If `prior` draws are provided, the prior's density is plotted behind it, and the score box
+    shows the posterior contraction. If a `ground_truth` is provided, a vertical dashed line
+    marks it. An absent parameter's Axes stays empty.
 
     The x-range spans the posterior's draws, the ground truth and the prior's draws within 12
     posterior SDs of the posterior mean. The y-range leaves room for the box above the highest
@@ -296,7 +296,6 @@ def _plot_density(
     annotations = None
     if prior is not None:
         _plot_prior(ax, prior[:, j], draws[:, j], weights)
-        # measure the prior's SD without the weights, which belong to the posterior's draws
         _, prior_sds = summaries.measure_moments(prior[:, [j]])  # (1,)
         contraction = summaries.measure_contraction(draws[:, [j]], prior_sds**2, weights)  # (1,)
         annotations = {'contr.': float(contraction[0])}
@@ -307,8 +306,7 @@ def _plot_density(
     ax.plot(grid, densities, color=look.POSTERIOR_COLOR, label='Posterior', **look.LINE)
     if ground_truth is not None:
         ax.axvline(ground_truth[j], **look.GUIDE)
-    # add the room above the peak to the data limits, since cells with a shared y-axis take the
-    # union of theirs
+    # add room above the peak to the data limits
     peak = ax.dataLim.y1
     ax.update_datalim([(grid[0], peak / _PEAK_SHARE)])
     look.style_axes(ax, 'Draw', 'Density')
@@ -324,12 +322,15 @@ def _plot_prior(
     """Plots the prior's density over all its draws, but extends the x-range only to those within
     the cap. This way, the prior still spans the whole cell if a wider posterior in the same column
     stretches the shared x-axis.
+
+    A wide prior can span thousands of posterior SDs, so an evenly spaced grid may have hardly any
+    point near the posterior. Instead, we space the points evenly in the asinh of the posterior's
+    z-scores, which is linear around 0 and logarithmic further out (on both sides). The points are
+    thus dense around the posterior and sparse in the prior's tails.
     """
     means, sds = summaries.measure_moments(draws[:, None], weights)  # (1,), (1,)
     mean = float(means[0])
     sd = float(sds[0])
-    # space the grid evenly in the asinh of the posterior's z-scores, i.e. densely around the
-    # posterior and sparsely in the prior's far tails, so that the prior is smooth in any x-range
     ends = np.arcsinh((np.array([prior.min(), prior.max()]) - mean) / sd)
     grid = mean + sd * np.sinh(np.linspace(ends[0], ends[1], look.GRID_POINTS))  # (g,)
     densities = compute_kde(prior, grid)  # (g,)
