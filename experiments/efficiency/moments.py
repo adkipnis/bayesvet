@@ -211,7 +211,7 @@ def draws_pit(replications, outcomes, weights=None) -> np.ndarray:
 # =====================================================================================
 # the own arm: the contraction, called as release 0.3.0's
 # =====================================================================================
-# the contraction moved to summaries, which take the absent parameters, not the ground truth
+# `measure_contraction` takes the absent parameters, but both arms are called with the ground truth
 
 
 def own_contraction(draws, ground_truth, prior_variances, weights=None) -> np.ndarray:
