@@ -522,3 +522,15 @@ def test_predictive_density_refuses_an_outcome_or_replication_that_is_not_finite
     inputs[field] = _spoil(inputs[field], value)
     with pytest.raises(ValueError, match='infinite|not finite'):
         plotting.predictive_density(ax, **inputs)
+
+
+@pytest.mark.parametrize('build', KINDS)
+def test_predictive_density_refuses_weights_that_rest_on_one_replication(
+    ax: Axes, build: Callable[[], tuple[np.ndarray, np.ndarray, np.ndarray]]
+) -> None:
+    """A violin without the replications of weight 0 would show such weights as a flat line."""
+    replications, outcomes, _ = build()
+    weights = np.zeros(40)  # (s,)
+    weights[0] = 1.0
+    with pytest.raises(ValueError, match='fewer than 2 draws'):
+        plotting.predictive_density(ax, replications, outcomes, weights)
