@@ -179,7 +179,7 @@ def predictive_check(
 # predictive density
 # =====================================================================================
 
-# the looks of the prior's replications and the posterior's, labeled for `legend`
+# the colors and legend labels of the prior and posterior predictive
 _PRIOR = {'color': look.PRIOR_COLOR, 'label': 'Prior predictive'}
 _POSTERIOR = {'color': look.POSTERIOR_COLOR, 'label': 'Posterior predictive'}
 
@@ -192,14 +192,17 @@ def predictive_density(
     prior_replications: np.ndarray | None = None,  # (s, n)
     level: float = 0.95,
 ) -> None:
-    """Plots a single dataset's outcome density over the median and central interval of its
-    replications' densities at the given `level`, weighted across the replications, and over the
-    prior's unweighted replications if given. Whole-number outcomes plot as their share of each
-    value, a black line across violins of the replications' shares. Raises if an outcome is
-    infinite or a present outcome's replication is NaN or infinite.
+    """Plots the density of a single dataset's outcomes over the densities of its replications,
+    shown as their (weighted) median and their central interval at the given `level`. If
+    `prior_replications` are provided, their unweighted median and interval are plotted behind.
 
-    The x-range spans the outcomes and the posterior's replications, and the prior's envelope is
-    cut to it.
+    If all outcomes and replications are whole numbers (e.g. counts), we instead plot the outcomes'
+    share of each value as a black line across violins of the replications' shares.
+
+    The x-range spans the outcomes and the posterior's replications, but not the prior's (those of
+    a vague prior would squeeze the others).
+
+    Raises if an outcome is infinite or a present outcome's replication is NaN or infinite.
     """
     refuse_invalid(replications[None], outcomes[None])
     # a NaN marks an absent outcome, which is left out with its replications
@@ -209,7 +212,7 @@ def predictive_density(
         prior_replications = prior_replications[:, present]
     outcomes = outcomes[present]
     replications = replications[:, present]
-    # a KDE would smooth a discrete outcome's values into a false density
+    # a kernel density estimate (KDE) would smooth discrete outcomes into a false density
     whole = np.all(outcomes % 1 == 0) and np.all(replications % 1 == 0)
     if whole:
         _plot_shares(ax, replications, outcomes, weights, prior_replications)
@@ -230,7 +233,7 @@ def _plot_densities(
     prior_replications: np.ndarray | None,  # (s, n)
     level: float,
 ) -> None:
-    """Plots the outcomes' KDE over the envelope of the replications' KDEs."""
+    """Plots the outcomes' KDE over the median and central interval of the replications' KDEs."""
     grid = np.linspace(
         min(outcomes.min(), replications.min()),
         max(outcomes.max(), replications.max()),
@@ -252,43 +255,31 @@ def _plot_envelope(
     color: str,
     label: str,
 ) -> None:
-    """Plots the median of the replications' KDEs as a line, labeled for `legend`, inside their
-    central interval.
-    """
-    densities = np.stack([compute_kde(replication, grid) for replication in replications])
-    median, lower, upper = _measure_envelope(densities, weights, level)  # (g,) each
+    """Plots the median of the replications' KDEs as a line inside their central interval."""
+    densities = np.stack([compute_kde(replication, grid) for replication in replications])  # (s, g)
+    # use the quantile method of the interval's edges
+    median = np.quantile(densities, 0.5, axis=0, method='inverted_cdf', weights=weights)  # (g,)
+    lower, upper = summaries.measure_intervals(densities, level, weights)  # (g,) each
     ax.fill_between(grid, lower, upper, color=color, **look.SHADE)
     ax.plot(grid, median, color=color, label=label, **look.LINE)
-
-
-def _measure_envelope(
-    replicated: np.ndarray,  # (s, g), a quantity of each replication at each point
-    weights: np.ndarray | None,  # (s,)
-    level: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Returns the weighted median of the replicated quantity at each point and the edges of its
-    central interval at the given `level`.
-    """
-    # the median is read off the inverted CDF, as the interval's edges are
-    median = np.quantile(replicated, 0.5, axis=0, method='inverted_cdf', weights=weights)  # (g,)
-    lower, upper = summaries.measure_intervals(replicated, level, weights)  # (g,) each
-    return median, lower, upper
 
 
 # -------------------------------------------------------------------------------------
 # discrete outcomes
 # -------------------------------------------------------------------------------------
 
-# the shift of the posterior's violins left of their value and the prior's right of it, so that
+# shift the posterior's violins to the left of their value and the prior's to the right, so that
 # neither hides the other
-_DODGE = 0.2
+_VIOLIN_SHIFT = 0.2
 
-# a violin's width, and the half-width of the outcomes' share across both violins of a value
-_VIOLIN = 0.35
-_REACH = 0.4
+# keep the two violins of a value apart (each is narrower than twice the shift)
+_VIOLIN_WIDTH = 0.35
 
-# the violins' fill, darker than a band's, since each stands alone
-_BODY = {'alpha': 0.4, 'linewidth': 1}
+# extend the outcomes' line on each side of a value, so that it crosses both violins
+_OUTCOME_REACH = 0.4
+
+# fill the violins darker than a band (they have no median line)
+_VIOLIN_STYLE = {'alpha': 0.4, 'linewidth': 1}
 
 
 def _plot_shares(
@@ -298,21 +289,20 @@ def _plot_shares(
     weights: np.ndarray | None,  # (s,)
     prior_replications: np.ndarray | None,  # (s, n)
 ) -> None:
-    """Plots the outcomes' share of each value as a black line across violins of the replications'
-    shares, and the prior's beside them.
+    """Plots the outcomes' share of each value as a black line across the violins of the
+    replications' shares (the posterior's and, if given, the prior's beside them).
     """
     values = np.unique(np.concatenate([outcomes, replications.ravel()]))  # (k,)
     positions = values  # (k,)
     if prior_replications is not None:
-        positions = values - _DODGE
-        _plot_violins(ax, values, values + _DODGE, prior_replications, None, **_PRIOR)
+        positions = values - _VIOLIN_SHIFT
+        _plot_violins(ax, values, values + _VIOLIN_SHIFT, prior_replications, None, **_PRIOR)
     _plot_violins(ax, values, positions, replications, weights, **_POSTERIOR)
     shares = np.mean(outcomes[:, None] == values, axis=0)  # (k,)
-    # as heavy as the outcomes' density, which a figure may show beside these
-    ax.hlines(
-        shares, values - _REACH, values + _REACH, color='black', label='Outcomes', **look.LINE
-    )
-    # ticks at the values an outcome can take
+    starts = values - _OUTCOME_REACH  # (k,)
+    ends = values + _OUTCOME_REACH  # (k,)
+    ax.hlines(shares, starts, ends, color='black', label='Outcomes', **look.LINE)
+    # only tick whole numbers
     ax.xaxis.set_major_locator(MaxNLocator(integer=True, **look.TICKS))
     # a tick every 0.2, as in the PIT plots, since a cell's automatic ticks fall to 0, 0.5 and 1
     ax.yaxis.set_major_locator(MultipleLocator(0.2))
@@ -328,40 +318,41 @@ def _plot_violins(
     color: str,
     label: str,
 ) -> None:
-    """Plots the replications' shares of each value as a violin at its position, labeled for
-    `legend`.
+    """Plots one violin per value at its position, which shows how the share of the value varies
+    across the replications.
     """
-    shares = np.mean(replications[..., None] == values, axis=1)  # (s, k)
     statistics = []
-    for column in shares.T:
-        statistics += [_measure_violin(column, weights)]
-    parts = ax.violin(statistics, positions, widths=_VIOLIN, showextrema=False)
+    for value in values:
+        shares = np.mean(replications == value, axis=1)  # (s,)
+        statistics += [_measure_violin(shares, weights)]
+    parts = ax.violin(statistics, positions, widths=_VIOLIN_WIDTH, showextrema=False)
     for body in parts['bodies']:
-        body.set(facecolor=color, edgecolor=color, label=label, **_BODY)
+        body.set(facecolor=color, edgecolor=color, label=label, **_VIOLIN_STYLE)
 
 
 def _measure_violin(
     shares: np.ndarray,  # (s,)
     weights: np.ndarray | None,  # (s,)
 ) -> dict[str, np.ndarray | float]:
-    """Returns what `Axes.violin` reads: the weighted KDE of one value's shares across their range,
-    or a flat line where every replication holds the value alike.
+    """Returns the statistics from which `Axes.violin` plots the shares of one value: their
+    (weighted) KDE over their range. If every replication has the same share, the violin is a flat
+    line.
     """
     if weights is not None:
-        # leave out the replications of weight 0, which leave the KDE no spread if the others agree
+        # leave out the replications of weight 0 (the KDE has no spread if all others are equal)
         weighted = weights != 0  # (s,)
         shares = shares[weighted]
         weights = weights[weighted]
     lowest = float(shares.min())
     highest = float(shares.max())
     if lowest == highest:
-        # equal shares leave a KDE no spread to smooth
+        # a KDE needs at least two distinct shares
         coords = np.array([lowest])
         densities = np.ones(1)
     else:
         coords = np.linspace(lowest, highest, look.GRID_POINTS)  # (g,)
         densities = compute_kde(shares, coords, weights)  # (g,)
-    # `Axes.violin` reads a mean and a median, which no violin here shows
+    # `Axes.violin` requires a mean and a median, but we show neither
     return {
         'coords': coords,
         'vals': densities,
