@@ -1,7 +1,7 @@
 """plotting/prediction.py defines the plots for the prediction panel: the empirical cumulative
 distribution function (ECDF) of the outcomes' probability integral transforms (PITs), their
-coverage, the predictive checks and one dataset's outcomes over its replications. Each plot scores
-the replications first, and its `_from_scores` variant visualizes the scores it is given.
+coverage, the predictive checks and a single dataset's outcomes over its replications. Each plot
+scores the replications first, and its `_from_scores` variant visualizes the scores it is given.
 Exceptions: The coverage has no such variant of its own, since it shares `coverage_from_scores`
 with `posterior_coverage`, and the predictive density has none, since it visualizes the
 replications themselves.
@@ -13,7 +13,7 @@ predictive_pit                 scores and plots the ECDF of the PITs of all outc
 predictive_coverage            scores and plots the coverage of all outcomes pooled
 predictive_check_from_scores   plots each dataset's statistic against its predictive interval
 predictive_check               scores and plots each dataset's statistic against its interval
-predictive_density             plots one dataset's outcome density over its replications'
+predictive_density             for a single dataset, plots the outcomes over their replications
 """
 
 from __future__ import annotations
@@ -192,7 +192,7 @@ def predictive_density(
     prior_replications: np.ndarray | None = None,  # (s, n)
     level: float = 0.95,
 ) -> None:
-    """Plots one dataset's outcome density over the median and central interval of its
+    """Plots a single dataset's outcome density over the median and central interval of its
     replications' densities at the given `level`, weighted across the replications, and over the
     prior's unweighted replications if given. Whole-number outcomes plot as their share of each
     value, a black line across violins of the replications' shares. Raises if an outcome is

@@ -102,7 +102,7 @@ def test_posterior_pit_from_scores_plots_each_present_ecdf_in_one_band_per_disti
 
 @pytest.fixture(scope='module')
 def grouped_bands() -> correctness.Bands:
-    """The bands of five parameters' ranks from 99 draws, held by 512, 512, 256, 128 and 100
+    """The bands of five parameters' ranks from 99 draws, occurring in 512, 512, 256, 128 and 100
     datasets, as a cell that stacks fixed and random effects holds them, simulated once for the
     tests that read them.
     """
@@ -125,8 +125,8 @@ def _read_band_legend(ax: Axes) -> list[tuple[str, str]]:
 def test_posterior_pit_from_scores_plots_the_widest_band_of_each_label_in_its_color(
     ax: Axes, grouped_bands: correctness.Bands
 ) -> None:
-    """The four fixed effects share the band of their fewest datasets, which is wide enough for
-    each of them, and the random effect keeps its own.
+    """The four fixed effects share the band of the one in the fewest datasets, which is wide
+    enough for each of them, and the random effect keeps its own.
     """
     labels = ['fixed', 'fixed', 'fixed', 'fixed', 'random']
     plotting.posterior_pit_from_scores(ax, grouped_bands, band_labels=labels)
@@ -320,8 +320,8 @@ def test_recovery_from_scores_plots_the_raw_complete_pairs_unless_standardized_a
 
 def test_recovery_from_scores_plots_each_parameter_in_its_ground_truths_sds(ax: Axes) -> None:
     """Parameters on different scales (e.g. a slope and a noise SD) read on one, the NRMSE's unit.
-    Parameter 0's ground truth has mean 2 and SD 1, and parameter 1, held by one dataset, has no
-    SD and is left out.
+    Parameter 0's ground truth has mean 2 and SD 1, and parameter 1, occurring in one dataset, has
+    no SD and is left out.
     """
     ground_truth = np.array([[1.0, np.nan], [2.0, 5.0], [3.0, np.nan], [np.nan, np.nan]])  # (b, p)
     estimates = np.array([[1.5, np.nan], [2.0, 6.0], [2.5, np.nan], [7.0, np.nan]])  # (b, p)

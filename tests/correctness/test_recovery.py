@@ -88,7 +88,7 @@ def test_a_parameter_in_too_few_datasets_for_a_score_gets_nan_without_a_warning(
     metric: Callable[[np.ndarray, np.ndarray], np.ndarray], undefined: list[bool]
 ) -> None:
     """A padded batch often holds a parameter in 1 dataset or none."""
-    # the parameters are held by 2, 1 and 0 datasets
+    # the parameters occur in 2, 1 and 0 datasets
     ground_truth = np.array([[0.0, np.nan, np.nan], [2.0, 1.0, np.nan]])  # (b, p)
     draws = _center_draws(ground_truth, 0.5)
     scores = metric(draws, ground_truth)

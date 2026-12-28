@@ -1,8 +1,8 @@
 """plotting/agreement.py defines the plots for the agreement panel: each parameter's bias and
 sigma ratio, the empirical cumulative distribution function (ECDF) of its distance metrics, and
-its marginals in one dataset. Each plot scores the draws first, and its `_from_scores` variant
-visualizes the scores it is given. Exception: The marginals have none, since they visualize the
-draws themselves.
+its marginals for a single dataset. Each plot scores the draws first, and its `_from_scores`
+variant visualizes the scores it is given. Exception: The marginals have none, since they visualize
+the draws themselves.
 
 Agreement's distance metrics are the Wasserstein-1 distance (W1) and the probability integral
 transform (PIT) distance.
@@ -13,7 +13,7 @@ location_scale_from_scores   plots each parameter's sigma ratio against its bias
 location_scale               scores and plots each parameter's sigma ratio against its bias
 distance_from_scores         plots the ECDF of each parameter's distances, beside their null
 w1_distance                  scores and plots the ECDF of each parameter's W1, beside its null
-marginal                     scores and plots the ECDFs of each parameter's draws in one dataset
+marginal                     for a single dataset, scores and plots each parameter's ECDFs
 """
 
 from __future__ import annotations
@@ -158,7 +158,7 @@ def marginal(
     weights: np.ndarray | None = None,  # (s,), of the candidate's draws
     show_scores: bool = True,
 ) -> None:
-    """Plots the ECDFs of each parameter's draws in one dataset, one parameter per Axes, the
+    """Plots the ECDFs of each parameter's draws for a single dataset, one parameter per Axes, the
     candidate's weighted if given, and shades the area between them, which is the candidate's W1.
     Its box holds the W1 and the PIT distance. An absent parameter's Axes stays empty.
     """
