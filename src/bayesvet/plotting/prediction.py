@@ -199,14 +199,12 @@ def predictive_density(
     level: float = 0.95,
 ) -> None:
     """Plots the density of a single dataset's outcomes over the densities of its replications,
-    shown as their (weighted) median and their central interval at the given `level`. If
-    `prior_replications` are provided, their unweighted median and interval are plotted behind.
+    which are shown at the (weighted) median, plus the predictive interval at the given `level`. If
+    `prior_replications` are provided, their unweighted median and interval are plotted in the
+    background.
 
     If all outcomes and replications are whole numbers (e.g. counts), we instead plot the outcomes'
     share of each value as a black line across violins of the replications' shares.
-
-    The x-range spans the outcomes and the posterior's replications, but not the prior's (those of
-    a vague prior would squeeze the others).
 
     Raises if an outcome is infinite or a present outcome's replication is NaN or infinite.
     """
@@ -218,7 +216,7 @@ def predictive_density(
         prior_replications = prior_replications[:, present]
     outcomes = outcomes[present]
     replications = replications[:, present]
-    # a kernel density estimate (KDE) would smooth discrete outcomes into a false density
+    # a KDE would smooth discrete outcomes into a false density
     whole = np.all(outcomes % 1 == 0) and np.all(replications % 1 == 0)
     if whole:
         _plot_shares(ax, replications, outcomes, weights, prior_replications)
@@ -240,11 +238,9 @@ def _plot_densities(
     level: float,
 ) -> None:
     """Plots the outcomes' KDE over the median and central interval of the replications' KDEs."""
-    grid = np.linspace(
-        min(outcomes.min(), replications.min()),
-        max(outcomes.max(), replications.max()),
-        look.GRID_POINTS,
-    )  # (g,)
+    start = min(outcomes.min(), replications.min())
+    stop = max(outcomes.max(), replications.max())
+    grid = np.linspace(start, stop, look.GRID_POINTS)  # (g,)
     if prior_replications is not None:
         _plot_envelope(ax, grid, prior_replications, None, level, **_PRIOR)
     _plot_envelope(ax, grid, replications, weights, level, **_POSTERIOR)
@@ -339,8 +335,7 @@ def _measure_violin(
     weights: np.ndarray | None,  # (s,)
 ) -> dict[str, np.ndarray | float]:
     """Returns the statistics from which `Axes.violin` plots the shares of one value: their
-    (weighted) KDE over their range. If every replication has the same share, the violin is a flat
-    line.
+    (weighted) KDE over their range.
     """
     normalized = normalize_weights(weights, shares.shape)  # (s,)
     # leave out the replications of weight 0 (the KDE has no spread if all others are equal)
@@ -356,7 +351,6 @@ def _measure_violin(
     else:
         coords = np.linspace(lowest, highest, look.GRID_POINTS)  # (g,)
         densities = compute_kde(shares, coords, normalized)  # (g,)
-    # `Axes.violin` requires a mean and a median, but we show neither
     return {
         'coords': coords,
         'vals': densities,
