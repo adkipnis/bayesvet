@@ -251,29 +251,14 @@ def test_equal_weights_give_the_unweighted_interval(level: float) -> None:
 # =====================================================================================
 
 
-@pytest.mark.parametrize(
-    ('draws', 'prior_variances', 'contractions'),
-    [
-        pytest.param(
-            np.array([[[0.0], [2.0], [4.0]], [[3.0], [5.0], [7.0]]]),
-            np.array([[16.0], [8.0]]),
-            [[3 / 4], [1 / 2]],
-            id='SD 2 against the prior variances 16 and 8: 1 - 4/16 and 1 - 4/8',
-        ),
-        pytest.param(
-            np.array([[[0.0], [2.0], [4.0]], [[1.0], [3.0], [5.0]]]),
-            np.array([[1.0], [2.0]]),
-            [[-3.0], [-1.0]],
-            id='SD 2 wider than the prior SDs 1 and √2: 1 - 4/1 and 1 - 4/2 are negative',
-        ),
-    ],
-)
-def test_the_contraction_of_two_datasets_matches_its_values_worked_by_hand(
-    draws: np.ndarray, prior_variances: np.ndarray, contractions: list
-) -> None:
-    """Each dataset has a prior variance of its own, since priors may differ across datasets."""
-    contracted = summaries.measure_contraction(draws, prior_variances)
-    assert contracted == pytest.approx(np.array(contractions))
+def test_the_contraction_of_two_datasets_matches_its_values_worked_by_hand() -> None:
+    """Both posteriors have the SD 2. Each dataset has a prior variance of its own: 16 gives
+    1 - 4/16 = 3/4, and 2 gives 1 - 4/2 = -1, negative for a posterior wider than its prior.
+    """
+    draws = np.array([[[0.0], [2.0], [4.0]], [[3.0], [5.0], [7.0]]])  # (b, s, p)
+    prior_variances = np.array([[16.0], [2.0]])  # (b, p)
+    contractions = summaries.measure_contraction(draws, prior_variances)
+    assert contractions == pytest.approx(np.array([[3 / 4], [-1.0]]))
 
 
 @pytest.mark.filterwarnings('error')
