@@ -433,6 +433,22 @@ def test_predictive_density_shapes_each_violin_by_the_weighted_kde_of_its_shares
     np.testing.assert_allclose(right[:, 0] / right[:, 0].max(), densities / densities.max())
 
 
+def test_predictive_density_shapes_each_violin_without_the_replications_of_weight_0(
+    ax: Axes,
+    expected_ax: Axes,
+    assert_same_plot: Callable[[Axes, Axes], None],
+) -> None:
+    """Importance weights can underflow to 0. If the other replications share one value alike, they
+    leave the KDE no spread to smooth, although the replication of weight 0 differs from them.
+    """
+    outcomes = np.array([0.0, 1.0, 1.0, 1.0])  # (n,)
+    replications = np.array([[0, 1, 1, 1], [0, 1, 1, 1], [0, 0, 1, 1]], dtype=float)  # (s, n)
+    weights = np.array([1.0, 2.0, 0.0])  # (s,)
+    plotting.predictive_density(ax, replications, outcomes, weights)
+    plotting.predictive_density(expected_ax, replications[:2], outcomes, weights[:2])
+    assert_same_plot(ax, expected_ax)
+
+
 def test_predictive_density_draws_the_outcomes_shares_as_heavy_as_its_densities(ax: Axes) -> None:
     """A figure shows both forms side by side (e.g. an outcome and whether it is positive)."""
     replications, outcomes, _ = _build_counts()
