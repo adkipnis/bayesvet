@@ -334,4 +334,6 @@ def _plot_prior(
     lowest = max(float(prior.min()), mean - _CAP_SDS * sd)
     highest = min(float(prior.max()), mean + _CAP_SDS * sd)
     capped = (grid >= lowest) & (grid <= highest)  # (g,)
-    ax.update_datalim([(lowest, 0.0), (highest, float(densities[capped].max()))])
+    # a posterior beyond every prior draw leaves none of them within the cap
+    if capped.any():
+        ax.update_datalim([(lowest, 0.0), (highest, float(densities[capped].max()))])
