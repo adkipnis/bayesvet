@@ -35,12 +35,6 @@ _DPI = 300
 # the space in inches around each cell, which also sets the gap to the legend beside or below
 _PADDING = 0.1
 
-# a legend dot's diameter per point of the legend's font size, as in MetaBeta's comparison figure
-_DOT = 0.7
-
-# a legend line's width per point of the legend's font size
-_LINE = 0.2
-
 
 def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarray]:
     """Returns an empty figure and its axes. Grid rows correspond to inference methods, grid columns
@@ -93,6 +87,12 @@ def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarra
 # =====================================================================================
 # the legend
 # =====================================================================================
+
+# a legend dot's diameter per point of the legend's font size, as in MetaBeta's comparison figure
+_DOT = 0.7
+
+# a legend line's width per point of the legend's font size
+_LINE = 0.2
 
 
 def legend(
