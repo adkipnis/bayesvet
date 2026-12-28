@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import numpy as np
 from matplotlib.axes import Axes
-from matplotlib.ticker import MaxNLocator, MultipleLocator
+from matplotlib.ticker import MaxNLocator
 
 from bayesvet import correctness, prediction, summaries
 from bayesvet.plotting import look
@@ -310,8 +310,6 @@ def _plot_shares(
     ax.hlines(shares, starts, ends, color='black', label='Outcomes', **look.LINE)
     # only tick whole numbers
     ax.xaxis.set_major_locator(MaxNLocator(integer=True, **look.TICKS))
-    # a tick every 0.2, as in the PIT plots, since a cell's automatic ticks fall to 0, 0.5 and 1
-    ax.yaxis.set_major_locator(MultipleLocator(0.2))
     look.style_axes(ax, 'Outcome', 'Share')
 
 
