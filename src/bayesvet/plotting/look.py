@@ -18,7 +18,7 @@ resolve_font_size   the font size of a part of a plot, the caller's or BayesVet'
 plot_lines          plots each column against x as a line
 plot_steps          plots the ECDF of each column as steps
 plot_scatter        plots each column of y against that of x as points
-style_axes          sets the grid, the spines, the margins and the axis labels
+style_axes          sets the grid, the spines, the margins, the ticks and the axis labels
 set_decimal_ticks   writes the ticks of a log scale as decimals
 plot_ecdf           plots each column's ECDF against the fractional ranks (optionally inside bands)
 annotate            writes the caller's scores in a box in the specified corner
