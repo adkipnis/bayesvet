@@ -254,6 +254,20 @@ def test_w1_distance_plots_a_weighted_candidate_beside_the_random_split_null(
     assert_same_plot(ax, expected_ax)
 
 
+@pytest.mark.parametrize(
+    ('options', 'label'),
+    [
+        pytest.param({}, 'Distance', id='the box names W1'),
+        pytest.param({'show_scores': False}, 'W1 Distance', id='no box'),
+    ],
+)
+def test_w1_distance_names_its_metric_once(ax: Axes, options: dict[str, bool], label: str) -> None:
+    """The metric is read off the box, or off the x-axis if the box is hidden."""
+    candidate, reference = _build_samples()
+    plotting.w1_distance(ax, candidate, reference, np.random.default_rng(22), **options)
+    assert ax.get_xlabel() == label
+
+
 # =====================================================================================
 # marginals
 # =====================================================================================
