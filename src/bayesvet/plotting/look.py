@@ -258,8 +258,8 @@ def set_round_ticks(axis: Axis, integer: bool = False) -> None:
     """Ticks a linear axis at a round step (only at whole numbers with `integer=True`), as
     `style_axes` ticks a linear x-axis.
     """
-    # allow 7 ticks also in a small cell, in which the automatic ticks thin out (and a single tick if
-    # only one whole number is in view)
+    # allow 7 ticks also in a small cell, in which the automatic ticks thin out (and a single tick
+    # if only one whole number is in view)
     axis.set_major_locator(MaxNLocator(nbins=6, steps=_ROUND_STEPS, integer=integer, min_n_ticks=1))
 
 
