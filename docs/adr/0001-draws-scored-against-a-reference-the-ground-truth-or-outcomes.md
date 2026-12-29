@@ -288,7 +288,7 @@ importance-sampled candidate by its weights, without resampling it.
   - `plotting.posterior_pairs` plots each pair of parameters of the posterior for a single dataset.
     The diagonal shows the `posterior_density` of each parameter. The cells below the diagonal show
     the regions that hold 50% and 95% of the density of each pair, and the cells above it show the
-    draws.
+    draws. The draws stay vectors in a PDF.
   - For the regions, we use scipy's weighted KDE of the pair. We reflect the kernels at the ends of
     both parameters' lines.
   - Each parameter spans its posterior's line, widened to the ground truth.
@@ -299,13 +299,17 @@ importance-sampled candidate by its weights, without resampling it.
   - `plotting.predictive_density` plots counts up to 30 as a rootogram instead of violins. Each
     count shows the outcomes' share as a dot over the median and interval of the replications'
     shares, on a square-root scale. A share outside the posterior's interval is marked red.
-  - Larger counts are plotted as densities, all with the bandwidth of the outcomes. The largest
-    outcome decides between the two plots. Binary outcomes keep their violins.
+  - Larger counts are plotted as densities, all with the bandwidth of the outcomes. If all outcomes
+    are equal, they are plotted as a rootogram instead.
+  - Outcomes of 0 and 1 keep their violins, also if a replication holds a larger count.
+  - The outcomes alone decide between the three plots of counts.
 - **Why:**
   - A line that stops at the outermost draws looks cut off where the posterior thins out.
   - The prior's draws show the support. Thus, the line of a correlation never runs past 1. Without
     a prior, nothing shows the support, and the line claims no density beyond the draws.
   - The densities of single parameters don't show how the parameters depend on each other.
+  - For each rasterized cell, matplotlib holds an image of the whole figure until a PDF is written.
+    The PDF of 6 parameters thus took 3.4 GB of memory, against 0.3 GB with vectors.
   - The regions show the shape of the dependence. The points show outliers and clusters that the
     KDE smooths over.
   - A parameter piled at a bound has a line that stays high there. With the same reflection, the
@@ -321,3 +325,4 @@ importance-sampled candidate by its weights, without resampling it.
   - The outcomes are the same for every method. Thus, each method in a column gets the same plot.
   - Under a vague prior, some replications hold nearly equal counts. With a bandwidth of its own,
     such a replication spikes and flattens the other curves.
+  - Equal outcomes have no spread to set a bandwidth.
