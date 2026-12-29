@@ -278,3 +278,33 @@ importance-sampled candidate by its weights, without resampling it.
     ends of their own range, their density would be 0 beyond it. Thus, we reflect at the ends of the
     plot if they lie further out.
   - A KDE would smooth discrete outcomes into a false density.
+
+## Amendment 2026-12-29: pair plot and line ends
+
+- **Decision:**
+  - In `plotting.posterior_density`, the posterior's line runs 3 bandwidths past the outermost
+    draws, but stops at the prior's outermost draw if that comes first. Without a `prior`, the line
+    stops at the outermost draws.
+  - `plotting.posterior_pairs` plots each pair of parameters of the posterior for a single dataset.
+    The diagonal shows the `posterior_density` of each parameter. The cells below the diagonal show
+    the regions that hold 50% and 95% of the density of each pair, and the cells above it show the
+    draws.
+  - For the regions, we use scipy's weighted KDE of the pair. We reflect the kernels at the ends of
+    both parameters' lines.
+  - Each parameter spans its posterior's line, widened to the ground truth.
+  - The densities on the diagonal are plotted on a twin `Axes`, which has a y-axis of its own.
+  - `plotting.pair_grid` lays out the grid of the pair plot. It takes the draws and returns one row
+    and one column per present parameter.
+  - `posterior_pairs` has no `_from_scores` variant (it visualizes the draws themselves).
+- **Why:**
+  - A line that stops at the outermost draws looks cut off where the posterior thins out.
+  - The prior's draws show the support. Thus, the line of a correlation never runs past 1. Without
+    a prior, nothing shows the support, and the line claims no density beyond the draws.
+  - The densities of single parameters don't show how the parameters depend on each other.
+  - The regions show the shape of the dependence. The points show outliers and clusters that the
+    KDE smooths over.
+  - A parameter piled at a bound has a line that stays high there. With the same reflection, the
+    regions reach the bound too.
+  - A wide prior would shrink the regions and points to dots if each parameter spanned its prior.
+  - The y-axis of a cell belongs to the parameter of its row, but a density needs its own scale.
+  - An absent parameter would leave an empty row and column in a grid of all parameters.
