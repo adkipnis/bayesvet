@@ -434,7 +434,7 @@ def posterior_pairs(
     absent = find_absent_in_draws(draws[None])[0]  # (p,)
     present = np.flatnonzero(~absent)
     grids = {}
-    # set the limits first, so that no plot widens the axes that it shares
+    # fill the diagonal first, since it sets the limits of its row and its column
     for ax, j in zip(np.diag(axes), present):
         low, high = _find_line_ends(j, draws, prior, weights)
         grids[j] = np.linspace(low, high, _PAIR_POINTS)  # (g,)
@@ -442,20 +442,18 @@ def posterior_pairs(
             low = min(low, float(ground_truth[j]))
             high = max(high, float(ground_truth[j]))
         margin = _MARGIN * (high - low)
-        # the diagonal shares its x-axis with the column and its y-axis with the row
         ax.set_xlim(low - margin, high + margin)
         ax.set_ylim(low - margin, high + margin)
+        # plot the densities on a twin Axes with a y-axis of its own, since the y-axis of the cell
+        # belongs to the parameter of its row
+        twin = ax.twinx(box_aspect=ax.get_box_aspect())
+        _plot_density(twin, j, draws, prior, ground_truth, weights, show_scores)
+        twin.set_axis_off()
     for row, i in zip(axes, present):
         for ax, j in zip(row, present):
-            if i == j:
-                # plot the densities on a twin Axes with a y-axis of its own, since the y-axis of
-                # the cell belongs to the parameter of its row
-                twin = ax.twinx(box_aspect=ax.get_box_aspect())
-                _plot_density(twin, j, draws, prior, ground_truth, weights, show_scores)
-                twin.set_axis_off()
-            elif i > j:
+            if i > j:
                 _plot_regions(ax, grids[j], grids[i], draws[:, [j, i]], weights)
-            else:
+            elif i < j:
                 _plot_points(ax, draws[:, [j, i]], weights)
             if ground_truth is not None and i != j:
                 ax.scatter(ground_truth[j], ground_truth[i], **_TRUTH_MARKER)
