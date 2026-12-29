@@ -119,3 +119,15 @@ def test_the_kde_matches_scipys_gaussian_kde_away_from_both_ends() -> None:
     bandwidth = np.sqrt(kde.covariance[0, 0])
     grid = np.linspace(VALUES.min() + 8 * bandwidth, VALUES.max() - 8 * bandwidth, 50)  # (g,)
     np.testing.assert_allclose(utils.compute_kde(VALUES, grid, WEIGHTS), kde(grid), rtol=1e-12)
+
+
+@pytest.mark.parametrize('weights', [None, WEIGHTS])
+def test_the_kde_at_its_own_bandwidth_matches_scipy(weights: np.ndarray | None) -> None:
+    """Repeated values are merged into one kernel each, so the sample repeats some."""
+    values = np.round(VALUES, 1)  # (s,)
+    grid = np.linspace(values.min(), values.max(), 50)  # (g,)
+    bandwidth = utils.measure_bandwidth(values, weights)
+    np.testing.assert_allclose(
+        utils.compute_kde(values, grid, weights, bandwidth),
+        utils.compute_kde(values, grid, weights),
+    )

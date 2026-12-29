@@ -19,13 +19,16 @@ mask_absent              sets a score to NaN wherever its parameter or outcome i
 sum_present              sums each dataset's scores over its present outcomes
 average_present          averages each dataset's scores over its present outcomes
 compute_ecdf             computes the share of each column's values at or below each grid point
+measure_bandwidth        returns the bandwidth of a sample's density estimate
 compute_kde              estimates the weighted density of a sample at each grid point
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
-from scipy.stats import gaussian_kde, pearsonr
+from scipy.stats import gaussian_kde, norm, pearsonr
 
 # =====================================================================================
 # chunks
@@ -248,24 +251,50 @@ def compute_ecdf(
 # =====================================================================================
 
 
+def measure_bandwidth(
+    values: np.ndarray,  # (s,)
+    weights: np.ndarray | None = None,  # (s,)
+) -> float:
+    """Returns the SD of the kernels in the (weighted) KDE of the values, by Scott's rule."""
+    return float(np.sqrt(gaussian_kde(values, weights=weights).covariance[0, 0]))
+
+
 def compute_kde(
     values: np.ndarray,  # (s,)
     grid: np.ndarray,  # (g,)
     weights: np.ndarray | None = None,  # (s,)
+    bandwidth: float | None = None,
 ) -> np.ndarray:
     """Returns the weighted kernel density estimate (KDE) of the values at each grid point.
     It reflects the kernels at each end of the range across `values` or `grid`,
     whichever lies further out. This way, a sample piled at a bound (e.g. a scale near 0)
     neither dips at that bound, nor does it have a tail beyond it.
 
+    If a `bandwidth` is provided, it replaces that of the values (which is 0 if all are equal).
+
     Based on `kde_convolution` in
     https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/density.py
     """
     normalized = normalize_weights(weights, values.shape)  # (s,)
-    kde = gaussian_kde(values, weights=normalized)
+    if bandwidth is None:
+        kde = gaussian_kde(values, weights=normalized)
+    else:
+        kde = _build_kde(values, normalized, bandwidth)
     # a few values (e.g. one dataset's outcomes) span less than their support,
     # but a wider grid gets closer to such ends
     lowest = min(values.min(), grid.min())
     highest = max(values.max(), grid.max())
     # fold the density back inside at the ends
     return kde(grid) + kde(2 * lowest - grid) + kde(2 * highest - grid)  # (g,)
+
+
+def _build_kde(
+    values: np.ndarray,  # (s,)
+    weights: np.ndarray,  # (s,)
+    bandwidth: float,
+) -> Callable[[np.ndarray], np.ndarray]:
+    """Returns the KDE of the values with the given bandwidth, as a function of the points."""
+    # give repeated values (e.g. counts) a single kernel
+    distinct, index = np.unique(values, return_inverse=True)  # (k,), (s,)
+    shares = np.bincount(index, weights)  # (k,)
+    return lambda points: norm.pdf(points[:, None], distinct, bandwidth) @ shares
