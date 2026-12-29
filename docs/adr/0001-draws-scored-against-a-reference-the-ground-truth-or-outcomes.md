@@ -297,10 +297,11 @@ importance-sampled candidate by its weights, without resampling it.
     and one column per present parameter.
   - `posterior_pairs` has no `_from_scores` variant (it visualizes the draws themselves).
   - `plotting.predictive_density` plots counts up to 30 as a rootogram instead of violins. Each
-    count shows the outcomes' share as a black line over the central intervals of the replications'
-    shares at the `level` (light) and at 50% (dark). The intervals of neighboring counts are
-    connected as steps. The shares are on a square-root scale. A share outside the posterior's
-    interval at the `level` is marked red.
+    count shows the outcomes' proportion as a black line over the central intervals of the
+    replications' proportions at the `level` (light) and at 50% (dark). A count that neither the
+    outcomes nor the replications take gets no line. The intervals of neighboring counts are
+    connected as steps. The proportions are on a square-root scale. A proportion outside the
+    posterior's interval at the `level` is marked red.
   - The prior's interval at the `level` lies behind the posterior's. Its 50% interval is left out.
   - Larger counts are plotted as densities, all with the bandwidth of the outcomes. If all outcomes
     are equal, they are plotted as a rootogram instead.
@@ -337,8 +338,8 @@ importance-sampled candidate by its weights, without resampling it.
   - Under a vague prior, some replications hold nearly equal counts. With a bandwidth of its own,
     such a replication spikes and flattens the other curves.
   - Equal outcomes have no spread to set a bandwidth.
-  - Crimson marks an outcome outside its interval in the plots of prediction. Thus, the crimson
-    shade of `marginal` read as a warning, also for a candidate in agreement.
+  - Crimson marks an observed value outside its interval in the plots of prediction. Thus, the
+    crimson shade of `marginal` read as a warning, also for a candidate in agreement.
   - With a color of its own, a caller can tell the marginals of several methods apart.
 
 ## Amendment 2026-12-29: the maximum and the power of the PIT distance
@@ -346,14 +347,16 @@ importance-sampled candidate by its weights, without resampling it.
 - **Correction:** the PIT distance reaches 1/2 only if one sample lies entirely above the other.
   Disjoint samples can score less (e.g. 1/4 if half of the candidate's draws lie below the reference
   and half above it).
-- **Decision:** W1 stays the default for the shape of a marginal. Agreement's docstring now names the
-  PIT distance for a shift of a marginal with a long tail (e.g. a poorly identified variance)
-  or with separated modes.
+- **Decision:** W1 stays the default for the shape of a marginal. Agreement's docstring now names
+  the PIT distance for a shift of a marginal with a long tail (e.g. a poorly identified variance) or
+  with separated modes.
 - **Why:**
   - In the simulations of the
     [`pit-distance`](../../experiments/pit-distance/pit-distance.ipynb) notebook, the PIT distance
     detects such a shift more often than W1. A few extreme draws or the empty stretch between two
     modes make W1 noisy, but they hold little of the probability.
-  - W1 detects a wrong spread or a missing tail more often, unless the tail is very long.
+  - W1 detects a wrong spread, a missing tail or wrong weights of the modes more often, unless a
+    very long tail is too narrow or cut off.
   - No SD in MixedBench's suite 1.1 has a tail that is long enough for the PIT distance to win, but
-    some variances would. Thus, the verdict of the forms experiment holds for its posteriors.
+    some variances do. Thus, the verdict of the forms experiment only covers posteriors with tails
+    like these.
