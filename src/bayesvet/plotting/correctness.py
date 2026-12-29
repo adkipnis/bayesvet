@@ -1,8 +1,8 @@
 """plotting/correctness.py defines the plots for the correctness panel: the ranks of
-simulation-based calibration (SBC), their coverage, the estimates against the ground truth, and
-one posterior against its prior. Each plot scores the draws first, and its `_from_scores` variant
-visualizes the scores it is given. Exception: The posterior density has none, since it visualizes
-the draws themselves.
+simulation-based calibration (SBC), their coverage, the estimates against the ground truth, one
+posterior against its prior, and the pairs of its parameters. Each plot scores the draws first, and
+its `_from_scores` variant visualizes the scores it is given. Exception: `posterior_density` and
+`posterior_pairs` have none, since they visualize the draws themselves.
 
 Each rank is the posterior probability integral transform (PIT) of the ground truth, and the plot
 of the ranks visualizes their empirical cumulative distribution function (ECDF).
@@ -16,16 +16,20 @@ posterior_coverage          scores and plots each parameter's coverage at the re
 recovery_from_scores        plots each parameter's estimates against its ground truth
 recovery                    scores and plots each parameter's means against its ground truth
 posterior_density           for a single dataset, plots each parameter's posterior over its prior
+posterior_pairs             for a single dataset, plots each pair of parameters of the posterior
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 import numpy as np
 from matplotlib.axes import Axes
+from matplotlib.colors import to_rgba
 from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
+from scipy.stats import gaussian_kde
 
 from bayesvet import correctness, summaries
 from bayesvet.plotting import look
@@ -253,6 +257,9 @@ def recovery(
 # posterior density
 # =====================================================================================
 
+# extend the posterior's line by _REACH bandwidths on both sides, where its density is close to 0
+_REACH = 3
+
 # cap the x-range at _CAP_SDS × the posterior SD on both sides
 # to keep the posterior visible under wide priors
 _CAP_SDS = 12
@@ -274,7 +281,10 @@ def posterior_density(
     shows the posterior contraction. If a `ground_truth` is provided, a vertical dashed line
     marks it. An absent parameter's Axes stays empty.
 
-    The x-range spans the posterior's draws, the ground truth and the prior's draws within 12
+    The posterior's line runs 3 bandwidths past the outermost draws, but stops at the prior's
+    outermost draw if that comes first. Without a `prior`, the line stops at the outermost draws.
+
+    The x-range spans the posterior's line, the ground truth and the prior's draws within 12
     posterior SDs of the posterior mean. The y-range leaves room for the box above the highest
     density.
     """
@@ -301,7 +311,7 @@ def _plot_density(
         annotations = {'contr.': float(contraction[0])}
     if not show_scores:
         annotations = None
-    grid = np.linspace(draws[:, j].min(), draws[:, j].max(), look.GRID_POINTS)  # (g,)
+    grid = np.linspace(*_find_line_ends(j, draws, prior, weights), look.GRID_POINTS)  # (g,)
     densities = compute_kde(draws[:, j], grid, weights)  # (g,)
     ax.plot(grid, densities, color=look.POSTERIOR_COLOR, label='Posterior', **look.LINE)
     if ground_truth is not None:
@@ -311,6 +321,27 @@ def _plot_density(
     ax.update_datalim([(grid[0], peak / _PEAK_SHARE)])
     look.style_axes(ax, 'Draw', 'Density')
     look.annotate(ax, annotations, 'upper left')
+
+
+def _find_line_ends(
+    j: int,
+    draws: np.ndarray,  # (s, p)
+    prior: np.ndarray | None,  # (s, p)
+    weights: np.ndarray | None,  # (s,)
+) -> tuple[float, float]:
+    """Returns the lowest and the highest point of parameter j's posterior line. The prior's draws
+    show the support, so the line stops at the outermost of them (e.g. at a correlation of 1). A
+    posterior beyond the prior still keeps all its draws on the line.
+    """
+    lowest = float(draws[:, j].min())
+    highest = float(draws[:, j].max())
+    if prior is None:
+        return lowest, highest
+    kde = gaussian_kde(draws[:, j], weights=weights)
+    reach = _REACH * math.sqrt(kde.covariance[0, 0])
+    low = max(lowest - reach, min(lowest, float(prior[:, j].min())))
+    high = min(highest + reach, max(highest, float(prior[:, j].max())))
+    return low, high
 
 
 def _plot_prior(
@@ -342,3 +373,165 @@ def _plot_prior(
     # a posterior beyond every prior draw leaves none of them within the cap
     if within_cap.any():
         ax.update_datalim([(lowest, 0.0), (highest, float(densities[within_cap].max()))])
+
+
+# =====================================================================================
+# posterior pairs
+# =====================================================================================
+
+# leave this share of a parameter's range free on both sides (matplotlib's default margin)
+_MARGIN = 0.05
+
+# the share of the posterior in each region and the opacity of the region
+_REGIONS = {0.95: 0.25, 0.5: 0.5}
+
+# the number of points on each axis of the grid of a pair's density
+_PAIR_POINTS = 64
+
+# skip the mirror images that lie further out than _MIRROR_REACH bandwidths (they add nothing
+# visible)
+_MIRROR_REACH = 4
+
+# the points of the draws (the mean area, if weighted)
+_POINT_AREA = 20
+_POINTS = {'alpha': 0.25, 'linewidths': 0, 'zorder': 2}
+
+# the ground truth of a pair, above its regions and points
+_TRUTH = {
+    'marker': 'X',
+    's': 150,
+    'color': 'black',
+    'edgecolors': 'white',
+    'linewidths': 1.5,
+    'zorder': 3,
+}
+
+
+def posterior_pairs(
+    axes: np.ndarray,  # (present, present)
+    draws: np.ndarray,  # (s, p)
+    prior: np.ndarray | None = None,  # (s, p)
+    ground_truth: np.ndarray | None = None,  # (p,)
+    weights: np.ndarray | None = None,  # (s,)
+    names: list[str] | None = None,
+    show_scores: bool = True,
+) -> None:
+    """Plots each pair of parameters of the posterior for a single dataset, on the axes of
+    `pair_grid`. An absent parameter gets no row and no column.
+
+    - **Diagonal:** the `posterior_density` of each parameter, scaled to the height of the cell.
+    - **Below the diagonal:** the regions that hold 50% and 95% of the density of each pair.
+    - **Above the diagonal:** the draws of each pair (with areas proportional to the `weights`).
+
+    If a `ground_truth` is provided, a vertical dashed line marks it on the diagonal, and an X marks
+    it in the other cells. If `names` are provided (one per parameter, also for the absent ones),
+    they replace the indices as labels.
+
+    Each parameter spans its posterior's line, widened to the ground truth. Thus, a wide prior
+    doesn't shrink the regions and points.
+    """
+    if names is None:
+        names = [str(j) for j in range(draws.shape[1])]
+    absent = find_absent_in_draws(draws[None])[0]  # (p,)
+    present = np.flatnonzero(~absent)
+    grids = {}
+    limits = {}
+    for j in present:
+        low, high = _find_line_ends(j, draws, prior, weights)
+        grids[j] = np.linspace(low, high, _PAIR_POINTS)  # (g,)
+        if ground_truth is not None:
+            low = min(low, float(ground_truth[j]))
+            high = max(high, float(ground_truth[j]))
+        margin = _MARGIN * (high - low)
+        limits[j] = (low - margin, high + margin)
+    for row, i in zip(axes, present):
+        for ax, j in zip(row, present):
+            # set the limits first, so that no plot widens the axes that it shares
+            ax.set_xlim(limits[j])
+            ax.set_ylim(limits[i])
+            if i == j:
+                # plot the densities on a twin Axes with a y-axis of its own, since the y-axis of
+                # the cell belongs to the parameter of its row
+                twin = ax.twinx(box_aspect=ax.get_box_aspect())
+                _plot_density(twin, j, draws, prior, ground_truth, weights, show_scores)
+                twin.set_axis_off()
+            elif i > j:
+                _plot_regions(ax, grids[j], grids[i], draws[:, [j, i]], weights)
+            else:
+                _plot_points(ax, draws[:, [j, i]], weights)
+            if ground_truth is not None and i != j:
+                ax.scatter(ground_truth[j], ground_truth[i], **_TRUTH)
+            # give the y-axis the ticks that `style_axes` gives the x-axis, so that a parameter has
+            # the same ticks on its row and its column
+            ax.yaxis.set_major_locator(MaxNLocator(**look.TICKS))
+            look.style_axes(ax, names[j], names[i])
+            ax.label_outer()
+
+
+def _plot_regions(
+    ax: Axes,
+    x: np.ndarray,  # (g,)
+    y: np.ndarray,  # (g,)
+    pair: np.ndarray,  # (s, 2)
+    weights: np.ndarray | None,  # (s,)
+) -> None:
+    """Fills the smallest regions of the grid that hold 50% and 95% of the pair's density."""
+    densities = _compute_pair_kde(x, y, pair, weights)  # (g, g)
+    # add up the densities from the highest one down, until they hold the share of each region
+    descending = np.sort(densities, axis=None)[::-1]  # (g²,)
+    held = np.cumsum(descending) / descending.sum()  # (g²,)
+    levels = [descending[np.searchsorted(held, share)] for share in _REGIONS]
+    colors = [to_rgba(look.POSTERIOR_COLOR, alpha) for alpha in _REGIONS.values()]
+    ax.contourf(x, y, densities, levels=levels, colors=colors, extend='max')
+
+
+def _compute_pair_kde(
+    x: np.ndarray,  # (g,)
+    y: np.ndarray,  # (g,)
+    pair: np.ndarray,  # (s, 2)
+    weights: np.ndarray | None,  # (s,)
+) -> np.ndarray:
+    """Returns the weighted KDE of the pair at each point of the grid. We reflect the kernels at the
+    ends of both axes, as `compute_kde` does at the ends of a line. This way, the regions agree with
+    the lines on the diagonal at a bound.
+    """
+    kde = gaussian_kde(pair.T, weights=weights)
+    x_reach, y_reach = _MIRROR_REACH * np.sqrt(np.diag(kde.covariance))
+    densities = np.zeros((y.size, x.size))
+    for columns, x_images in _mirror(x, x_reach):
+        for rows, y_images in _mirror(y, y_reach):
+            points = np.stack(np.meshgrid(x_images, y_images))  # (2, rows, columns)
+            images = kde(points.reshape(2, -1)).reshape(rows.size, columns.size)
+            densities[np.ix_(rows, columns)] += images
+    return densities  # (g, g)
+
+
+def _mirror(
+    grid: np.ndarray,  # (g,)
+    reach: float,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Returns the grid itself and its mirror images across both ends. Each one comes as the indices
+    of the points that lie within `reach` of the grid, and the positions of these points.
+    """
+    low = grid[0]
+    high = grid[-1]
+    mirrored = []
+    for image in (grid, 2 * low - grid, 2 * high - grid):
+        near = np.flatnonzero((image >= low - reach) & (image <= high + reach))
+        mirrored += [(near, image[near])]
+    return mirrored
+
+
+def _plot_points(
+    ax: Axes,
+    pair: np.ndarray,  # (s, 2)
+    weights: np.ndarray | None,  # (s,)
+) -> None:
+    """Plots the draws of a pair as points."""
+    areas = _POINT_AREA
+    if weights is not None:
+        areas = _POINT_AREA * weights / weights.mean()  # (s,)
+    # rasterize the points, so that many draws don't bloat a PDF
+    ax.scatter(
+        pair[:, 0], pair[:, 1], s=areas, color=look.POSTERIOR_COLOR, rasterized=True, **_POINTS
+    )
