@@ -1,6 +1,6 @@
 """The utils module's seams: the draws it refuses, the absent parameters it finds in draws, the
-ECDF it computes and the kernel density estimate (KDE), reflected at each end of the values'
-range or the grid's, whichever lies further out.
+ECDF it computes and the kernel density estimates (KDEs) of a sample and of a pair, reflected at
+each end of the values' range or the grid's, whichever lies further out.
 """
 
 from __future__ import annotations
@@ -75,13 +75,6 @@ VALUES = np.random.default_rng(3).standard_normal(500)  # (s,)
 WEIGHTS = np.random.default_rng(4).uniform(0.5, 1.5, 500)  # (s,)
 
 
-def test_equal_weights_give_the_unweighted_kde() -> None:
-    grid = np.linspace(VALUES.min(), VALUES.max(), 50)  # (g,)
-    weights = np.full(500, 0.3)  # (s,)
-    weighted = utils.compute_kde(VALUES, grid, weights)  # (g,)
-    np.testing.assert_allclose(weighted, utils.compute_kde(VALUES, grid), rtol=1e-12)
-
-
 @pytest.mark.parametrize(
     ('values', 'weights', 'margin'),
     [
@@ -113,21 +106,42 @@ def test_the_kde_holds_a_mass_of_about_1_over_the_grid(
     assert mass == pytest.approx(1.0, abs=1e-3)
 
 
-def test_the_kde_matches_scipys_gaussian_kde_away_from_both_ends() -> None:
-    """Eight bandwidths from either end, the mirror images add nothing."""
-    kde = stats.gaussian_kde(VALUES, weights=WEIGHTS)
-    bandwidth = np.sqrt(kde.covariance[0, 0])
-    grid = np.linspace(VALUES.min() + 8 * bandwidth, VALUES.max() - 8 * bandwidth, 50)  # (g,)
-    np.testing.assert_allclose(utils.compute_kde(VALUES, grid, WEIGHTS), kde(grid), rtol=1e-12)
-
-
-@pytest.mark.parametrize('weights', [None, WEIGHTS])
-def test_the_kde_at_its_own_bandwidth_matches_scipy(weights: np.ndarray | None) -> None:
-    """Repeated values are merged into one kernel each, so the sample repeats some."""
+@pytest.mark.parametrize('weights', [None, WEIGHTS], ids=['unweighted', 'weighted'])
+@pytest.mark.parametrize('factor', [None, 0.1], ids=['own bandwidth', 'given bandwidth'])
+def test_the_kde_matches_scipy_away_from_both_ends(
+    factor: float | None,
+    weights: np.ndarray | None,  # (s,)
+) -> None:
+    """Repeated values share a single kernel, so the sample repeats some. The mirror images add
+    nothing eight bandwidths from either end.
+    """
     values = np.round(VALUES, 1)  # (s,)
-    grid = np.linspace(values.min(), values.max(), 50)  # (g,)
-    bandwidth = utils.measure_bandwidth(values, weights)
-    np.testing.assert_allclose(
-        utils.compute_kde(values, grid, weights, bandwidth),
-        utils.compute_kde(values, grid, weights),
-    )
+    kde = stats.gaussian_kde(values, bw_method=factor, weights=weights)
+    bandwidth = np.sqrt(kde.covariance[0, 0])
+    grid = np.linspace(values.min() + 8 * bandwidth, values.max() - 8 * bandwidth, 50)  # (g,)
+    given = None if factor is None else bandwidth
+    densities = utils.compute_kde(values, grid, weights, given)  # (g,)
+    np.testing.assert_allclose(densities, kde(grid), rtol=1e-12)
+
+
+def test_a_pairs_kde_matches_scipy_on_a_grid_inside_the_draws() -> None:
+    """The draws end several bandwidths beyond the grid, so no mirror image adds to it. Folding at
+    the ends of the grid instead would raise the density there.
+    """
+    pair = np.random.default_rng(6).standard_normal((500, 2))  # (s, 2)
+    x = np.linspace(-0.5, 0.5, 20)  # (g,)
+    y = np.linspace(0.0, 0.5, 10)  # (g',)
+    points = np.stack(np.meshgrid(x, y)).reshape(2, -1)  # (2, g' * g)
+    expected = stats.gaussian_kde(pair.T, weights=WEIGHTS)(points).reshape(10, 20)  # (g', g)
+    np.testing.assert_allclose(utils.compute_pair_kde(pair, x, y, WEIGHTS), expected)
+
+
+def test_a_pairs_kde_holds_a_mass_of_about_1_over_the_grid() -> None:
+    """Both parameters pile up near 0, so without reflection at either, the KDE would lose the share
+    that its kernels spill below 0.
+    """
+    pair = np.random.default_rng(7).exponential(size=(500, 2))  # (s, 2)
+    x, y = [np.linspace(values.min(), values.max(), 200) for values in pair.T]  # (g,) each
+    densities = utils.compute_pair_kde(pair, x, y, WEIGHTS)  # (g, g)
+    mass = np.trapezoid(np.trapezoid(densities, x), y)
+    assert mass == pytest.approx(1.0, abs=1e-3)
