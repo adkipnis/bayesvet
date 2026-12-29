@@ -27,13 +27,12 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.colors import to_rgba
 from matplotlib.lines import Line2D
-from matplotlib.ticker import MaxNLocator
-from scipy.stats import gaussian_kde
 
 from bayesvet import correctness, summaries
 from bayesvet.plotting import look
 from bayesvet.utils import (
     compute_kde,
+    compute_pair_kde,
     find_absent_in_draws,
     find_absent_in_targets,
     measure_bandwidth,
@@ -224,7 +223,7 @@ def recovery_from_scores(
     # (also across the cells of a shared column)
     ax.plot(ends, ends, **look.GUIDE)
     # give the y-axis the ticks that `style_axes` gives the x-axis, since both have the same limits
-    ax.yaxis.set_major_locator(MaxNLocator(**look.TICKS))
+    look.set_round_ticks(ax.yaxis)
     look.style_axes(ax, 'Ground Truth', 'Estimate')
     look.annotate(ax, annotations, corner)
 
@@ -387,10 +386,6 @@ _REGIONS = {0.95: 0.25, 0.5: 0.5}
 # the number of points on each axis of the grid of a pair's density
 _PAIR_POINTS = 64
 
-# skip the mirror images that lie further out than _MIRROR_REACH bandwidths (they add nothing
-# visible)
-_MIRROR_REACH = 4
-
 # the points of the draws (the mean area, if weighted)
 _POINT_AREA = 20
 _POINTS = {'alpha': 0.25, 'linewidths': 0, 'zorder': 2}
@@ -434,20 +429,19 @@ def posterior_pairs(
     absent = find_absent_in_draws(draws[None])[0]  # (p,)
     present = np.flatnonzero(~absent)
     grids = {}
-    limits = {}
-    for j in present:
+    # set the limits first, so that no plot widens the axes that it shares
+    for ax, j in zip(np.diag(axes), present):
         low, high = _find_line_ends(j, draws, prior, weights)
         grids[j] = np.linspace(low, high, _PAIR_POINTS)  # (g,)
         if ground_truth is not None:
             low = min(low, float(ground_truth[j]))
             high = max(high, float(ground_truth[j]))
         margin = _MARGIN * (high - low)
-        limits[j] = (low - margin, high + margin)
+        # the diagonal shares its x-axis with the column and its y-axis with the row
+        ax.set_xlim(low - margin, high + margin)
+        ax.set_ylim(low - margin, high + margin)
     for row, i in zip(axes, present):
         for ax, j in zip(row, present):
-            # set the limits first, so that no plot widens the axes that it shares
-            ax.set_xlim(limits[j])
-            ax.set_ylim(limits[i])
             if i == j:
                 # plot the densities on a twin Axes with a y-axis of its own, since the y-axis of
                 # the cell belongs to the parameter of its row
@@ -462,9 +456,8 @@ def posterior_pairs(
                 ax.scatter(ground_truth[j], ground_truth[i], **_TRUTH)
             # give the y-axis the ticks that `style_axes` gives the x-axis, so that a parameter has
             # the same ticks on its row and its column
-            ax.yaxis.set_major_locator(MaxNLocator(**look.TICKS))
+            look.set_round_ticks(ax.yaxis)
             look.style_axes(ax, names[j], names[i])
-            ax.label_outer()
 
 
 def _plot_regions(
@@ -475,50 +468,15 @@ def _plot_regions(
     weights: np.ndarray | None,  # (s,)
 ) -> None:
     """Fills the smallest regions of the grid that hold 50% and 95% of the pair's density."""
-    densities = _compute_pair_kde(x, y, pair, weights)  # (g, g)
+    densities = compute_pair_kde(pair, x, y, weights)  # (g, g)
     # add up the densities from the highest one down, until they hold the share of each region
     descending = np.sort(densities, axis=None)[::-1]  # (g²,)
     held = np.cumsum(descending) / descending.sum()  # (g²,)
-    levels = [descending[np.searchsorted(held, share)] for share in _REGIONS]
+    outer, inner = [descending[np.searchsorted(held, share)] for share in _REGIONS]
+    # under heavy tails, a single point may hold both shares, but `contourf` needs rising levels
+    inner = max(inner, np.nextafter(outer, np.inf))
     colors = [to_rgba(look.POSTERIOR_COLOR, alpha) for alpha in _REGIONS.values()]
-    ax.contourf(x, y, densities, levels=levels, colors=colors, extend='max')
-
-
-def _compute_pair_kde(
-    x: np.ndarray,  # (g,)
-    y: np.ndarray,  # (g,)
-    pair: np.ndarray,  # (s, 2)
-    weights: np.ndarray | None,  # (s,)
-) -> np.ndarray:
-    """Returns the weighted KDE of the pair at each point of the grid. We reflect the kernels at the
-    ends of both axes, as `compute_kde` does at the ends of a line. This way, the regions agree with
-    the lines on the diagonal at a bound.
-    """
-    kde = gaussian_kde(pair.T, weights=weights)
-    x_reach, y_reach = _MIRROR_REACH * np.sqrt(np.diag(kde.covariance))
-    densities = np.zeros((y.size, x.size))
-    for columns, x_images in _mirror(x, x_reach):
-        for rows, y_images in _mirror(y, y_reach):
-            points = np.stack(np.meshgrid(x_images, y_images))  # (2, rows, columns)
-            images = kde(points.reshape(2, -1)).reshape(rows.size, columns.size)
-            densities[np.ix_(rows, columns)] += images
-    return densities  # (g, g)
-
-
-def _mirror(
-    grid: np.ndarray,  # (g,)
-    reach: float,
-) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Returns the grid itself and its mirror images across both ends. Each one comes as the indices
-    of the points that lie within `reach` of the grid, and the positions of these points.
-    """
-    low = grid[0]
-    high = grid[-1]
-    mirrored = []
-    for image in (grid, 2 * low - grid, 2 * high - grid):
-        near = np.flatnonzero((image >= low - reach) & (image <= high + reach))
-        mirrored += [(near, image[near])]
-    return mirrored
+    ax.contourf(x, y, densities, levels=[outer, inner], colors=colors, extend='max')
 
 
 def _plot_points(
@@ -530,7 +488,6 @@ def _plot_points(
     areas = _POINT_AREA
     if weights is not None:
         areas = _POINT_AREA * weights / weights.mean()  # (s,)
-    # rasterize the points, so that many draws don't bloat a PDF
-    ax.scatter(
-        pair[:, 0], pair[:, 1], s=areas, color=look.POSTERIOR_COLOR, rasterized=True, **_POINTS
-    )
+    # keep the points as vectors: for each rasterized cell, matplotlib holds an image of the whole
+    # figure until a PDF is written, which adds up to gigabytes in a grid of 6 parameters
+    ax.scatter(pair[:, 0], pair[:, 1], s=areas, color=look.POSTERIOR_COLOR, **_POINTS)
