@@ -105,6 +105,16 @@ def test_pair_grid_shares_the_x_axis_of_a_column_and_the_y_axis_of_a_row() -> No
     assert axes[1, 1].get_ylim() != (0, 5)
 
 
+def test_pair_grid_aligns_the_names_of_the_rows() -> None:
+    """Each name would otherwise stand as far left as the tick labels of its row are wide."""
+    draws = np.random.default_rng(3).normal(size=(20, 2)) * [1, 1000]  # (s, p)
+    figure, axes = plotting.pair_grid(draws)
+    plotting.posterior_pairs(axes, draws)
+    figure.draw_without_rendering()
+    edges = [ax.yaxis.label.get_window_extent().x1 for ax in axes[:, 0]]
+    assert edges[0] == pytest.approx(edges[1])
+
+
 def test_pair_grid_has_the_cells_of_comparison() -> None:
     """Both grids of one paper print their cells and fonts at the same size."""
     figure, axes = plotting.pair_grid(np.zeros((20, 2)))
