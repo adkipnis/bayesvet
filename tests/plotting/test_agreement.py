@@ -12,7 +12,7 @@ from itertools import pairwise
 import numpy as np
 import pytest
 from matplotlib.axes import Axes
-from matplotlib.colors import same_color
+from matplotlib.colors import same_color, to_rgba
 from matplotlib.text import Text
 
 from bayesvet import agreement, nulls, plotting
@@ -329,17 +329,49 @@ def test_marginal_plots_both_ecdfs_in_reference_sds_from_the_reference_mean(ax: 
     np.testing.assert_allclose(steps['Reference'], expected)
 
 
-def test_marginal_plots_the_candidate_in_dark_green_and_the_reference_dashed_in_gold(
+def test_marginal_plots_the_candidate_in_dark_green_and_the_reference_dashed_in_gray(
     ax: Axes,
 ) -> None:
-    """MetaBeta's colors of the marginals, and a dashed reference keeps the line of a candidate
-    in agreement visible below it.
-    """
+    """A dashed reference keeps the line of a candidate in agreement visible below it."""
     plotting.marginal([ax], np.array([[0.0], [1.0]]), np.array([[0.5], [1.5]]))
     candidate, reference = ax.get_lines()
     assert same_color(candidate.get_color(), 'darkgreen')
-    assert same_color(reference.get_color(), 'darkgoldenrod')
+    assert same_color(reference.get_color(), '#9c9c9c')
     assert (candidate.get_linestyle(), reference.get_linestyle()) == ('-', '--')
+
+
+def test_marginal_plots_the_candidate_in_the_color_that_the_caller_passes(ax: Axes) -> None:
+    """A caller tells several methods apart by their color, but the reference stays the same."""
+    candidate, reference = np.array([[0.0], [1.0]]), np.array([[0.5], [1.5]])  # (s, p), (s', p)
+    plotting.marginal([ax], candidate, reference, color='firebrick')
+    candidate_line, reference_line = ax.get_lines()
+    assert same_color(candidate_line.get_color(), 'firebrick')
+    assert same_color(reference_line.get_color(), '#9c9c9c')
+
+
+@pytest.mark.parametrize(
+    ('options', 'shade'),
+    [
+        pytest.param({}, '#4e804e', id='dark green'),
+        pytest.param({'color': 'firebrick'}, '#a75f5f', id='the color of the caller'),
+    ],
+)
+def test_marginal_shades_the_area_in_a_light_and_greyish_version_of_the_candidate_color(
+    ax: Axes, options: dict[str, str], shade: str
+) -> None:
+    """Each shade is halfway between the candidate's color and the reference's gray."""
+    plotting.marginal([ax], np.array([[0.0], [1.0]]), np.array([[0.5], [1.5]]), **options)
+    (area,) = ax.collections
+    np.testing.assert_allclose(area.get_facecolor()[0], to_rgba(shade, alpha=0.25))
+
+
+def test_marginal_ticks_the_ecdf_in_steps_of_a_fifth(ax: Axes) -> None:
+    """Also over a narrow x-axis, whose few ticks would thin out those of the ECDF."""
+    plotting.marginal([ax], np.array([[0.0], [1.0]]), np.array([[0.5], [1.5]]))
+    low, high = ax.get_ylim()
+    ticks = ax.get_yticks()
+    visible = ticks[(ticks >= low) & (ticks <= high)]
+    np.testing.assert_allclose(visible, [0, 0.2, 0.4, 0.6, 0.8, 1], atol=1e-12)
 
 
 def test_marginal_names_the_draws_on_its_axes(ax: Axes) -> None:
