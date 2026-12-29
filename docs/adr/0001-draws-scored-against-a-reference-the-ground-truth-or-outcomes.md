@@ -297,8 +297,11 @@ importance-sampled candidate by its weights, without resampling it.
     and one column per present parameter.
   - `posterior_pairs` has no `_from_scores` variant (it visualizes the draws themselves).
   - `plotting.predictive_density` plots counts up to 30 as a rootogram instead of violins. Each
-    count shows the outcomes' share as a dot over the median and interval of the replications'
-    shares, on a square-root scale. A share outside the posterior's interval is marked red.
+    count shows the outcomes' share as a black line over the central intervals of the replications'
+    shares at the `level` (light) and at 50% (dark). The intervals of neighboring counts are
+    connected as steps. The shares are on a square-root scale. A share outside the posterior's
+    interval at the `level` is marked red.
+  - The prior's interval at the `level` lies behind the posterior's. Its 50% interval is left out.
   - Larger counts are plotted as densities, all with the bandwidth of the outcomes. If all outcomes
     are equal, they are plotted as a rootogram instead.
   - Outcomes of 0 and 1 keep their violins, also if a replication holds a larger count.
@@ -321,7 +324,12 @@ importance-sampled candidate by its weights, without resampling it.
   - Säilynoja et al. (2025, https://arxiv.org/abs/2503.01509) recommend the rootogram for few
     distinct counts and a KDE for many.
   - The square-root scale keeps rare counts visible.
-  - The intervals of more than 30 counts run together in a cell of `comparison`.
+  - Connected intervals show the shape of the distribution at a glance. bayesplot's rootogram
+    connects them too.
+  - The intervals have the shades of the regions in the pair plot. Thus, light reads as 95% and dark
+    as 50% in both plots.
+  - The prior's 50% interval would blend with the posterior's intervals into a third shade.
+  - The lines of more than 30 counts run together in a cell of `comparison`.
   - The outcomes are the same for every method. Thus, each method in a column gets the same plot.
   - Under a vague prior, some replications hold nearly equal counts. With a bandwidth of its own,
     such a replication spikes and flattens the other curves.
