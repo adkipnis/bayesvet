@@ -82,6 +82,15 @@ def _plot_posterior_density(ax: Axes, **options) -> None:
     plotting.posterior_density([ax], draws, prior, np.array([1.2]), **options)
 
 
+def _plot_posterior_pairs(ax: Axes) -> None:
+    """A grid of its own, which leaves the Axes given empty."""
+    rng = np.random.default_rng(7)
+    draws = rng.normal(size=(50, 2))  # (s, p)
+    prior = rng.normal(0.0, 2.0, size=(50, 2))  # (s, p)
+    _, axes = plotting.pair_grid(draws)
+    plotting.posterior_pairs(axes, draws, prior, np.array([1.2, 0.0]))
+
+
 def _plot_predictive_density(ax: Axes) -> None:
     """One dataset's outcomes over its replications and the prior's."""
     rng = np.random.default_rng(8)
@@ -441,6 +450,7 @@ EVERY_PLOT = [
     pytest.param(_plot_predictive_check, BOX, id='predictive_check_from_scores'),
     pytest.param(_plot_marginal, {}, id='marginal'),
     pytest.param(_plot_posterior_density, {}, id='posterior_density'),
+    pytest.param(_plot_posterior_pairs, {}, id='posterior_pairs and pair_grid'),
     pytest.param(_plot_predictive_density, {}, id='predictive_density'),
     pytest.param(_plot_comparison, {}, id='comparison'),
     pytest.param(_plot_legend, {}, id='legend'),
