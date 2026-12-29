@@ -375,20 +375,18 @@ def test_predictive_density_plots_densities_unless_outcomes_and_replications_are
 
 
 def _read_prior(ax: Axes) -> list[np.ndarray]:
-    """The points of each line, band, violin, interval and point set in the prior's color."""
+    """The points of each line, band and violin in the prior's color."""
     points = []
     for line in ax.get_lines():
         if same_color(line.get_color(), look.PRIOR_COLOR):
             points += [line.get_xydata()]
     for artist in ax.collections:
-        intervals = isinstance(artist, LineCollection)
-        colors = artist.get_edgecolor() if intervals else artist.get_facecolor()
+        # the outcomes' lines have no face
+        lines = isinstance(artist, LineCollection)
+        colors = artist.get_edgecolor() if lines else artist.get_facecolor()
         if not same_color(colors[0][:3], look.PRIOR_COLOR):
             continue
-        if isinstance(artist, PathCollection):
-            points += [np.asarray(artist.get_offsets())]
-        else:
-            points += [path.vertices for path in artist.get_paths()]
+        points += [path.vertices for path in artist.get_paths()]
     return points
 
 
@@ -467,17 +465,58 @@ def test_predictive_density_plots_the_prior_replications_in_grey_on_the_same_gri
 # -------------------------------------------------------------------------------------
 
 
-def test_predictive_density_plots_counts_as_a_rootogram(ax: Axes) -> None:
-    """Three replications of four outcomes, whose shares of 0, 1 and 2 are worked by hand. The
-    interval at 95% of three equally weighted shares spans them all.
+def _find_regions(ax: Axes, label: str = 'Posterior predictive') -> list[PolyCollection]:
+    return [region for region in ax.collections if region.get_label() == label]
+
+
+def _assert_steps(
+    region: PolyCollection,
+    expected_ax: Axes,
+    counts: np.ndarray,  # (k,)
+    lower: np.ndarray,  # (k,)
+    upper: np.ndarray,  # (k,)
+) -> None:
+    """The region is one connected step per count, from its lower to its upper proportion."""
+    edges = np.column_stack([counts - 0.5, counts + 0.5]).ravel()  # (2k,)
+    expected = expected_ax.fill_between(edges, np.repeat(lower, 2), np.repeat(upper, 2))
+    (path,) = region.get_paths()
+    np.testing.assert_allclose(path.vertices, expected.get_paths()[0].vertices)
+
+
+def _find_shares(ax: Axes, label: str = 'Outcomes') -> LineCollection:
+    (lines,) = [lines for lines in ax.collections if lines.get_label() == label]
+    return lines
+
+
+def _read_shares(ax: Axes, label: str = 'Outcomes') -> np.ndarray:
+    """The (value, share) of each of the outcomes' lines."""
+    segments = _find_shares(ax, label).get_segments()
+    return np.array([[segment[:, 0].mean(), segment[0, 1]] for segment in segments])
+
+
+def test_predictive_density_plots_counts_as_a_rootogram(ax: Axes, expected_ax: Axes) -> None:
+    """Three replications of four outcomes, whose shares of 0, 1 and 2 are worked by hand. Both
+    intervals of three equally weighted shares span them all.
     """
     outcomes = np.array([0.0, 1.0, 1.0, 2.0])  # (n,)
     replications = np.array([[0, 0, 1, 2], [0, 1, 1, 2], [1, 1, 1, 2]], dtype=float)  # (s, n)
     plotting.predictive_density(ax, replications, outcomes)
-    points = _read_points(ax)
-    np.testing.assert_allclose(points['Posterior predictive'], [[0, 0.25], [1, 0.5], [2, 0.25]])
-    np.testing.assert_allclose(points['Outcomes'], [[0, 0.25], [1, 0.5], [2, 0.25]])
-    np.testing.assert_allclose(_read_intervals(ax), [[0, 0, 0.5], [1, 0.25, 0.75], [2, 0.25, 0.25]])
+    np.testing.assert_allclose(_read_shares(ax), [[0, 0.25], [1, 0.5], [2, 0.25]])
+    regions = _find_regions(ax)
+    assert len(regions) == 2
+    for region in regions:
+        _assert_steps(region, expected_ax, np.arange(3), [0, 0.25, 0.25], [0.5, 0.75, 0.25])
+    assert not _read_points(ax)
+
+
+def test_predictive_density_drops_the_steps_to_0_between_distant_counts(
+    ax: Axes, expected_ax: Axes
+) -> None:
+    """No outcome and no replication takes the counts from 1 to 6, so no step may bridge them."""
+    outcomes = np.array([0.0, 7.0])  # (n,)
+    plotting.predictive_density(ax, np.tile(outcomes, (3, 1)), outcomes)
+    shares = [0.5, 0, 0, 0.5]
+    _assert_steps(_find_regions(ax)[0], expected_ax, np.array([0, 1, 6, 7]), shares, shares)
 
 
 def test_predictive_density_marks_the_shares_outside_their_interval_in_red(ax: Axes) -> None:
@@ -488,44 +527,62 @@ def test_predictive_density_marks_the_shares_outside_their_interval_in_red(ax: A
     outcomes = np.array([0.0, 1.0, 1.0, 2.0])  # (n,)
     replications = np.tile([0.0, 1.0, 1.0, 3.0], (3, 1))  # (s, n)
     plotting.predictive_density(ax, replications, outcomes)
-    points = _read_points(ax)
-    posterior = points['Posterior predictive']
-    np.testing.assert_allclose(posterior, [[0, 0.25], [1, 0.5], [2, 0], [3, 0.25]])
-    np.testing.assert_allclose(points['Outcomes'], [[0, 0.25], [1, 0.5]])
-    np.testing.assert_allclose(points['Outside'], [[2, 0.25], [3, 0]])
-    (outside,) = [dots for dots in ax.collections if dots.get_label() == 'Outside']
-    assert same_color(outside.get_facecolor()[0], 'crimson')
+    np.testing.assert_allclose(_read_shares(ax), [[0, 0.25], [1, 0.5]])
+    np.testing.assert_allclose(_read_shares(ax, 'Outside'), [[2, 0.25], [3, 0]])
+    assert same_color(_find_shares(ax, 'Outside').get_edgecolor()[0, :3], 'crimson')
+
+
+def _measure_shares(
+    sample: np.ndarray,  # (s, n)
+    outcomes: np.ndarray,  # (n,)
+    replications: np.ndarray,  # (s, n)
+) -> tuple[np.ndarray, np.ndarray]:
+    """Every count from the smallest to the largest of the outcomes and the posterior's
+    replications, and its share in each of the sample's replications.
+    """
+    values = np.append(outcomes, replications)
+    counts = np.arange(values.min(), values.max() + 1)  # (k,)
+    return counts, np.mean(sample[..., None] == counts, axis=1)  # (k,), (s, k)
 
 
 @pytest.mark.parametrize('weights', [None, np.random.default_rng(46).exponential(size=40)])
-def test_predictive_density_plots_the_weighted_interval_of_each_counts_share_at_its_level(
-    ax: Axes, weights: np.ndarray | None
+def test_predictive_density_shades_the_weighted_intervals_of_each_counts_share(
+    ax: Axes, expected_ax: Axes, weights: np.ndarray | None
 ) -> None:
+    """The light region spans the interval at the `level`, and the dark one that at 50%."""
     replications, outcomes, _ = _build_counts()
-    plotting.predictive_density(ax, replications, outcomes, weights, level=0.5)
-    intervals = _read_intervals(ax)
-    shares = np.mean(replications[..., None] == intervals[:, 0], axis=1)  # (s, k)
-    lower, upper = summaries.measure_intervals(shares, 0.5, weights)  # (k,) each
-    np.testing.assert_allclose(intervals[:, 1:], np.column_stack([lower, upper]))
+    plotting.predictive_density(ax, replications, outcomes, weights, level=0.8)
+    counts, shares = _measure_shares(replications, outcomes, replications)
+    for region, level in zip(_find_regions(ax), [0.5, 0.8], strict=True):
+        intervals = summaries.measure_intervals(shares, level, weights)  # (k,) each
+        _assert_steps(region, expected_ax, counts, *intervals)
 
 
-def test_predictive_density_plots_the_prior_beside_the_posterior_of_each_count_if_given(
+def test_predictive_density_shades_the_counts_as_posterior_pairs_shades_its_regions(
+    ax: Axes,
+) -> None:
+    """Both plots show 95% light and 50% dark. The dark region lies on the light one, so the
+    opacity that shows is that of both.
+    """
+    plotting.predictive_density(ax, *_build_counts()[:2])
+    dark, light = [region.get_facecolor()[0, 3] for region in _find_regions(ax)]
+    assert light == pytest.approx(look.OUTER_ALPHA)
+    assert 1 - (1 - light) * (1 - dark) == pytest.approx(look.INNER_ALPHA)
+
+
+def test_predictive_density_plots_the_prior_of_each_count_behind_the_posterior_if_given(
     ax: Axes, expected_ax: Axes
 ) -> None:
-    """At one count, the two intervals would hide each other, so they sit on either side of it.
-    The prior's shares are those a rootogram of the prior alone would show.
+    """The prior shows its interval at the `level` alone, since its 50% interval would blend with
+    the posterior's regions into a third shade.
     """
     replications, outcomes, prior_replications = _build_counts()
     plotting.predictive_density(ax, replications, outcomes, prior_replications=prior_replications)
-    plotting.predictive_density(expected_ax, prior_replications, outcomes)
-    points = _read_points(ax)
-    posterior = points['Posterior predictive']  # (k, 2)
-    prior = points['Prior predictive']  # (k, 2)
-    counts = np.unique(np.append(outcomes, replications))  # (k,)
-    assert np.all(posterior[:, 0] < counts)
-    np.testing.assert_allclose(posterior[:, 0] + prior[:, 0], 2 * counts, atol=1e-12)
-    alone = dict(_read_points(expected_ax)['Posterior predictive'])
-    np.testing.assert_allclose(prior[:, 1], [alone.get(count, 0.0) for count in counts])
+    counts, shares = _measure_shares(prior_replications, outcomes, replications)
+    (prior,) = _find_regions(ax, 'Prior predictive')
+    _assert_steps(prior, expected_ax, counts, *summaries.measure_intervals(shares, 0.95))
+    assert ax.collections[0] is prior
+    assert all(region.get_zorder() == prior.get_zorder() for region in _find_regions(ax))
 
 
 def test_predictive_density_plots_the_shares_of_counts_on_a_square_root_axis(ax: Axes) -> None:
@@ -540,10 +597,23 @@ def test_predictive_density_plots_the_shares_of_counts_on_a_square_root_axis(ax:
     np.testing.assert_array_equal(ticks, np.round(ticks))
 
 
+def test_predictive_density_ticks_the_shares_of_rare_counts(ax: Axes) -> None:
+    """Ticks at a round step would leave the lower half of a square-root axis without any, which
+    holds the shares of most counts.
+    """
+    replications, outcomes, _ = _build_counts()
+    plotting.predictive_density(ax, replications, outcomes)
+    ax.set_ylim(0, 0.45)
+    ax.figure.draw_without_rendering()
+    np.testing.assert_allclose(_read_ticks_in_view(ax), [0, 0.01, 0.05, 0.1, 0.2, 0.4])
+    labels = [label.get_text() for label in ax.get_yticklabels()]
+    assert labels[:6] == ['0', '0.01', '0.05', '0.1', '0.2', '0.4']
+
+
 @pytest.mark.parametrize(
     ('largest', 'kind'),
     [
-        pytest.param(30, 'Share', id='up to 30 as a rootogram'),
+        pytest.param(30, 'Proportion', id='up to 30 as a rootogram'),
         pytest.param(31, 'Density', id='above 30 as densities'),
     ],
 )
@@ -582,9 +652,10 @@ def test_predictive_density_plots_equal_whole_outcomes_as_a_rootogram(
     """Equal outcomes have no spread to set the bandwidth of the densities."""
     noise = np.random.default_rng(47).integers(-3, 4, size=(40, outcomes.size))  # (s, n)
     plotting.predictive_density(ax, outcomes + noise, outcomes)
-    points = _read_points(ax)
-    dots = np.concatenate([points['Outcomes'], points['Outside']])  # (k, 2)
-    np.testing.assert_allclose(dots[dots[:, 1] > 0], [[outcomes[0], 1]])
+    shares = np.concatenate(
+        [_read_shares(ax), _read_shares(ax, 'Outside').reshape(-1, 2)]
+    )  # (k, 2)
+    np.testing.assert_allclose(shares[shares[:, 1] > 0], [[outcomes[0], 1]])
 
 
 @pytest.mark.parametrize(
@@ -628,11 +699,6 @@ def _read_violins(ax: Axes) -> dict[str, np.ndarray]:
     return {label: np.array(extents) for label, extents in violins.items()}
 
 
-def _read_observed_shares(ax: Axes) -> LineCollection:
-    (lines,) = [lines for lines in ax.collections if lines.get_label() == 'Outcomes']
-    return lines
-
-
 def test_predictive_density_plots_each_values_share_over_violins_of_the_replications_shares(
     ax: Axes,
 ) -> None:
@@ -646,10 +712,11 @@ def test_predictive_density_plots_each_values_share_over_violins_of_the_replicat
     violins = _read_violins(ax)['Posterior predictive']
     np.testing.assert_allclose(violins[:, :2].mean(axis=1), [0, 1], atol=1e-12)
     np.testing.assert_allclose(violins[:, 2:], [[0, 0.5], [0.5, 1]])
-    segments = _read_observed_shares(ax).get_segments()
+    segments = _find_shares(ax).get_segments()
     observed = [[segment[:, 0].mean(), segment[0, 1]] for segment in segments]
     np.testing.assert_allclose(observed, [[0, 0.25], [1, 0.75]])
     assert not ax.get_lines()
+    assert ax.get_ylabel() == 'Proportion'
 
 
 def test_predictive_density_plots_a_share_every_replication_holds_alike_as_a_flat_violin(
@@ -663,7 +730,7 @@ def test_predictive_density_plots_a_share_every_replication_holds_alike_as_a_fla
     plotting.predictive_density(ax, replications, outcomes)
     violins = _read_violins(ax)['Posterior predictive']
     np.testing.assert_allclose(violins[:, 2:], [[0, 0], [1, 1]])
-    observed = [segment[0, 1] for segment in _read_observed_shares(ax).get_segments()]
+    observed = [segment[0, 1] for segment in _find_shares(ax).get_segments()]
     np.testing.assert_allclose(observed, [0.25, 0.75])
 
 
@@ -724,7 +791,7 @@ def test_predictive_density_plots_the_outcomes_shares_as_heavy_as_its_densities(
     """A figure shows both forms side by side (e.g. an outcome and whether it is positive)."""
     replications, outcomes, _ = _build_binary()
     plotting.predictive_density(ax, replications, outcomes)
-    widths = _read_observed_shares(ax).get_linewidths()
+    widths = _find_shares(ax).get_linewidths()
     assert {float(width) for width in widths} == {look.LINE['linewidth']}
 
 
@@ -785,7 +852,7 @@ def test_predictive_density_plots_the_prior_shares_in_grey_beside_the_posteriors
     np.testing.assert_allclose(posterior[:, 2:], expected['Posterior predictive'][:, 2:])
     assert np.all(posterior[:, 1] < prior[:, 0])
     np.testing.assert_allclose(posterior[:, 0] + prior[:, 1], 2 * values, atol=1e-12)
-    lines = np.array(_read_observed_shares(ax).get_segments())  # (k, 2, 2)
+    lines = np.array(_find_shares(ax).get_segments())  # (k, 2, 2)
     assert np.all(lines[:, 0, 0] < posterior[:, 0])
     assert np.all(lines[:, 1, 0] > prior[:, 1])
     bodies = [body for body in ax.collections if body.get_label() == 'Prior predictive']
