@@ -115,22 +115,11 @@ Band = tuple[np.ndarray, np.ndarray, str | None, str]
 # lines and points of the scores and the draws
 GUIDE = {'linestyle': '--', 'color': 'gray', 'linewidth': 2, 'alpha': 0.5, 'zorder': 1}
 
-# the round steps between the ticks of a linear axis, each times a power of ten
-_ROUND_STEPS = [1, 2, 5, 10]
-
 # the number of points on the grid of a density (as in ArviZ's KDE)
 GRID_POINTS = 512
 
 # the corners of an Axes, as matplotlib names them
 Corner = Literal['upper left', 'upper right', 'lower left', 'lower right']
-
-# the anchor of each corner in Axes coordinates and the alignment of the box of scores to it
-_CORNERS = {
-    'upper left': (0.05, 0.95, 'left', 'top'),
-    'upper right': (0.95, 0.95, 'right', 'top'),
-    'lower left': (0.05, 0.05, 'left', 'bottom'),
-    'lower right': (0.95, 0.05, 'right', 'bottom'),
-}
 
 # =====================================================================================
 # font sizes
@@ -169,6 +158,10 @@ def _scale_font_size(size: float) -> float:
 # =====================================================================================
 # pieces of a plot
 # =====================================================================================
+
+# -------------------------------------------------------------------------------------
+# lines, points and areas
+# -------------------------------------------------------------------------------------
 
 
 def plot_lines(
@@ -250,7 +243,15 @@ def shade_gap(
     candidate's `color`. With `step='post'`, both are constant from one point of `x` to the next.
     """
     shade = np.mean([to_rgb(color), to_rgb(REFERENCE_COLOR)], axis=0)  # (3,)
-    ax.fill_between(x, candidate, reference, step=step, color=shade, alpha=OUTER_ALPHA, linewidth=0)
+    ax.fill_between(x, candidate, reference, step=step, color=shade, alpha=0.25, linewidth=0)
+
+
+# -------------------------------------------------------------------------------------
+# axes
+# -------------------------------------------------------------------------------------
+
+# the round steps between the ticks of a linear axis, each times a power of ten
+_ROUND_STEPS = [1, 2, 5, 10]
 
 
 def set_round_ticks(axis: Axis, integer: bool = False) -> None:
@@ -346,6 +347,11 @@ def _drop_repeated_labels(ax: Axes) -> None:
             right.set_ylabel('')
 
 
+# -------------------------------------------------------------------------------------
+# ECDF
+# -------------------------------------------------------------------------------------
+
+
 def plot_ecdf(
     ax: Axes,
     grid: np.ndarray,  # (g,)
@@ -373,6 +379,19 @@ def plot_ecdf(
     ax.plot((0, 1), uniform, **GUIDE)
     ax.set_xlim(-0.02, 1.02)
     style_axes(ax, 'Fractional Rank', ylabel)
+
+
+# -------------------------------------------------------------------------------------
+# box of scores
+# -------------------------------------------------------------------------------------
+
+# the anchor of each corner in Axes coordinates and the alignment of the box of scores to it
+_CORNERS = {
+    'upper left': (0.05, 0.95, 'left', 'top'),
+    'upper right': (0.95, 0.95, 'right', 'top'),
+    'lower left': (0.05, 0.05, 'left', 'bottom'),
+    'lower right': (0.95, 0.05, 'right', 'bottom'),
+}
 
 
 def annotate(ax: Axes, annotations: dict[str, float] | None, corner: Corner) -> None:
