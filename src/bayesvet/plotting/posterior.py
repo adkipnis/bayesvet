@@ -34,7 +34,8 @@ from bayesvet.utils import (
 _TRUTH_COLOR = 'dimgray'
 _TRUTH_LINE = {'linestyle': '--', 'color': _TRUTH_COLOR, 'linewidth': 2, 'zorder': 1}
 
-# extend the posterior's line by _REACH bandwidths on both sides, where its density is close to 0
+# extend the x-range by _REACH bandwidths beyond the posterior's draws on both sides, where its
+# density is close to 0
 _REACH = 3
 
 # cap the x-range at _CAP_SDS × the posterior SD on both sides
@@ -58,11 +59,11 @@ def posterior_density(
     shows the posterior contraction. If a `ground_truth` is provided, a vertical dashed line
     marks it. An absent parameter's Axes stays empty.
 
-    The posterior's line runs 3 bandwidths past the outermost draws, but stops at the prior's
-    outermost draw if that comes first. Without a `prior`, the line stops at the outermost draws.
+    Both lines run from the lowest to the highest draw of the posterior and the prior together.
+    Without a `prior`, the posterior's line stops at its own outermost draws.
 
-    The x-range spans the posterior's line, the ground truth and the prior's draws within 12
-    posterior SDs of the posterior mean. The y-range leaves room for the box above the highest
+    The x-range spans the posterior, the ground truth and the prior's draws within 12 posterior SDs
+    of the posterior mean. The y-range starts at 0 and leaves room for the box above the highest
     density.
     """
     absent = find_absent_in_draws(draws[None])[0]  # (p,)
@@ -80,76 +81,97 @@ def _plot_density(
     show_scores: bool,
 ) -> None:
     """Plots parameter j's posterior density over its prior's on the Axes."""
+    means, sds = summaries.measure_moments(draws[:, [j]], weights)  # (1,), (1,)
+    mean = float(means[0])
+    sd = float(sds[0])
+    lowest, highest = _find_support(j, draws, prior)
+    grid = _space_grid(lowest, highest, mean, sd)  # (g,)
     annotations = None
     if prior is not None:
-        _plot_prior(ax, prior[:, j], draws[:, j], weights)
+        start = max(float(prior[:, j].min()), mean - _CAP_SDS * sd)
+        end = min(float(prior[:, j].max()), mean + _CAP_SDS * sd)
+        style = {'color': look.PRIOR_COLOR, 'label': 'Prior'}
+        _plot_line(ax, grid, prior[:, j], None, start, end, style)
         _, prior_sds = summaries.measure_moments(prior[:, [j]])  # (1,)
         contraction = summaries.measure_contraction(draws[:, [j]], prior_sds**2, weights)  # (1,)
         annotations = {'contr.': float(contraction[0])}
     if not show_scores:
         annotations = None
-    start, end = _find_line_ends(j, draws, prior, weights)
-    grid = np.linspace(start, end, look.GRID_POINTS)  # (g,)
-    densities = compute_kde(draws[:, j], grid, weights)  # (g,)
-    ax.plot(grid, densities, color=look.POSTERIOR_COLOR, label='Posterior', **look.LINE)
+    start, end = _find_range(j, draws, prior, weights)
+    style = {'color': look.POSTERIOR_COLOR, 'label': 'Posterior'}
+    _plot_line(ax, grid, draws[:, j], weights, start, end, style)
     if ground_truth is not None:
         ax.axvline(ground_truth[j], **_TRUTH_LINE)
     # add room above the peak to the data limits
     peak = ax.dataLim.y1
-    ax.update_datalim([(grid[0], peak / _PEAK_SHARE)])
+    ax.update_datalim([(start, peak / _PEAK_SHARE)])
     look.style_axes(ax, 'Draw', 'Density')
     look.annotate(ax, annotations, 'upper left')
 
 
-def _plot_prior(
-    ax: Axes,
-    prior: np.ndarray,  # (s,)
-    draws: np.ndarray,  # (s,)
-    weights: np.ndarray | None,  # (s,)
-) -> None:
-    """Plots the prior's density over all its draws, but extends the x-range only to those within
-    the cap. This way, the prior still spans the whole cell if a wider posterior in the same column
-    stretches the shared x-axis.
+def _find_support(
+    j: int,
+    draws: np.ndarray,  # (s, p)
+    prior: np.ndarray | None,  # (s, p)
+) -> tuple[float, float]:
+    """Returns parameter j's lowest and highest draw of the posterior and the prior together, which
+    show how far its support reaches (e.g. to a correlation of 1).
+    """
+    values = draws[:, j]
+    if prior is not None:
+        values = np.concatenate([values, prior[:, j]])
+    return float(values.min()), float(values.max())
+
+
+def _space_grid(lowest: float, highest: float, mean: float, sd: float) -> np.ndarray:
+    """Returns the x-values of both lines from the lowest to the highest draw, given the mean and
+    the SD of the posterior.
 
     A wide prior can span thousands of posterior SDs, so an evenly spaced grid may have hardly any
     point near the posterior. Instead, we space the points evenly in the asinh of the posterior's
     z-scores, which is linear around 0 and logarithmic further out (on both sides). The points are
     thus dense around the posterior and sparse in the prior's tails.
     """
-    means, sds = summaries.measure_moments(draws[:, None], weights)  # (1,), (1,)
-    mean = float(means[0])
-    sd = float(sds[0])
-    ends = np.arcsinh((np.array([prior.min(), prior.max()]) - mean) / sd)
-    grid = mean + sd * np.sinh(np.linspace(ends[0], ends[1], look.GRID_POINTS))  # (g,)
-    densities = compute_kde(prior, grid)  # (g,)
-    # add the line as a bare artist, since `ax.plot` would extend the data limits to all its draws
-    ax.add_artist(Line2D(grid, densities, color=look.PRIOR_COLOR, label='Prior', **look.LINE))
-    lowest = max(float(prior.min()), mean - _CAP_SDS * sd)
-    highest = min(float(prior.max()), mean + _CAP_SDS * sd)
-    within_cap = (grid >= lowest) & (grid <= highest)  # (g,)
-    # a posterior beyond every prior draw leaves none of them within the cap
-    if within_cap.any():
-        ax.update_datalim([(lowest, 0.0), (highest, float(densities[within_cap].max()))])
+    ends = np.arcsinh((np.array([lowest, highest]) - mean) / sd)
+    return mean + sd * np.sinh(np.linspace(ends[0], ends[1], look.GRID_POINTS))  # (g,)
 
 
-def _find_line_ends(
+def _plot_line(
+    ax: Axes,
+    grid: np.ndarray,  # (g,)
+    values: np.ndarray,  # (s,)
+    weights: np.ndarray | None,  # (s,)
+    start: float,
+    end: float,
+    style: dict[str, str],
+) -> None:
+    """Plots the density of the values over the whole grid, but extends the data limits only to its
+    part from `start` to `end`. This way, the line still spans the whole cell if a wider posterior
+    in the same column stretches the shared x-axis.
+    """
+    densities = compute_kde(values, grid, weights)  # (g,)
+    # add the line as a bare artist, since `ax.plot` would extend the data limits to the whole grid
+    ax.add_artist(Line2D(grid, densities, **style, **look.LINE))
+    shown = (grid >= start) & (grid <= end)  # (g,)
+    # a posterior beyond every prior draw leaves none of the prior within the cap
+    if shown.any():
+        ax.update_datalim([(start, 0.0), (end, float(densities[shown].max()))])
+
+
+def _find_range(
     j: int,
     draws: np.ndarray,  # (s, p)
     prior: np.ndarray | None,  # (s, p)
     weights: np.ndarray | None,  # (s,)
 ) -> tuple[float, float]:
-    """Returns the x-values at which parameter j's posterior line starts and ends. The prior's draws
-    show the support, so the line stops at the outermost of them (e.g. at a correlation of 1). A
-    posterior beyond the prior still keeps all its draws on the line.
+    """Returns the x-values between which parameter j's posterior is shown. It gets _REACH
+    bandwidths beside its outermost draws to thin out, but only within the support.
     """
-    lowest = float(draws[:, j].min())
-    highest = float(draws[:, j].max())
-    if prior is None:
-        return lowest, highest
-    support_start = min(lowest, float(prior[:, j].min()))
-    support_end = max(highest, float(prior[:, j].max()))
+    lowest, highest = _find_support(j, draws, prior)
     reach = _REACH * measure_bandwidth(draws[:, j], weights)
-    return max(lowest - reach, support_start), min(highest + reach, support_end)
+    start = max(float(draws[:, j].min()) - reach, lowest)
+    end = min(float(draws[:, j].max()) + reach, highest)
+    return start, end
 
 
 # =====================================================================================
@@ -200,8 +222,8 @@ def posterior_pairs(
     it in the other cells. If `names` are provided (one per parameter, also for the absent ones),
     they replace the indices as labels.
 
-    Each parameter spans its posterior's line, widened to the ground truth. Thus, a wide prior
-    doesn't shrink the regions and points.
+    Each parameter spans its posterior, widened to the ground truth. Thus, a wide prior doesn't
+    shrink the regions and points.
     """
     if names is None:
         names = [str(j) for j in range(draws.shape[1])]
@@ -210,7 +232,7 @@ def posterior_pairs(
     grids = {}
     # fill the diagonal first, since it sets the limits of its row and its column
     for ax, j in zip(np.diag(axes), present):
-        low, high = _find_line_ends(j, draws, prior, weights)
+        low, high = _find_range(j, draws, prior, weights)
         grids[j] = np.linspace(low, high, _PAIR_POINTS)  # (g,)
         if ground_truth is not None:
             low = min(low, float(ground_truth[j]))

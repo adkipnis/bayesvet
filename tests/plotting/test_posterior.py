@@ -99,14 +99,9 @@ def test_posterior_density_resolves_a_wide_prior_around_the_posterior(ax: Axes) 
     assert np.count_nonzero(near) > 100
 
 
-def _measure_reach(draws: np.ndarray, weights: np.ndarray | None) -> float:
-    """3 bandwidths of the KDE of one parameter's draws, by Scott's rule on the effective number of
-    draws.
-    """
-    if weights is None:
-        weights = np.ones(draws.size)
-    effective = weights.sum() ** 2 / np.sum(weights**2)
-    return 3 * effective ** (-1 / 5) * float(np.sqrt(np.cov(draws, aweights=weights)))
+def _measure_reach(draws: np.ndarray) -> float:
+    """3 bandwidths of the KDE of one parameter's draws, by Scott's rule."""
+    return 3 * draws.size ** (-1 / 5) * draws.std(ddof=1)
 
 
 def _read_line_ends(ax: Axes) -> np.ndarray:
@@ -114,19 +109,18 @@ def _read_line_ends(ax: Axes) -> np.ndarray:
 
 
 @pytest.mark.parametrize('weights', DENSITY_WEIGHTS)
-def test_posterior_density_runs_the_line_3_bandwidths_past_the_draws_inside_the_prior(
+def test_posterior_density_plots_both_lines_at_the_same_x_values_across_all_draws(
     ax: Axes, weights: np.ndarray | None
 ) -> None:
-    """A line that stops at the outermost draws looks cut off where the posterior thins out."""
+    """A posterior's line that stops before its prior's looks cut off."""
     draws, prior = _build_density()
     plotting.posterior_density([ax], draws, prior, weights=weights)
-    reach = _measure_reach(draws[:, 0], weights)
-    np.testing.assert_allclose(_read_line_ends(ax), [draws.min() - reach, draws.max() + reach])
+    lines = _read_lines(ax)
+    np.testing.assert_array_equal(lines['Posterior'][:, 0], lines['Prior'][:, 0])
+    np.testing.assert_allclose(_read_line_ends(ax), [prior.min(), prior.max()])
 
 
-def test_posterior_density_ends_the_line_at_the_priors_outermost_draw_and_stays_high_there(
-    ax: Axes,
-) -> None:
+def test_posterior_density_stays_high_at_a_bound_that_the_priors_draws_show(ax: Axes) -> None:
     """The prior's draws show the support, so a scale near 0 gets no density below them and no dip
     at 0.
     """
@@ -135,8 +129,7 @@ def test_posterior_density_ends_the_line_at_the_priors_outermost_draw_and_stays_
     prior = np.abs(rng.normal(0.0, 5.0, size=(400, 1)))  # (s, p)
     plotting.posterior_density([ax], draws, prior)
     lowest = min(draws.min(), prior.min())
-    highest = draws.max() + _measure_reach(draws[:, 0], None)
-    np.testing.assert_allclose(_read_line_ends(ax), [lowest, highest])
+    np.testing.assert_allclose(_read_line_ends(ax), [lowest, prior.max()])
     heights = _read_lines(ax)['Posterior'][:, 1]  # (g,)
     assert heights[0] > 0.9 * heights.max()
 
@@ -149,13 +142,15 @@ def test_posterior_density_ends_the_line_at_the_outermost_draws_without_a_prior(
 
 
 def test_posterior_density_reaches_every_draw_of_a_posterior_beyond_the_prior(ax: Axes) -> None:
-    """A prior in conflict with the data may have no draw within the cap. The line still runs out
-    toward the prior, but it stops at the outermost draw on the far side.
+    """A prior in conflict with the data may have no draw within the cap. The x-range still leaves
+    room for the posterior to thin out toward the prior, but it stops at the outermost draw on the
+    far side.
     """
     draws, prior = _build_density()
     plotting.posterior_density([ax], draws, prior - 100)
-    reach = _measure_reach(draws[:, 0], None)
+    reach = _measure_reach(draws[:, 0])
     np.testing.assert_allclose(ax.dataLim.intervalx, [draws.min() - reach, draws.max()])
+    np.testing.assert_allclose(_read_line_ends(ax), [prior.min() - 100, draws.max()])
 
 
 def test_posterior_density_plots_the_posterior_in_dark_green_over_the_prior_in_gray_on_one_y_axis(
@@ -175,11 +170,14 @@ def test_posterior_density_plots_the_posterior_in_dark_green_over_the_prior_in_g
 def test_posterior_density_without_a_prior_plots_the_posterior_alone_without_a_box(
     ax: Axes,
 ) -> None:
-    """A real dataset may come without prior draws, and the contraction needs them."""
+    """A real dataset may come without prior draws, and the contraction needs them. The line ends
+    above 0 then, so the y-axis must still start at 0.
+    """
     draws, _ = _build_density()
     plotting.posterior_density([ax], draws)
     assert list(_read_lines(ax)) == ['Posterior']
     assert not ax.texts
+    assert ax.dataLim.y0 == 0.0
 
 
 @pytest.mark.parametrize('weights', DENSITY_WEIGHTS)
@@ -246,11 +244,11 @@ def _measure_heights(ax: Axes) -> tuple[float, float]:
     return (peak - low) / (high - low), bottom
 
 
-def test_posterior_density_keeps_a_spike_below_the_box_and_the_whole_prior_in_a_grid() -> None:
+def test_posterior_density_keeps_a_spike_below_the_box_and_both_whole_lines_in_a_grid() -> None:
     """A spike under a vague prior reaches the top of its cell, where the box would hide it. The
     spike's cell is filled first, so that a wider posterior filled after it cannot take back the
-    room above the spike. The spike's cap ends inside the wider posterior's x-range, where its
-    prior would end abruptly.
+    room above the spike. The spike's cap ends inside the wider posterior's x-range, where both
+    lines would end abruptly.
     """
     rng = np.random.default_rng(17)
     prior = rng.normal(0.0, 1.0, size=(400, 1))  # (s, p)
@@ -261,8 +259,8 @@ def test_posterior_density_keeps_a_spike_below_the_box_and_the_whole_prior_in_a_
     for ax in axes[:, 0]:
         peak, bottom = _measure_heights(ax)
         assert peak < bottom
-        ends = _read_lines(ax)['Prior'][[0, -1], 0]
-        np.testing.assert_allclose(ends, [prior.min(), prior.max()])
+        for points in _read_lines(ax).values():
+            np.testing.assert_allclose(points[[0, -1], 0], [prior.min(), prior.max()])
 
 
 # =====================================================================================
@@ -324,16 +322,20 @@ def test_posterior_pairs_without_scores_or_a_prior_leaves_out_the_box() -> None:
         assert not any(_find_density(ax).texts for ax in np.diag(axes))
 
 
-def test_posterior_pairs_spans_each_posteriors_line_widened_to_the_ground_truth() -> None:
+def test_posterior_pairs_spans_each_posterior_rather_than_its_prior() -> None:
     """The priors are up to 40 times wider than the posteriors and would shrink the pairs to dots.
-    A ground truth far from the posterior still shows, on either side.
+    A posterior gets 3 bandwidths beside its outermost draws to thin out, but only as far as either
+    has draws. A ground truth far from the posterior still shows, on either side.
     """
     draws, prior, ground_truth = _build_densities()
     ground_truth[1] = 1.0
     ground_truth[2] = -1.0
     axes = _plot_pairs(draws, prior, ground_truth)
     for j in range(3):
-        lowest, highest = _read_line_ends(_find_density(axes[j, j]))
+        reach = _measure_reach(draws[:, j])
+        both = np.concatenate([draws[:, j], prior[:, j]])
+        lowest = max(draws[:, j].min() - reach, both.min())
+        highest = min(draws[:, j].max() + reach, both.max())
         lowest = min(lowest, ground_truth[j])
         highest = max(highest, ground_truth[j])
         margin = 0.05 * (highest - lowest)
