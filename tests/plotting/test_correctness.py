@@ -756,6 +756,15 @@ def test_posterior_pairs_regions_reach_a_bound_at_which_the_draws_pile_up() -> N
     assert inner.vertices[:, 0].min() == pytest.approx(lowest)
 
 
+def test_posterior_pairs_plots_draws_with_tails_too_heavy_for_the_grid() -> None:
+    """The outermost draws stretch the grid until a single point holds more than 95% of the density,
+    so both regions start at the same height.
+    """
+    draws = np.random.default_rng(2).lognormal(0.0, 3.0, size=(4000, 2))  # (s, p)
+    axes = _plot_pairs(draws)
+    assert len(_find_regions(axes[1, 0]).get_paths()) == 2
+
+
 def test_posterior_pairs_fills_the_regions_below_the_diagonal_in_the_posteriors_green() -> None:
     """The inner region is the darker one."""
     axes = _plot_pairs(*_build_densities())
@@ -778,7 +787,8 @@ def test_posterior_pairs_plots_the_draws_above_the_diagonal_with_areas_proportio
     weights: np.ndarray | None,
 ) -> None:
     """The mean area is that of unweighted points, so that both cells carry as much green. The
-    points are rasterized, since 1,000 draws in each cell would bloat a PDF.
+    points stay vectors, since matplotlib holds an image of the whole figure for each rasterized
+    cell until a PDF is written (3 GB for 6 parameters).
     """
     draws, _, _ = _build_densities()
     axes = _plot_pairs(draws, weights=weights)
@@ -793,7 +803,7 @@ def test_posterior_pairs_plots_the_draws_above_the_diagonal_with_areas_proportio
             areas = np.broadcast_to(points.get_sizes(), 400)
             np.testing.assert_allclose(areas, shares * unweighted.get_sizes()[0])
             assert same_color(points.get_facecolor()[0, :3], 'darkgreen')
-            assert points.get_rasterized()
+            assert not points.get_rasterized()
 
 
 def test_posterior_pairs_marks_the_ground_truth_by_an_x_off_the_diagonal_and_a_line_on_it() -> None:
@@ -820,12 +830,6 @@ def test_posterior_pairs_marks_the_ground_truth_by_an_x_off_the_diagonal_and_a_l
             )
 
 
-def _read_outer_labels(axes: np.ndarray) -> tuple[list[list[str]], list[list[str]]]:
-    x_labels = [[ax.get_xlabel() for ax in row] for row in axes]
-    y_labels = [[ax.get_ylabel() for ax in row] for row in axes]
-    return x_labels, y_labels
-
-
 @pytest.mark.parametrize(
     'names, expected',
     [pytest.param(NAMES, NAMES, id='names'), pytest.param(None, ['0', '1', '2'], id='indices')],
@@ -836,7 +840,8 @@ def test_posterior_pairs_labels_the_left_column_and_the_bottom_row_only(
     """Inner labels would repeat the outer ones and take room from the cells."""
     axes = _plot_pairs(*_build_densities(), names=names)
     axes[0, 0].figure.draw_without_rendering()
-    x_labels, y_labels = _read_outer_labels(axes)
+    x_labels = [[ax.get_xlabel() for ax in row] for row in axes]
+    y_labels = [[ax.get_ylabel() for ax in row] for row in axes]
     assert x_labels == [['', '', ''], ['', '', ''], expected]
     assert y_labels == [[name, '', ''] for name in expected]
     for i, j in np.ndindex(axes.shape):
