@@ -282,65 +282,43 @@ importance-sampled candidate by its weights, without resampling it.
 ## Amendment 2026-12-29: pair plot, line ends, rootogram and the colors of marginals
 
 - **Decision:**
-  - In `plotting.posterior_density`, the posterior's line runs 3 bandwidths past the outermost
-    draws, but stops at the prior's outermost draw if that comes first. Without a `prior`, the line
+  - `plotting.posterior_density` runs the posterior's line 3 bandwidths past the outermost draws,
+    but stops it at the prior's outermost draw if that comes first. Without a `prior`, the line
     stops at the outermost draws.
   - `plotting.posterior_pairs` plots each pair of parameters of the posterior for a single dataset.
-    The diagonal shows the `posterior_density` of each parameter. The cells below the diagonal show
-    the regions that hold 50% and 95% of the density of each pair, and the cells above it show the
-    draws. The draws stay vectors in a PDF.
-  - For the regions, we use scipy's weighted KDE of the pair. We reflect the kernels at the ends of
-    both parameters' lines.
-  - Each parameter spans its posterior's line, widened to the ground truth.
-  - The densities on the diagonal are plotted on a twin `Axes`, which has a y-axis of its own.
-  - `plotting.pair_grid` lays out the grid of the pair plot. It takes the draws and returns one row
-    and one column per present parameter.
-  - `posterior_pairs` has no `_from_scores` variant (it visualizes the draws themselves).
-  - `plotting.predictive_density` plots counts up to 30 as a rootogram instead of violins. Each
-    count shows the outcomes' proportion as a black line over the central intervals of the
-    replications' proportions at the `level` (light) and at 50% (dark). A count that neither the
-    outcomes nor the replications take gets no line. The intervals of neighboring counts are
-    connected as steps. The proportions are on a square-root scale. A proportion outside the
-    posterior's interval at the `level` is marked red.
-  - The prior's interval at the `level` lies behind the posterior's. Its 50% interval is left out.
-  - Larger counts are plotted as densities, all with the bandwidth of the outcomes. If all outcomes
-    are equal, they are plotted as a rootogram instead.
-  - Outcomes of 0 and 1 keep their violins, also if a replication holds a larger count.
-  - The outcomes alone decide between the three plots of counts.
-  - `plotting.marginal` takes the `color` of the candidate (dark green by default). The reference is
-    gray. The area between their ECDFs is shaded in a light, grayish version of the candidate's
-    color.
+    The diagonal shows the `posterior_density` of each parameter. The cells below it show the
+    regions that hold 50% and 95% of the density of each pair (from scipy's weighted KDE), and the
+    cells above it show the draws (as vectors in a PDF). Each parameter spans its posterior's line,
+    widened to the ground truth.
+  - `plotting.pair_grid` lays out the grid of the pair plot, with one row and one column per present
+    parameter.
+  - `plotting.predictive_density` plots counts by the size of the outcomes alone. Outcomes of 0 and
+    1 keep their violins, and counts up to 30 get a rootogram. Larger counts get densities, all with
+    the bandwidth of the outcomes (or a rootogram if all outcomes are equal).
+  - The rootogram shows the outcomes' proportion of each count as a line over the central intervals
+    of the replications' proportions at the `level` and at 50%. The line is red if it falls outside
+    the interval at the `level`. The intervals are connected as steps, on a square-root scale.
+  - `plotting.marginal` takes the `color` of the candidate (dark green by default) and plots the
+    reference in gray.
 - **Why:**
-  - A line that stops at the outermost draws looks cut off where the posterior thins out.
-  - The prior's draws show the support. Thus, the line of a correlation never runs past 1. Without
-    a prior, nothing shows the support, and the line claims no density beyond the draws.
-  - The densities of single parameters don't show how the parameters depend on each other.
-  - For each rasterized cell, matplotlib holds an image of the whole figure until a PDF is written.
-    The PDF of 6 parameters thus took 3.4 GB of memory, against 0.3 GB with vectors.
-  - The regions show the shape of the dependence. The points show outliers and clusters that the
-    KDE smooths over.
-  - A parameter piled at a bound has a line that stays high there. With the same reflection, the
-    regions reach the bound too.
+  - A line that stops at the outermost draws looks cut off where the posterior thins out. The
+    prior's draws show how far the support reaches (e.g. to a correlation of 1), but without a
+    prior, nothing does.
+  - The regions show how two parameters depend on each other. The points show outliers and clusters
+    that the KDE smooths over.
   - A wide prior would shrink the regions and points to dots if each parameter spanned its prior.
-  - The y-axis of a cell belongs to the parameter of its row, but a density needs its own scale.
-  - An absent parameter would leave an empty row and column in a grid of all parameters.
-  - One violin per count becomes too thin to read once there are many counts.
-  - Säilynoja et al. (2025, https://arxiv.org/abs/2503.01509) recommend the rootogram for few
-    distinct counts and a KDE for many.
-  - The square-root scale keeps rare counts visible.
-  - Connected intervals show the shape of the distribution at a glance. bayesplot's rootogram
-    connects them too.
-  - The intervals have the shades of the regions in the pair plot. Thus, light reads as 95% and dark
-    as 50% in both plots.
-  - The prior's 50% interval would blend with the posterior's intervals into a third shade.
-  - The lines of more than 30 counts run together in a cell of `comparison`.
+  - Rasterized points took 3.4 GB of memory for the PDF of 6 parameters, against 0.3 GB with
+    vectors.
+  - One violin per count becomes too thin to read. Säilynoja et al. (2025,
+    https://arxiv.org/abs/2503.01509) recommend the rootogram for few distinct counts and a KDE for
+    many. The lines of more than 30 counts run together in a cell of `comparison`.
   - The outcomes are the same for every method. Thus, each method in a column gets the same plot.
-  - Under a vague prior, some replications hold nearly equal counts. With a bandwidth of its own,
-    such a replication spikes and flattens the other curves.
-  - Equal outcomes have no spread to set a bandwidth.
+  - With a bandwidth of its own, a replication of nearly equal counts spikes and flattens the other
+    curves.
+  - Connected intervals show the shape of the distribution at a glance (as in bayesplot), and the
+    square-root scale keeps rare counts visible.
   - Crimson marks an observed value outside its interval in the plots of prediction. Thus, the
     crimson shade of `marginal` read as a warning, also for a candidate in agreement.
-  - With a color of its own, a caller can tell the marginals of several methods apart.
 
 ## Amendment 2026-12-29: the maximum and the power of the PIT distance
 
