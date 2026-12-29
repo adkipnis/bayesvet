@@ -11,8 +11,10 @@ from collections.abc import Callable
 import numpy as np
 import pytest
 from matplotlib.axes import Axes
-from matplotlib.collections import PolyCollection
+from matplotlib.collections import PathCollection, PolyCollection
 from matplotlib.colors import same_color, to_hex
+from matplotlib.contour import QuadContourSet
+from matplotlib.path import Path
 
 from bayesvet import correctness, plotting, prediction, summaries, utils
 
@@ -467,11 +469,63 @@ def test_posterior_density_resolves_a_wide_prior_around_the_posterior(ax: Axes) 
     assert np.count_nonzero(near) > 100
 
 
-def test_posterior_density_spans_a_posterior_beyond_every_prior_draw(ax: Axes) -> None:
-    """A prior in conflict with the data may have no draw within the cap."""
+def _measure_reach(draws: np.ndarray, weights: np.ndarray | None) -> float:
+    """3 bandwidths of the KDE of one parameter's draws, by Scott's rule on the effective number of
+    draws.
+    """
+    if weights is None:
+        weights = np.ones(draws.size)
+    effective = weights.sum() ** 2 / np.sum(weights**2)
+    return 3 * effective ** (-1 / 5) * float(np.sqrt(np.cov(draws, aweights=weights)))
+
+
+def _read_line_ends(ax: Axes) -> np.ndarray:
+    return _read_lines(ax)['Posterior'][[0, -1], 0]
+
+
+@pytest.mark.parametrize('weights', DENSITY_WEIGHTS)
+def test_posterior_density_runs_the_line_3_bandwidths_past_the_draws_inside_the_prior(
+    ax: Axes, weights: np.ndarray | None
+) -> None:
+    """A line that stops at the outermost draws looks cut off where the posterior thins out."""
+    draws, prior = _build_density()
+    plotting.posterior_density([ax], draws, prior, weights=weights)
+    reach = _measure_reach(draws[:, 0], weights)
+    np.testing.assert_allclose(_read_line_ends(ax), [draws.min() - reach, draws.max() + reach])
+
+
+def test_posterior_density_ends_the_line_at_the_priors_outermost_draw_and_stays_high_there(
+    ax: Axes,
+) -> None:
+    """The prior's draws show the support, so a scale near 0 gets no density below them and no dip
+    at 0.
+    """
+    rng = np.random.default_rng(20)
+    draws = np.abs(rng.normal(0.0, 1.0, size=(400, 1)))  # (s, p)
+    prior = np.abs(rng.normal(0.0, 5.0, size=(400, 1)))  # (s, p)
+    plotting.posterior_density([ax], draws, prior)
+    lowest = min(draws.min(), prior.min())
+    highest = draws.max() + _measure_reach(draws[:, 0], None)
+    np.testing.assert_allclose(_read_line_ends(ax), [lowest, highest])
+    heights = _read_lines(ax)['Posterior'][:, 1]  # (g,)
+    assert heights[0] > 0.9 * heights.max()
+
+
+def test_posterior_density_ends_the_line_at_the_outermost_draws_without_a_prior(ax: Axes) -> None:
+    """Nothing shows the support, so the line claims no density beyond the draws."""
+    draws, _ = _build_density()
+    plotting.posterior_density([ax], draws)
+    np.testing.assert_allclose(_read_line_ends(ax), [draws.min(), draws.max()])
+
+
+def test_posterior_density_reaches_every_draw_of_a_posterior_beyond_the_prior(ax: Axes) -> None:
+    """A prior in conflict with the data may have no draw within the cap. The line still runs out
+    toward the prior, but it stops at the outermost draw on the far side.
+    """
     draws, prior = _build_density()
     plotting.posterior_density([ax], draws, prior - 100)
-    np.testing.assert_allclose(ax.dataLim.intervalx, [draws.min(), draws.max()])
+    reach = _measure_reach(draws[:, 0], None)
+    np.testing.assert_allclose(ax.dataLim.intervalx, [draws.min() - reach, draws.max()])
 
 
 def test_posterior_density_plots_the_posterior_in_dark_green_over_the_prior_in_grey_on_one_y_axis(
@@ -579,6 +633,250 @@ def test_posterior_density_keeps_a_spike_below_the_box_and_the_whole_prior_in_a_
         assert peak < bottom
         ends = _read_lines(ax)['Prior'][[0, -1], 0]
         np.testing.assert_allclose(ends, [prior.min(), prior.max()])
+
+
+# =====================================================================================
+# posterior pairs
+# =====================================================================================
+
+
+def _plot_pairs(draws: np.ndarray, *inputs: np.ndarray | None, **options: object) -> np.ndarray:
+    """The filled grid of a posterior's pairs."""
+    _, axes = plotting.pair_grid(draws)
+    plotting.posterior_pairs(axes, draws, *inputs, **options)
+    return axes
+
+
+def _find_density(ax: Axes) -> Axes:
+    """The Axes over a diagonal cell that holds its densities on a y-axis of their own."""
+    spec = ax.get_subplotspec()
+    (density,) = [
+        other for other in ax.figure.axes if other is not ax and other.get_subplotspec() == spec
+    ]
+    return density
+
+
+@pytest.mark.parametrize('weights', DENSITY_WEIGHTS)
+def test_posterior_pairs_shows_the_lines_and_the_box_of_posterior_density_on_the_diagonal(
+    create_axes: Callable[[int], list[Axes]], weights: np.ndarray | None
+) -> None:
+    """A reader finds each parameter's density plot again in the pair plot."""
+    draws, prior, ground_truth = _build_densities()
+    axes = _plot_pairs(draws, prior, ground_truth, weights)
+    expected_axes = create_axes(3)
+    plotting.posterior_density(expected_axes, draws, prior, ground_truth, weights)
+    for ax, expected in zip(np.diag(axes), expected_axes):
+        density = _find_density(ax)
+        lines = _read_lines(density)
+        assert list(lines) == ['Prior', 'Posterior']
+        for label, points in _read_lines(expected).items():
+            np.testing.assert_allclose(lines[label], points)
+        assert density.texts[0].get_text() == expected.texts[0].get_text()
+
+
+def test_posterior_pairs_scales_the_densities_to_a_cell_that_keeps_its_rows_y_axis() -> None:
+    """The row's ticks stand on the left column, so its cell on the diagonal must not show the
+    density's scale. The peak still ends below the box.
+    """
+    axes = _plot_pairs(*_build_densities())
+    axes[0, 0].figure.draw_without_rendering()
+    for ax in np.diag(axes):
+        np.testing.assert_allclose(ax.get_ylim(), ax.get_xlim())
+        peak, bottom = _measure_heights(_find_density(ax))
+        assert 0.7 < peak < bottom
+
+
+def test_posterior_pairs_without_scores_or_a_prior_leaves_out_the_box() -> None:
+    draws, prior, _ = _build_densities()
+    for axes in (_plot_pairs(draws), _plot_pairs(draws, prior, show_scores=False)):
+        assert not any(_find_density(ax).texts for ax in np.diag(axes))
+
+
+def test_posterior_pairs_spans_each_posteriors_line_widened_to_the_ground_truth() -> None:
+    """The priors are up to 40 times wider than the posteriors and would shrink the pairs to dots.
+    A ground truth far from the posterior still shows.
+    """
+    draws, prior, ground_truth = _build_densities()
+    ground_truth[1] = 1.0
+    axes = _plot_pairs(draws, prior, ground_truth)
+    for j in range(3):
+        lowest, highest = _read_line_ends(_find_density(axes[j, j]))
+        highest = max(highest, ground_truth[j])
+        margin = 0.05 * (highest - lowest)
+        for limits in (axes[2, j].get_xlim(), axes[0, j].get_xlim(), axes[j, 0].get_ylim()):
+            np.testing.assert_allclose(limits, [lowest - margin, highest + margin])
+
+
+def _find_regions(ax: Axes) -> QuadContourSet:
+    (regions,) = [found for found in ax.collections if isinstance(found, QuadContourSet)]
+    return regions
+
+
+def _measure_shares(ax: Axes, samples: np.ndarray) -> tuple[float, float]:
+    """The shares of the samples (samples, 2) that the inner region and both regions hold."""
+    inside = []
+    for path in _find_regions(ax).get_paths():
+        # a sample in a hole of the outer region lies inside two polygons
+        polygons = [Path(polygon).contains_points(samples) for polygon in path.to_polygons()]
+        inside += [np.sum(polygons, axis=0) % 2 == 1]
+    outer, inner = inside
+    return float(np.mean(inner)), float(np.mean(inner | outer))
+
+
+@pytest.mark.parametrize(
+    'scale', [pytest.param(1.0, id='unweighted'), pytest.param(1.5, id='weighted from a wider one')]
+)
+def test_posterior_pairs_regions_hold_50_and_95_percent_of_fresh_samples(scale: float) -> None:
+    """The draws come from a normal distribution `scale` times wider than the target, and their
+    importance weights make up for it. The KDE smooths the target, which widens both regions a bit.
+    """
+    rng = np.random.default_rng(21)
+    covariance = np.array([[1.0, 0.6], [0.6, 1.0]])
+    normals = rng.standard_normal((2000, 2))
+    draws = scale * normals @ np.linalg.cholesky(covariance).T  # (s, p)
+    weights = None
+    if scale != 1:
+        weights = np.exp((1 - scale**2) * np.sum(normals**2, axis=1) / 2)  # (s,)
+    axes = _plot_pairs(draws, weights=weights)
+    samples = rng.multivariate_normal(np.zeros(2), covariance, size=20_000)
+    shares = _measure_shares(axes[1, 0], samples)
+    np.testing.assert_allclose(shares, [0.5, 0.95], atol=0.05)
+
+
+def test_posterior_pairs_regions_reach_a_bound_at_which_the_draws_pile_up() -> None:
+    """The line on the diagonal stays high at the bound, so a region that shrinks away from it would
+    contradict the line.
+    """
+    rng = np.random.default_rng(22)
+    draws = np.column_stack([np.abs(rng.normal(size=1000)), rng.normal(size=1000)])  # (s, p)
+    prior = np.column_stack([np.abs(rng.normal(size=1000)), rng.normal(size=1000)]) * 5  # (s, p)
+    axes = _plot_pairs(draws, prior)
+    _, inner = _find_regions(axes[1, 0]).get_paths()
+    lowest = _read_line_ends(_find_density(axes[0, 0]))[0]
+    assert inner.vertices[:, 0].min() == pytest.approx(lowest)
+
+
+def test_posterior_pairs_fills_the_regions_below_the_diagonal_in_the_posteriors_green() -> None:
+    """The inner region is the darker one."""
+    axes = _plot_pairs(*_build_densities())
+    for i, j in np.ndindex(axes.shape):
+        filled = [found for found in axes[i, j].collections if isinstance(found, QuadContourSet)]
+        assert len(filled) == (i > j)
+    outer, inner = _find_regions(axes[2, 1]).get_facecolor()
+    assert same_color(outer[:3], 'darkgreen')
+    assert same_color(inner[:3], 'darkgreen')
+    assert outer[3] < inner[3]
+
+
+def _find_points(ax: Axes) -> list[PathCollection]:
+    """The point sets of a cell: the draws, then the ground truth."""
+    return [found for found in ax.collections if isinstance(found, PathCollection)]
+
+
+@pytest.mark.parametrize('weights', DENSITY_WEIGHTS)
+def test_posterior_pairs_plots_the_draws_above_the_diagonal_with_areas_proportional_to_the_weights(
+    weights: np.ndarray | None,
+) -> None:
+    """The mean area is that of unweighted points, so that both cells carry as much green. The
+    points are rasterized, since 1,000 draws in each cell would bloat a PDF.
+    """
+    draws, _, _ = _build_densities()
+    axes = _plot_pairs(draws, weights=weights)
+    unweighted_axes = _plot_pairs(draws)
+    shares = np.ones(400) if weights is None else weights / weights.mean()  # (s,)
+    for i, j in np.ndindex(axes.shape):
+        assert len(_find_points(axes[i, j])) == (i < j)
+        if i < j:
+            (points,) = _find_points(axes[i, j])
+            (unweighted,) = _find_points(unweighted_axes[i, j])
+            np.testing.assert_allclose(points.get_offsets(), draws[:, [j, i]])
+            areas = np.broadcast_to(points.get_sizes(), 400)
+            np.testing.assert_allclose(areas, shares * unweighted.get_sizes()[0])
+            assert same_color(points.get_facecolor()[0, :3], 'darkgreen')
+            assert points.get_rasterized()
+
+
+def test_posterior_pairs_marks_the_ground_truth_by_an_x_off_the_diagonal_and_a_line_on_it() -> None:
+    """The X shows whether the posterior holds both values jointly. Its white edge sets it off from
+    the regions and the points, on which it lies.
+    """
+    draws, prior, ground_truth = _build_densities()
+    axes = _plot_pairs(draws, prior, ground_truth)
+    for i, j in np.ndindex(axes.shape):
+        if i == j:
+            (guide,) = [
+                line
+                for line in _find_density(axes[j, j]).get_lines()
+                if line.get_label().startswith('_')
+            ]
+            np.testing.assert_allclose(guide.get_xdata(), ground_truth[j])
+        else:
+            marker = _find_points(axes[i, j])[-1]
+            np.testing.assert_allclose(marker.get_offsets(), [ground_truth[[j, i]]])
+            assert same_color(marker.get_facecolor()[0], 'black')
+            assert same_color(marker.get_edgecolor()[0], 'white')
+            assert marker.get_zorder() > max(
+                other.get_zorder() for other in axes[i, j].collections if other is not marker
+            )
+
+
+def _read_outer_labels(axes: np.ndarray) -> tuple[list[list[str]], list[list[str]]]:
+    x_labels = [[ax.get_xlabel() for ax in row] for row in axes]
+    y_labels = [[ax.get_ylabel() for ax in row] for row in axes]
+    return x_labels, y_labels
+
+
+@pytest.mark.parametrize(
+    'names, expected',
+    [pytest.param(NAMES, NAMES, id='names'), pytest.param(None, ['0', '1', '2'], id='indices')],
+)
+def test_posterior_pairs_labels_the_left_column_and_the_bottom_row_only(
+    names: list[str] | None, expected: list[str]
+) -> None:
+    """Inner labels would repeat the outer ones and take room from the cells."""
+    axes = _plot_pairs(*_build_densities(), names=names)
+    axes[0, 0].figure.draw_without_rendering()
+    x_labels, y_labels = _read_outer_labels(axes)
+    assert x_labels == [['', '', ''], ['', '', ''], expected]
+    assert y_labels == [[name, '', ''] for name in expected]
+    for i, j in np.ndindex(axes.shape):
+        ax = axes[i, j]
+        assert any(tick.get_visible() for tick in ax.get_xticklabels()) == (i == 2)
+        assert any(tick.get_visible() for tick in ax.get_yticklabels()) == (j == 0)
+
+
+def test_posterior_pairs_ticks_a_parameter_alike_on_its_row_and_its_column() -> None:
+    axes = _plot_pairs(*_build_densities())
+    for j in range(3):
+        np.testing.assert_allclose(axes[j, 0].get_yticks(), axes[2, j].get_xticks())
+
+
+@pytest.mark.parametrize(
+    'absent', [pytest.param(1, id='in the middle'), pytest.param(3, id='the last one')]
+)
+def test_posterior_pairs_plots_an_absent_parameter_as_if_it_were_left_out(
+    assert_same_plot: Callable[[Axes, Axes], None], absent: int
+) -> None:
+    """A padded dataset marks a parameter it lacks by NaN draws, and its prior and name may hold
+    anything.
+    """
+    draws, prior, ground_truth = _build_densities()
+    expected = _plot_pairs(draws, prior, ground_truth, names=NAMES)
+    padded_draws = np.insert(draws, absent, np.nan, axis=1)  # (s, p + 1)
+    padded_prior = np.insert(prior, absent, 1.0, axis=1)  # (s, p + 1)
+    padded_truth = np.insert(ground_truth, absent, np.nan)  # (p + 1,)
+    names = NAMES[:absent] + ['absent'] + NAMES[absent:]
+    axes = _plot_pairs(padded_draws, padded_prior, padded_truth, names=names)
+    assert axes.shape == expected.shape
+    for ax, expected_ax in zip(axes[0, 0].figure.axes, expected[0, 0].figure.axes, strict=True):
+        assert_same_plot(ax, expected_ax)
+
+
+def test_legend_names_the_posterior_and_the_prior_of_a_pair_grid_once() -> None:
+    axes = _plot_pairs(*_build_densities())
+    figure = axes[0, 0].figure
+    plotting.legend(figure)
+    assert [text.get_text() for text in figure.legends[0].get_texts()] == ['Prior', 'Posterior']
 
 
 # =====================================================================================
