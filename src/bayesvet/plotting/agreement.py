@@ -159,11 +159,13 @@ def marginal(
     reference: np.ndarray,  # (s', p)
     weights: np.ndarray | None = None,  # (s,), of the candidate's draws
     show_scores: bool = True,
+    color: str = look.POSTERIOR_COLOR,
 ) -> None:
     """Plots the ECDFs of each parameter's draws for a single dataset, one parameter per Axes. Both
     samples are standardized by the reference's mean and SD, so that the shaded area between their
     ECDFs is the candidate's W1. If `weights` are provided, the candidate's ECDF is weighted. The
-    score box shows the W1 and the PIT distance. An absent parameter's Axes stays empty.
+    candidate is plotted in the specified `color`. The score box shows the W1 and the PIT distance.
+    An absent parameter's Axes stays empty.
     """
     # the scores take a batch of one dataset
     batched_weights = None if weights is None else weights[None]  # (1, s)
@@ -173,7 +175,7 @@ def marginal(
     )  # (1, p)
     absent = find_absent_in_draws(reference[None])[0]  # (p,)
     for j in np.flatnonzero(~absent):
-        _plot_marginal(axes[j], candidate[:, j], reference[:, j], weights)
+        _plot_marginal(axes[j], candidate[:, j], reference[:, j], weights, color)
         annotations = {'W1': float(w1[0, j]), 'PIT Δ': float(pit_distance[0, j])}
         if not show_scores:
             annotations = None
@@ -185,6 +187,7 @@ def _plot_marginal(
     candidate: np.ndarray,  # (s,)
     reference: np.ndarray,  # (s',)
     weights: np.ndarray | None,  # (s,)
+    color: str,
 ) -> None:
     """Plots both ECDFs and the area between them, without the box of scores."""
     # read the draws in reference SDs from the reference's mean, so that the area between both
@@ -199,25 +202,23 @@ def _plot_marginal(
     reference_steps = normalize_weights(None, reference.shape)  # (s',)
     candidate_ecdf = _compute_ecdf(standardized_candidate, candidate_steps, grid)  # (s + s',)
     reference_ecdf = _compute_ecdf(standardized_reference, reference_steps, grid)  # (s + s',)
-    ax.fill_between(
-        grid, candidate_ecdf, reference_ecdf, step='post', color='crimson', **look.SHADE
-    )
-    # MetaBeta's colors of the marginals
+    look.shade_gap(ax, grid, candidate_ecdf, reference_ecdf, color, step='post')
     ax.ecdf(
         standardized_candidate,
         weights=candidate_steps,
-        color=look.POSTERIOR_COLOR,
+        color=color,
         label='Candidate',
         **look.LINE,
     )
     # dash the reference, so that the line of a candidate in agreement shows below it
     ax.ecdf(
         standardized_reference,
-        color='darkgoldenrod',
+        color=look.REFERENCE_COLOR,
         linestyle='--',
         label='Reference',
         **look.LINE,
     )
+    look.set_round_ticks(ax.yaxis)
     look.style_axes(ax, 'Standardized draw', 'ECDF over draws')
 
 
