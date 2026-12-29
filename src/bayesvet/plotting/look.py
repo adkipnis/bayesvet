@@ -8,6 +8,7 @@ contents:
 LINE                the line style of the scores and the draws
 POSTERIOR_COLOR     the color of a posterior and its predictive
 PRIOR_COLOR         the color of a prior and its predictive
+REFERENCE_COLOR     the color of a reference
 SHADE               the style of a shaded region
 OUTER_ALPHA         the opacity of the region that holds most of a distribution
 INNER_ALPHA         the opacity of the region that holds half of it
@@ -19,6 +20,7 @@ resolve_font_size   returns the font size of a part of a plot (the caller's or B
 plot_lines          plots each column against `x` as a line
 plot_steps          plots the ECDF of each column as steps
 plot_scatter        plots each column of `y` against that of `x` as points
+shade_gap           shades the area between a candidate and its reference
 style_axes          sets the grid, spines, margins, ticks and labels of the axes
 set_round_ticks     ticks a linear axis at a round step
 set_decimal_ticks   writes the ticks of a log scale as decimals
@@ -36,6 +38,7 @@ import numpy as np
 from matplotlib import rcParams, rcParamsDefault
 from matplotlib.axes import Axes
 from matplotlib.axis import Axis
+from matplotlib.colors import to_rgb
 from matplotlib.patches import BoxStyle
 from matplotlib.path import Path
 from matplotlib.ticker import (
@@ -93,6 +96,9 @@ LINE = {'linewidth': 3, 'alpha': 0.85}
 # the colors of a posterior (as in MetaBeta) and of its prior, also used for their predictives
 POSTERIOR_COLOR = 'darkgreen'
 PRIOR_COLOR = 'darkgrey'
+
+# the color of a reference posterior behind a candidate
+REFERENCE_COLOR = '#9c9c9c'
 
 # a shaded region (e.g. a band or an interval), light enough for the lines over it
 SHADE = {'alpha': 0.15, 'linewidth': 0}
@@ -231,6 +237,21 @@ def plot_scatter(
             label=label,
             rasterized=True,
         )
+
+
+def shade_gap(
+    ax: Axes,
+    x: np.ndarray,  # (g,)
+    candidate: np.ndarray,  # (g,)
+    reference: np.ndarray,  # (g,)
+    color: str,
+    step: Literal['post'] | None = None,
+) -> None:
+    """Shades the area between a candidate and its reference in a light, greyish version of the
+    candidate's `color`. With `step='post'`, both are constant from one point of `x` to the next.
+    """
+    shade = (np.array(to_rgb(color)) + np.array(to_rgb(REFERENCE_COLOR))) / 2  # (3,)
+    ax.fill_between(x, candidate, reference, step=step, color=shade, alpha=OUTER_ALPHA, linewidth=0)
 
 
 def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
