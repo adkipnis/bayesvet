@@ -795,10 +795,19 @@ def test_predictive_density_plots_the_outcomes_shares_as_heavy_as_its_densities(
     assert {float(width) for width in widths} == {look.LINE['linewidth']}
 
 
-def test_predictive_density_ticks_whole_number_outcomes_at_whole_numbers(ax: Axes) -> None:
-    """A wide cell would tick 0/1 outcomes at 0.5 too, a value no outcome takes."""
-    outcomes = np.array([0.0, 1.0, 1.0, 1.0])  # (n,)
-    replications = np.array([[0, 0, 1, 1], [0, 1, 1, 1], [1, 1, 1, 1]], dtype=float)  # (s, n)
+@pytest.mark.parametrize(
+    'largest',
+    [
+        pytest.param(1.0, id='both values, which a wide cell would also tick at 0.5'),
+        pytest.param(0.0, id='zeros alone, so that only one whole number is in view'),
+    ],
+)
+def test_predictive_density_ticks_whole_number_outcomes_at_whole_numbers(
+    ax: Axes, largest: float
+) -> None:
+    """No outcome takes a value between them."""
+    outcomes = np.array([0.0, 1.0, 1.0, 1.0]) * largest  # (n,)
+    replications = np.array([[0, 0, 1, 1], [0, 1, 1, 1], [1, 1, 1, 1]]) * largest  # (s, n)
     plotting.predictive_density(ax, replications, outcomes)
     ticks = ax.get_xticks()
     np.testing.assert_array_equal(ticks, np.round(ticks))
