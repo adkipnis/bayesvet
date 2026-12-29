@@ -55,7 +55,7 @@ def _read_problem_tails(references: Path, problem: str) -> list[dict[str, str | 
             continue
         scale = draws[:, column]  # (4s,)
         median, upper = np.quantile(np.log(scale), [0.5, 0.975])
-        rows += [
+        rows.append(
             {
                 'problem': problem,
                 'parameter': parameter,
@@ -64,7 +64,7 @@ def _read_problem_tails(references: Path, problem: str) -> list[dict[str, str | 
                 'cv_log_sd': _match_lognormal(scale),
                 'cv_log_sd_square': _match_lognormal(scale**2),
             }
-        ]
+        )
     return rows
 
 
