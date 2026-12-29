@@ -116,13 +116,13 @@ def test_pair_grid_aligns_the_names_of_the_rows() -> None:
 
 
 def test_pair_grid_has_the_cells_of_comparison() -> None:
-    """Both grids of one paper print their cells and fonts at the same size."""
+    """Both grids of one paper print their cells at the same size."""
     figure, axes = plotting.pair_grid(np.zeros((20, 2)))
-    expected_figure, expected_axes = plotting.comparison(METHODS, ['β', 'σ'])
-    np.testing.assert_allclose(figure.get_size_inches(), expected_figure.get_size_inches())
-    assert figure.dpi == expected_figure.dpi
-    cell = _measure_cell(figure, axes[0, 0])
-    assert cell[0] == pytest.approx(cell[1])
+    expected, _ = plotting.comparison(METHODS, ['β', 'σ'])
+    np.testing.assert_allclose(figure.get_size_inches(), expected.get_size_inches())
+    assert figure.dpi == expected.dpi
+    width, height = _measure_cell(figure, axes[0, 0])
+    assert width == pytest.approx(height)
 
 
 def test_legend_holds_each_label_of_the_grid_once() -> None:
