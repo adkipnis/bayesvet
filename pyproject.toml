@@ -1,6 +1,6 @@
 [project]
 name = "bayesvet"
-version = "0.8.0"
+version = "0.8.1"
 description = "Scores the draws of a Bayesian method against a reference posterior, the ground truth or observed outcomes"
 readme = "README.md"
 license = "Apache-2.0"
@@ -54,7 +54,8 @@ build-backend = "hatchling.build"
 packages = ["src/bayesvet"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/docs"]  # the ADRs and conventions are read on GitHub, not in the sdist
+# the docs, examples and experiments (with their large score tables) are read on GitHub
+include = ["/src", "/tests", "/CITATION.cff"]
 
 [tool.ruff]
 line-length = 100
