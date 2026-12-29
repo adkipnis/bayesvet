@@ -512,11 +512,14 @@ def test_predictive_density_plots_counts_as_a_rootogram(ax: Axes, expected_ax: A
 def test_predictive_density_drops_the_steps_to_0_between_distant_counts(
     ax: Axes, expected_ax: Axes
 ) -> None:
-    """No outcome and no replication takes the counts from 1 to 6, so no step may bridge them."""
+    """No outcome and no replication takes the counts from 1 to 6, so no step may bridge them, and
+    none of them gets a line of the outcomes.
+    """
     outcomes = np.array([0.0, 7.0])  # (n,)
     plotting.predictive_density(ax, np.tile(outcomes, (3, 1)), outcomes)
     shares = [0.5, 0, 0, 0.5]
     _assert_steps(_find_regions(ax)[0], expected_ax, np.array([0, 1, 6, 7]), shares, shares)
+    np.testing.assert_allclose(_read_shares(ax), [[0, 0.5], [7, 0.5]])
 
 
 def test_predictive_density_marks_the_shares_outside_their_interval_in_red(ax: Axes) -> None:
