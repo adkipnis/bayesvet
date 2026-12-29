@@ -9,8 +9,10 @@ LINE                the line style of the scores and the draws
 POSTERIOR_COLOR     the color of a posterior and its predictive
 PRIOR_COLOR         the color of a prior and its predictive
 SHADE               the style of a shaded region
+OUTER_ALPHA         the opacity of the region that holds most of a distribution
+INNER_ALPHA         the opacity of the region that holds half of it
 Band                the edges, label and color of a band
-GUIDE               the line style of an ideal method and of the ground truth
+GUIDE               the line style of an ideal method
 GRID_POINTS         the number of points on the grid of a density
 Corner              the corners in which the box of scores may sit
 resolve_font_size   returns the font size of a part of a plot (the caller's or BayesVet's)
@@ -95,12 +97,16 @@ PRIOR_COLOR = 'darkgrey'
 # a shaded region (e.g. a band or an interval), light enough for the lines over it
 SHADE = {'alpha': 0.15, 'linewidth': 0}
 
+# the opacity of two nested regions (e.g. those that hold 95% and 50% of a distribution)
+OUTER_ALPHA = 0.25
+INNER_ALPHA = 0.5
+
 # the lower edge, upper edge, label and color of a band
 # (each edge is (g,), and a label of None keeps the band out of the legend)
 Band = tuple[np.ndarray, np.ndarray, str | None, str]
 
-# the dashed lines of an ideal method (e.g. the diagonal of perfect coverage) and of the ground
-# truth, plotted below the lines and points of the scores and the draws
+# the dashed lines of an ideal method (e.g. the diagonal of perfect coverage), plotted below the
+# lines and points of the scores and the draws
 GUIDE = {'linestyle': '--', 'color': 'grey', 'linewidth': 2, 'alpha': 0.5, 'zorder': 1}
 
 # the ticks of a linear axis: at most 7, at a round step (1, 2 or 5 times a power of ten), also in
