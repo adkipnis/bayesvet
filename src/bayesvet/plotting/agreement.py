@@ -134,13 +134,13 @@ def w1_distance(
         # plot one permutation's scores, one per dataset and parameter like the distances
         null = comparison.null[0]  # (b, p)
         annotations = {
-            'W1': _average_medians(w1),
+            'W1 dist.': _average_medians(w1),
             'p-value': float(np.nanmean(comparison.p_value)),
         }
     else:
         w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
         null = nulls.random_split_null(agreement.w1_distance, reference, rng)  # (b, p)
-        annotations = {'W1': _average_medians(w1)}
+        annotations = {'W1 dist.': _average_medians(w1)}
     metric = 'Distance'  # the box names W1
     if not show_scores:
         annotations = None
@@ -176,7 +176,7 @@ def marginal(
     absent = find_absent_in_draws(reference[None])[0]  # (p,)
     for j in np.flatnonzero(~absent):
         _plot_marginal(axes[j], candidate[:, j], reference[:, j], weights, color)
-        annotations = {'W1': float(w1[0, j]), 'PIT Δ': float(pit_distance[0, j])}
+        annotations = {'W1 dist.': float(w1[0, j]), 'PIT dist.': float(pit_distance[0, j])}
         if not show_scores:
             annotations = None
         look.annotate(axes[j], annotations, 'lower right')

@@ -213,7 +213,7 @@ def test_w1_distance_plots_an_unweighted_candidate_beside_its_permutation_null(
     rng = np.random.default_rng(22)
     w1 = nulls.permutation_null(agreement.w1_distance, candidate, reference, rng)
     annotations = {
-        'W1': float(np.mean(np.median(w1.statistic, axis=0))),
+        'W1 dist.': float(np.mean(np.median(w1.statistic, axis=0))),
         'p-value': float(np.mean(w1.p_value)),
     }
     plotting.distance_from_scores(
@@ -242,7 +242,7 @@ def test_w1_distance_plots_a_weighted_candidate_beside_the_random_split_null(
     w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
     rng = np.random.default_rng(22)
     null = nulls.random_split_null(agreement.w1_distance, reference, rng)  # (b, p)
-    annotations = {'W1': float(np.mean(np.median(w1, axis=0)))}
+    annotations = {'W1 dist.': float(np.mean(np.median(w1, axis=0)))}
     plotting.distance_from_scores(
         expected_ax,
         w1,
@@ -394,7 +394,7 @@ def test_marginal_writes_the_scores_that_a_batch_gives_its_dataset_and_parameter
     w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
     pit_distance = agreement.pit_distance(candidate, reference, weights)  # (b, p)
     (box,) = ax.texts
-    assert box.get_text() == f'W1 = {w1[4, 1]:.3f}\nPIT Δ = {pit_distance[4, 1]:.3f}'
+    assert box.get_text() == f'W1 dist. = {w1[4, 1]:.3f}\nPIT dist. = {pit_distance[4, 1]:.3f}'
     x, y = box.get_position()
     assert x > 0.5
     assert y < 0.5
