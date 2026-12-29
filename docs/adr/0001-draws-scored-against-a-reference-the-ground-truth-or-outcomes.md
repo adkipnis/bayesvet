@@ -279,7 +279,7 @@ importance-sampled candidate by its weights, without resampling it.
     plot if they lie further out.
   - A KDE would smooth discrete outcomes into a false density.
 
-## Amendment 2026-12-29: pair plot and line ends
+## Amendment 2026-12-29: pair plot, line ends and rootogram
 
 - **Decision:**
   - In `plotting.posterior_density`, the posterior's line runs 3 bandwidths past the outermost
@@ -296,6 +296,11 @@ importance-sampled candidate by its weights, without resampling it.
   - `plotting.pair_grid` lays out the grid of the pair plot. It takes the draws and returns one row
     and one column per present parameter.
   - `posterior_pairs` has no `_from_scores` variant (it visualizes the draws themselves).
+  - `plotting.predictive_density` plots counts up to 30 as a rootogram instead of violins. Each
+    count shows the outcomes' share as a dot over the median and interval of the replications'
+    shares, on a square-root scale. A share outside the posterior's interval is marked red.
+  - Larger counts are plotted as densities, all with the bandwidth of the outcomes. The largest
+    outcome decides between the two plots. Binary outcomes keep their violins.
 - **Why:**
   - A line that stops at the outermost draws looks cut off where the posterior thins out.
   - The prior's draws show the support. Thus, the line of a correlation never runs past 1. Without
@@ -308,3 +313,11 @@ importance-sampled candidate by its weights, without resampling it.
   - A wide prior would shrink the regions and points to dots if each parameter spanned its prior.
   - The y-axis of a cell belongs to the parameter of its row, but a density needs its own scale.
   - An absent parameter would leave an empty row and column in a grid of all parameters.
+  - One violin per count becomes too thin to read once there are many counts.
+  - Säilynoja et al. (2025, https://arxiv.org/abs/2503.01509) recommend the rootogram for few
+    distinct counts and a KDE for many.
+  - The square-root scale keeps rare counts visible.
+  - The intervals of more than 30 counts run together in a cell of `comparison`.
+  - The outcomes are the same for every method. Thus, each method in a column gets the same plot.
+  - Under a vague prior, some replications hold nearly equal counts. With a bandwidth of its own,
+    such a replication spikes and flattens the other curves.
