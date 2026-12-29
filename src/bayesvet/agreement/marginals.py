@@ -16,7 +16,7 @@ experiments/pit-distance):
 - bias: location (tied with W1)
 - sigma ratio: spread
 - W1: bulk shape, tails, asymmetry and a stuck chain
-- probability integral transform (PIT) distance: a shift of a marginal with a very long tail (e.g. a
+- probability integral transform (PIT) distance: a shift of a marginal with a long tail (e.g. a
   poorly identified variance) or with separated modes
 Note that no marginal metric detects broken correlations or curved dependence.
 
