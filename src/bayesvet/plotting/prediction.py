@@ -193,8 +193,8 @@ _POSTERIOR = {'color': look.POSTERIOR_COLOR, 'label': 'Posterior predictive'}
 _OUTCOMES = {'color': 'black', 'label': 'Outcomes'}
 _OUTSIDE = {'color': 'crimson', 'label': 'Outside'}
 
-# extend the line of the outcomes' share on each side of its value (across both violins, but short of
-# the next count)
+# extend the line of the outcomes' share on each side of its value (across both violins, but short
+# of the next count)
 _OUTCOME_REACH = 0.4
 
 # the largest outcome of a rootogram (the lines of more counts would run together)
@@ -324,9 +324,10 @@ def _plot_rootogram(
     prior_replications: np.ndarray | None,  # (s, n)
     level: float,
 ) -> None:
-    """Plots the outcomes' share of each count as a bar over the central intervals of the
-    replications' shares at the `level` and at 50% (over that of the prior at the `level`, if
-    given). A share outside the posterior's interval at the `level` is marked red.
+    """Plots the outcomes' share of each count as a line over the central intervals of the
+    replications' shares at the `level` and at 50%. The line is red if it falls outside the interval
+    at the `level`. If `prior_replications` are provided, their interval at the `level` is plotted
+    in the background.
     """
     taken = np.unique(np.concatenate([outcomes, replications.ravel()]))
     # add the neighbors of each count, so that the steps drop to 0 where no count is taken
@@ -417,7 +418,6 @@ def _plot_shares(
     starts = values - _OUTCOME_REACH  # (k,)
     ends = values + _OUTCOME_REACH  # (k,)
     ax.hlines(shares, starts, ends, **_OUTCOMES, **look.LINE)
-    # only tick whole numbers
     look.set_round_ticks(ax.xaxis, integer=True)
     # give the y-axis the ticks that `style_axes` gives a linear x-axis (shares from 0 to 1 would
     # otherwise only tick at 0, 0.5 and 1)
@@ -502,10 +502,10 @@ def _measure_shares(
 
 
 def _find_outside(
-    observed: np.ndarray,  # (b,)
-    lower: np.ndarray,  # (b,)
-    upper: np.ndarray,  # (b,)
+    observed: np.ndarray,  # (b,) or (k,)
+    lower: np.ndarray,  # (b,) or (k,)
+    upper: np.ndarray,  # (b,) or (k,)
 ) -> np.ndarray:
     """Returns which observed values fall outside their interval."""
     # a value on its interval's edge counts as inside, as in prediction's coverage
-    return (observed < lower) | (observed > upper)  # (b,)
+    return (observed < lower) | (observed > upper)  # (b,) or (k,)
