@@ -314,7 +314,8 @@ def _plot_density(
         annotations = {'contr.': float(contraction[0])}
     if not show_scores:
         annotations = None
-    grid = np.linspace(*_find_line_ends(j, draws, prior, weights), look.GRID_POINTS)  # (g,)
+    start, end = _find_line_ends(j, draws, prior, weights)
+    grid = np.linspace(start, end, look.GRID_POINTS)  # (g,)
     densities = compute_kde(draws[:, j], grid, weights)  # (g,)
     ax.plot(grid, densities, color=look.POSTERIOR_COLOR, label='Posterior', **look.LINE)
     if ground_truth is not None:
@@ -324,26 +325,6 @@ def _plot_density(
     ax.update_datalim([(grid[0], peak / _PEAK_SHARE)])
     look.style_axes(ax, 'Draw', 'Density')
     look.annotate(ax, annotations, 'upper left')
-
-
-def _find_line_ends(
-    j: int,
-    draws: np.ndarray,  # (s, p)
-    prior: np.ndarray | None,  # (s, p)
-    weights: np.ndarray | None,  # (s,)
-) -> tuple[float, float]:
-    """Returns the lowest and the highest point of parameter j's posterior line. The prior's draws
-    show the support, so the line stops at the outermost of them (e.g. at a correlation of 1). A
-    posterior beyond the prior still keeps all its draws on the line.
-    """
-    lowest = float(draws[:, j].min())
-    highest = float(draws[:, j].max())
-    if prior is None:
-        return lowest, highest
-    reach = _REACH * measure_bandwidth(draws[:, j], weights)
-    low = max(lowest - reach, min(lowest, float(prior[:, j].min())))
-    high = min(highest + reach, max(highest, float(prior[:, j].max())))
-    return low, high
 
 
 def _plot_prior(
@@ -375,6 +356,26 @@ def _plot_prior(
     # a posterior beyond every prior draw leaves none of them within the cap
     if within_cap.any():
         ax.update_datalim([(lowest, 0.0), (highest, float(densities[within_cap].max()))])
+
+
+def _find_line_ends(
+    j: int,
+    draws: np.ndarray,  # (s, p)
+    prior: np.ndarray | None,  # (s, p)
+    weights: np.ndarray | None,  # (s,)
+) -> tuple[float, float]:
+    """Returns the x-values at which parameter j's posterior line starts and ends. The prior's draws
+    show the support, so the line stops at the outermost of them (e.g. at a correlation of 1). A
+    posterior beyond the prior still keeps all its draws on the line.
+    """
+    lowest = float(draws[:, j].min())
+    highest = float(draws[:, j].max())
+    if prior is None:
+        return lowest, highest
+    support_start = min(lowest, float(prior[:, j].min()))
+    support_end = max(highest, float(prior[:, j].max()))
+    reach = _REACH * measure_bandwidth(draws[:, j], weights)
+    return max(lowest - reach, support_start), min(highest + reach, support_end)
 
 
 # =====================================================================================
@@ -476,7 +477,7 @@ def _plot_regions(
     # add up the densities from the highest one down, until they hold the share of each region
     descending = np.sort(densities, axis=None)[::-1]  # (g²,)
     held = np.cumsum(descending) / descending.sum()  # (g²,)
-    outer, inner = [descending[np.searchsorted(held, share)] for share in _REGIONS]
+    outer, inner = descending[np.searchsorted(held, list(_REGIONS))]
     # under heavy tails, a single point may hold both shares, but `contourf` needs rising levels
     inner = max(inner, np.nextafter(outer, np.inf))
     colors = [to_rgba(look.POSTERIOR_COLOR, alpha) for alpha in _REGIONS.values()]
@@ -492,6 +493,5 @@ def _plot_points(
     areas = _POINT_AREA
     if weights is not None:
         areas = _POINT_AREA * weights / weights.mean()  # (s,)
-    # keep the points as vectors: for each rasterized cell, matplotlib holds an image of the whole
-    # figure until a PDF is written, which adds up to gigabytes in a grid of 6 parameters
+    # keep the points as vectors (rasterized, a PDF of 6 parameters takes gigabytes of memory)
     ax.scatter(pair[:, 0], pair[:, 1], s=areas, color=look.POSTERIOR_COLOR, **_POINTS)
