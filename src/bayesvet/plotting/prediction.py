@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import numpy as np
 from matplotlib.axes import Axes
-from matplotlib.ticker import MaxNLocator
 
 from bayesvet import correctness, prediction, summaries
 from bayesvet.plotting import look
@@ -186,16 +185,16 @@ def predictive_check(
 # predictive density
 # =====================================================================================
 
-# the colors and legend labels of the prior and posterior predictive
+# the colors and legend labels of the prior and posterior predictive and of the outcomes
 _PRIOR = {'color': look.PRIOR_COLOR, 'label': 'Prior predictive'}
 _POSTERIOR = {'color': look.POSTERIOR_COLOR, 'label': 'Posterior predictive'}
+_OUTCOMES = {'color': 'black', 'label': 'Outcomes'}
 
 # shift the posterior's shares to the left of their value and the prior's to the right, so that
 # neither hides the other
 _SHIFT = 0.2
 
-# the largest outcome of a rootogram (the intervals of more counts would run together). We read it
-# off the outcomes alone, so that every method in a column of `comparison` gets the same plot
+# the largest outcome of a rootogram (the intervals of more counts would run together)
 _LARGEST_COUNT = 30
 
 
@@ -214,10 +213,14 @@ def predictive_density(
 
     Counts up to 30 are plotted as a rootogram: the outcomes' share of each count as a dot over the
     median and interval of the replications' shares, on a square-root scale (Säilynoja et al., 2025,
-    fig. 19b). Larger counts are plotted as densities, all with the bandwidth of the outcomes.
+    fig. 19b). Larger counts are plotted as densities, all with the bandwidth of the outcomes (or as
+    a rootogram if all outcomes are equal, since they have no bandwidth then).
 
     For binary outcomes, we plot the outcomes' share of each value as a black line across violins of
     the replications' shares.
+
+    The outcomes alone decide between these plots of counts, so that every method in a column of
+    `comparison` gets the same one.
 
     Raises if an outcome is infinite or a present outcome's replication is NaN or infinite.
     """
@@ -231,10 +234,13 @@ def predictive_density(
     replications = replications[:, present]
     values = np.concatenate([outcomes, replications.ravel()])
     whole = np.all(values % 1 == 0)
+    counts = whole and np.all(values >= 0)
+    # equal outcomes have no spread to set the bandwidth of the densities
+    equal = whole and np.all(outcomes == outcomes[:1])
     # a KDE would smooth binary outcomes and small counts into a false density
-    if np.all((values == 0) | (values == 1)):
+    if counts and np.all(outcomes <= 1):
         _plot_shares(ax, replications, outcomes, weights, prior_replications)
-    elif whole and values.min() >= 0 and outcomes.max() <= _LARGEST_COUNT:
+    elif equal or (counts and outcomes.max() <= _LARGEST_COUNT):
         _plot_rootogram(ax, replications, outcomes, weights, prior_replications, level)
     else:
         # a replication of (nearly) equal counts would spike at a bandwidth of its own
@@ -265,7 +271,7 @@ def _plot_densities(
     if prior_replications is not None:
         _plot_envelope(ax, grid, prior_replications, None, level, bandwidth, **_PRIOR)
     _plot_envelope(ax, grid, replications, weights, level, bandwidth, **_POSTERIOR)
-    ax.plot(grid, compute_kde(outcomes, grid), color='black', label='Outcomes', **look.LINE)
+    ax.plot(grid, compute_kde(outcomes, grid), **_OUTCOMES, **look.LINE)
     look.style_axes(ax, 'Outcome', 'Density')
 
 
@@ -305,6 +311,10 @@ def _measure_envelope(
 # counts
 # -------------------------------------------------------------------------------------
 
+# the interval and median of the replications' shares
+_INTERVAL_STYLE = {'alpha': 0.4, 'linewidth': 2}
+_MEDIAN_STYLE = {'s': 30, 'linewidths': 0, 'zorder': 2}
+
 # plot the outcomes above the medians, and small enough that a median stays visible behind them
 _OUTCOME_STYLE = {'s': 18, 'linewidths': 0, 'zorder': 3}
 
@@ -325,28 +335,27 @@ def _plot_rootogram(
     positions = values  # (k,)
     if prior_replications is not None:
         positions = values - _SHIFT
-        _plot_intervals(ax, values, values + _SHIFT, prior_replications, None, level, **_PRIOR)
+        prior_shares = _measure_shares(prior_replications, values)  # (s, k)
+        _plot_intervals(ax, values + _SHIFT, prior_shares, None, level, **_PRIOR)
+    replicated = _measure_shares(replications, values)  # (s, k)
     lower, upper = _plot_intervals(
-        ax, values, positions, replications, weights, level, **_POSTERIOR
+        ax, positions, replicated, weights, level, **_POSTERIOR
     )  # (k,) each
-    shares = np.mean(outcomes[:, None] == values, axis=0)  # (k,)
+    shares = _measure_shares(outcomes, values)  # (k,)
     outside = _find_outside(shares, lower, upper)  # (k,)
-    ax.scatter(
-        values[~outside], shares[~outside], color='black', label='Outcomes', **_OUTCOME_STYLE
-    )
+    ax.scatter(values[~outside], shares[~outside], **_OUTCOMES, **_OUTCOME_STYLE)
     ax.scatter(values[outside], shares[outside], color='crimson', label='Outside', **_OUTCOME_STYLE)
     # keep the rare counts visible, but label the axis with the shares themselves
     ax.set_yscale('function', functions=(_take_root, _square))
-    ax.xaxis.set_major_locator(MaxNLocator(integer=True, **look.TICKS))
-    ax.yaxis.set_major_locator(MaxNLocator(**look.TICKS))
+    look.set_round_ticks(ax.xaxis, integer=True)
+    look.set_round_ticks(ax.yaxis)
     look.style_axes(ax, 'Outcome', 'Share')
 
 
 def _plot_intervals(
     ax: Axes,
-    values: np.ndarray,  # (k,)
     positions: np.ndarray,  # (k,)
-    replications: np.ndarray,  # (s, n)
+    shares: np.ndarray,  # (s, k)
     weights: np.ndarray | None,  # (s,)
     level: float,
     color: str,
@@ -355,12 +364,9 @@ def _plot_intervals(
     """Plots the median and interval of the replications' shares of each value at its position.
     Returns the lower and upper edges of the intervals.
     """
-    shares = np.stack(
-        [np.mean(replications == value, axis=1) for value in values], axis=1
-    )  # (s, k)
     median, lower, upper = _measure_envelope(shares, weights, level)  # (k,) each
-    ax.vlines(positions, lower, upper, color=color, alpha=0.4, linewidth=2)
-    ax.scatter(positions, median, s=30, color=color, linewidths=0, zorder=2, label=label)
+    ax.vlines(positions, lower, upper, color=color, **_INTERVAL_STYLE)
+    ax.scatter(positions, median, color=color, label=label, **_MEDIAN_STYLE)
     return lower, upper
 
 
@@ -401,25 +407,26 @@ def _plot_shares(
     positions = values  # (k,)
     if prior_replications is not None:
         positions = values - _SHIFT
-        _plot_violins(ax, values, values + _SHIFT, prior_replications, None, **_PRIOR)
-    _plot_violins(ax, values, positions, replications, weights, **_POSTERIOR)
-    shares = np.mean(outcomes[:, None] == values, axis=0)  # (k,)
+        prior_shares = _measure_shares(prior_replications, values)  # (s, k)
+        _plot_violins(ax, values + _SHIFT, prior_shares, None, **_PRIOR)
+    replicated = _measure_shares(replications, values)  # (s, k)
+    _plot_violins(ax, positions, replicated, weights, **_POSTERIOR)
+    shares = _measure_shares(outcomes, values)  # (k,)
     starts = values - _OUTCOME_REACH  # (k,)
     ends = values + _OUTCOME_REACH  # (k,)
-    ax.hlines(shares, starts, ends, color='black', label='Outcomes', **look.LINE)
+    ax.hlines(shares, starts, ends, **_OUTCOMES, **look.LINE)
     # only tick whole numbers
-    ax.xaxis.set_major_locator(MaxNLocator(integer=True, **look.TICKS))
+    look.set_round_ticks(ax.xaxis, integer=True)
     # give the y-axis the ticks that `style_axes` gives a linear x-axis (shares from 0 to 1 would
     # otherwise only tick at 0, 0.5 and 1)
-    ax.yaxis.set_major_locator(MaxNLocator(**look.TICKS))
+    look.set_round_ticks(ax.yaxis)
     look.style_axes(ax, 'Outcome', 'Share')
 
 
 def _plot_violins(
     ax: Axes,
-    values: np.ndarray,  # (k,)
     positions: np.ndarray,  # (k,)
-    replications: np.ndarray,  # (s, n)
+    shares: np.ndarray,  # (s, k)
     weights: np.ndarray | None,  # (s,)
     color: str,
     label: str,
@@ -427,10 +434,7 @@ def _plot_violins(
     """Plots one violin per value at its position, which shows how the share of the value varies
     across the replications.
     """
-    statistics = []
-    for value in values:
-        shares = np.mean(replications == value, axis=1)  # (s,)
-        statistics += [_measure_violin(shares, weights)]
+    statistics = [_measure_violin(column, weights) for column in shares.T]
     parts = ax.violin(statistics, positions, widths=_VIOLIN_WIDTH, showextrema=False)
     for body in parts['bodies']:
         body.set(facecolor=color, edgecolor=color, label=label, **_VIOLIN_STYLE)
@@ -482,6 +486,17 @@ def _pool_pit(
     is plotted as one line.
     """
     return prediction.pit(replications, outcomes, rng, weights).reshape(1, -1)  # (1, b · n)
+
+
+def _measure_shares(
+    samples: np.ndarray,  # (..., n)
+    values: np.ndarray,  # (k,)
+) -> np.ndarray:
+    """Returns the share of each value among the n outcomes of each sample."""
+    shares = np.empty((*samples.shape[:-1], values.size))
+    for index, value in enumerate(values):
+        shares[..., index] = np.mean(samples == value, axis=-1)
+    return shares  # (..., k)
 
 
 def _find_outside(
