@@ -435,6 +435,13 @@ def test_predictive_density_leaves_out_an_absent_outcome_with_its_replications(
     assert_same_plot(ax, expected_ax)
 
 
+def test_predictive_density_plots_nothing_for_a_dataset_without_outcomes(ax: Axes) -> None:
+    """A padded batch may hold such a dataset, whose cell stays empty."""
+    plotting.predictive_density(ax, np.zeros((40, 3)), np.full(3, np.nan))
+    assert not ax.get_lines()
+    assert all(not len(shares.get_paths()) for shares in ax.collections)
+
+
 def test_predictive_density_plots_the_prior_replications_in_grey_on_the_same_grid_if_given(
     ax: Axes,
     expected_ax: Axes,
@@ -460,13 +467,6 @@ def test_predictive_density_plots_the_prior_replications_in_grey_on_the_same_gri
 # -------------------------------------------------------------------------------------
 
 
-def _read_outcomes(ax: Axes) -> np.ndarray:
-    """The (count, share) of every outcome dot, whether inside or outside, ordered by count."""
-    points = _read_points(ax)
-    dots = np.concatenate([points['Outcomes'], points['Outside']])
-    return dots[np.argsort(dots[:, 0])]
-
-
 def test_predictive_density_plots_counts_as_a_rootogram(ax: Axes) -> None:
     """Three replications of four outcomes, whose shares of 0, 1 and 2 are worked by hand. The
     interval at 95% of three equally weighted shares spans them all.
@@ -480,27 +480,19 @@ def test_predictive_density_plots_counts_as_a_rootogram(ax: Axes) -> None:
     np.testing.assert_allclose(_read_intervals(ax), [[0, 0, 0.5], [1, 0.25, 0.75], [2, 0.25, 0.25]])
 
 
-def test_predictive_density_plots_a_count_that_never_occurs_at_a_share_of_0(ax: Axes) -> None:
-    """Only the outcomes take 2, and only the replications take 3."""
+def test_predictive_density_marks_the_shares_outside_their_interval_in_red(ax: Axes) -> None:
+    """The replications all hold one 0, two 1s and one 3. The outcomes match them at 0 and 1, but
+    only the outcomes take 2, and only the replications take 3. A count that never occurs has a
+    share of 0.
+    """
     outcomes = np.array([0.0, 1.0, 1.0, 2.0])  # (n,)
     replications = np.tile([0.0, 1.0, 1.0, 3.0], (3, 1))  # (s, n)
     plotting.predictive_density(ax, replications, outcomes)
     points = _read_points(ax)
     posterior = points['Posterior predictive']
     np.testing.assert_allclose(posterior, [[0, 0.25], [1, 0.5], [2, 0], [3, 0.25]])
-    np.testing.assert_allclose(_read_outcomes(ax), [[0, 0.25], [1, 0.5], [2, 0.25], [3, 0]])
-
-
-def test_predictive_density_marks_the_shares_outside_their_interval_in_red(ax: Axes) -> None:
-    """The replications all hold one 0, two 1s and one 3, which the outcomes only match at 0 and
-    1.
-    """
-    outcomes = np.array([0.0, 1.0, 1.0, 2.0])  # (n,)
-    replications = np.tile([0.0, 1.0, 1.0, 3.0], (3, 1))  # (s, n)
-    plotting.predictive_density(ax, replications, outcomes)
-    points = _read_points(ax)
-    np.testing.assert_allclose(points['Outcomes'][:, 0], [0, 1])
-    np.testing.assert_allclose(points['Outside'][:, 0], [2, 3])
+    np.testing.assert_allclose(points['Outcomes'], [[0, 0.25], [1, 0.5]])
+    np.testing.assert_allclose(points['Outside'], [[2, 0.25], [3, 0]])
     (outside,) = [dots for dots in ax.collections if dots.get_label() == 'Outside']
     assert same_color(outside.get_facecolor()[0], 'crimson')
 
@@ -529,7 +521,7 @@ def test_predictive_density_plots_the_prior_beside_the_posterior_of_each_count_i
     points = _read_points(ax)
     posterior = points['Posterior predictive']  # (k, 2)
     prior = points['Prior predictive']  # (k, 2)
-    counts = _read_outcomes(ax)[:, 0]  # (k,)
+    counts = np.unique(np.append(outcomes, replications))  # (k,)
     assert np.all(posterior[:, 0] < counts)
     np.testing.assert_allclose(posterior[:, 0] + prior[:, 0], 2 * counts, atol=1e-12)
     alone = dict(_read_points(expected_ax)['Posterior predictive'])
@@ -574,6 +566,25 @@ def test_predictive_density_plots_whole_numbers_below_0_as_densities(ax: Axes) -
     replications, outcomes, _ = _build_counts()
     plotting.predictive_density(ax, replications - 3, outcomes - 3)
     assert ax.get_ylabel() == 'Density'
+
+
+@pytest.mark.parametrize(
+    'outcomes',
+    [
+        pytest.param(np.full(20, 40.0), id='large counts'),
+        pytest.param(np.full(20, -1.0), id='whole numbers below 0'),
+        pytest.param(np.array([40.0]), id='a single outcome'),
+    ],
+)
+def test_predictive_density_plots_equal_whole_outcomes_as_a_rootogram(
+    ax: Axes, outcomes: np.ndarray
+) -> None:
+    """Equal outcomes have no spread to set the bandwidth of the densities."""
+    noise = np.random.default_rng(47).integers(-3, 4, size=(40, outcomes.size))  # (s, n)
+    plotting.predictive_density(ax, outcomes + noise, outcomes)
+    points = _read_points(ax)
+    dots = np.concatenate([points['Outcomes'], points['Outside']])  # (k, 2)
+    np.testing.assert_allclose(dots[dots[:, 1] > 0], [[outcomes[0], 1]])
 
 
 @pytest.mark.parametrize(
@@ -654,6 +665,21 @@ def test_predictive_density_plots_a_share_every_replication_holds_alike_as_a_fla
     np.testing.assert_allclose(violins[:, 2:], [[0, 0], [1, 1]])
     observed = [segment[0, 1] for segment in _read_observed_shares(ax).get_segments()]
     np.testing.assert_allclose(observed, [0.25, 0.75])
+
+
+def test_predictive_density_plots_outcomes_of_0_and_1_as_violins_whatever_count_is_replicated(
+    ax: Axes, expected_ax: Axes
+) -> None:
+    """Rare counts may all be 0 or 1. The outcomes alone decide, so that a method that replicates a
+    2 gets the same plot as the others of its column, with which it shares the y-axis.
+    """
+    replications, outcomes, _ = _build_binary()
+    plotting.predictive_density(expected_ax, replications, outcomes)
+    replications[0, 0] = 2.0
+    plotting.predictive_density(ax, replications, outcomes)
+    assert len(_read_violins(expected_ax)['Posterior predictive']) == 2
+    assert len(_read_violins(ax)['Posterior predictive']) == 3
+    assert ax.get_yscale() == expected_ax.get_yscale() == 'linear'
 
 
 @pytest.mark.parametrize('weights', [None, np.array([3.0, 1.0, 1.0, 2.0, 1.0, 2.0])])
