@@ -21,7 +21,7 @@ average_present          averages each dataset's scores over its present outcome
 compute_ecdf             computes the share of each column's values at or below each grid point
 measure_bandwidth        returns the bandwidth of a sample's density estimate
 compute_kde              estimates the weighted density of a sample at each grid point
-compute_pair_kde         estimates the weighted joint density of a pair on the grid of both
+compute_pair_kde         estimates the weighted density of a pair at each grid point
 """
 
 from __future__ import annotations
@@ -260,7 +260,9 @@ def measure_bandwidth(
     values: np.ndarray,  # (s,)
     weights: np.ndarray | None = None,  # (s,)
 ) -> float:
-    """Returns the SD of the kernels in the (weighted) KDE of the values, by Scott's rule."""
+    """Returns the SD of the kernels in the (weighted) kernel density estimate (KDE) of the values,
+    by Scott's rule.
+    """
     return float(np.sqrt(gaussian_kde(values, weights=weights).covariance[0, 0]))
 
 
@@ -270,7 +272,7 @@ def compute_kde(
     weights: np.ndarray | None = None,  # (s,)
     bandwidth: float | None = None,
 ) -> np.ndarray:
-    """Returns the weighted kernel density estimate (KDE) of the values at each grid point.
+    """Returns the weighted KDE of the values at each grid point.
     It reflects the kernels at each end of the range across `values` or `grid`,
     whichever lies further out. This way, a sample piled at a bound (e.g. a scale near 0)
     neither dips at that bound, nor does it have a tail beyond it.
@@ -289,15 +291,25 @@ def compute_kde(
     if bandwidth is None:
         densities = gaussian_kde(values, weights=normalized)(images)  # (3g,)
     else:
-        # give repeated values (e.g. counts) a single kernel
+        # sum the kernels here, since scipy only takes a bandwidth relative to the SD of the values
+        # (which is 0 if all are equal). Repeated values (e.g. counts) share a single kernel
         distinct, index = np.unique(values, return_inverse=True)  # (k,), (s,)
         shares = np.bincount(index, normalized)  # (k,)
-        # write out the normal density, since scipy's `norm.pdf` takes twice as long. As a single
-        # expression, it reuses the memory of its first array
-        kernels = np.exp(-0.5 * ((images[:, None] - distinct) / bandwidth) ** 2)  # (3g, k)
+        distances = (images[:, None] - distinct) / bandwidth  # (3g, k)
+        # write out the normal density, since scipy's `norm.pdf` takes twice as long
+        kernels = np.exp(-0.5 * distances**2)  # (3g, k)
         densities = kernels @ shares / (bandwidth * math.sqrt(2 * math.pi))  # (3g,)
     # fold the density back inside at the ends
     return densities.reshape(3, -1).sum(axis=0)  # (g,)
+
+
+def _mirror(
+    grid: np.ndarray,  # (g,)
+    lowest: float,
+    highest: float,
+) -> np.ndarray:
+    """Returns the grid, its mirror image across the lowest end and that across the highest."""
+    return np.concatenate([grid, 2 * lowest - grid, 2 * highest - grid])  # (3g,)
 
 
 def compute_pair_kde(
@@ -312,13 +324,13 @@ def compute_pair_kde(
     """
     kde = gaussian_kde(pair.T, weights=weights)
     x_reach, y_reach = _MIRROR_REACH * np.sqrt(np.diag(kde.covariance))
-    columns, x_images = _find_near_images(x, x_reach)
-    rows, y_images = _find_near_images(y, y_reach)
-    points = np.stack(np.meshgrid(x_images, y_images))  # (2, rows, columns)
-    images = kde(points.reshape(2, -1)).reshape(rows.size, columns.size)
+    x_index, x_images = _find_near_images(x, x_reach)  # (near_x,), (near_x,)
+    y_index, y_images = _find_near_images(y, y_reach)  # (near_y,), (near_y,)
+    points = np.stack(np.meshgrid(x_images, y_images))  # (2, near_y, near_x)
+    image_densities = kde(points.reshape(2, -1)).reshape(y_images.size, x_images.size)
     # fold the density back inside at the ends
     densities = np.zeros((y.size, x.size))
-    np.add.at(densities, np.ix_(rows, columns), images)
+    np.add.at(densities, np.ix_(y_index, x_index), image_densities)
     return densities  # (g, g)
 
 
@@ -326,20 +338,12 @@ def _find_near_images(
     grid: np.ndarray,  # (g,)
     reach: float,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Returns the points of the grid and of its mirror images that lie within `reach` of the grid:
-    the index of each in the grid, and its position.
+    """Returns the points of the grid and of its mirror images that lie within `reach` of the grid,
+    each as its index in the grid and its position.
     """
     lowest = grid[0]
     highest = grid[-1]
     images = _mirror(grid, lowest, highest)  # (3g,)
     near = np.flatnonzero((images >= lowest - reach) & (images <= highest + reach))
-    return near % grid.size, images[near]
-
-
-def _mirror(
-    grid: np.ndarray,  # (g,)
-    lowest: float,
-    highest: float,
-) -> np.ndarray:
-    """Returns the grid, its mirror image across the lowest end and that across the highest."""
-    return np.concatenate([grid, 2 * lowest - grid, 2 * highest - grid])  # (3g,)
+    index = near % grid.size  # each mirror image keeps the order of the grid
+    return index, images[near]  # (near,), (near,)
