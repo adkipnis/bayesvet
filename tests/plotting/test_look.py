@@ -337,16 +337,18 @@ def _read_mantissa(ticks: np.ndarray) -> float:
     [
         pytest.param(_plot_posterior_pit, id='posterior_pit_from_scores'),
         pytest.param(_plot_coverage, id='coverage_from_scores'),
+        pytest.param(_plot_posterior_density, id='posterior_density'),
         pytest.param(_plot_distance, id='distance_from_scores'),
-        pytest.param(_plot_marginal, id='marginal'),
         pytest.param(_plot_predictive_pit, id='predictive_pit_from_scores'),
         pytest.param(_plot_predictive_check, id='predictive_check_from_scores'),
+        pytest.param(_plot_predictive_density, id='predictive_density'),
     ],
 )
 def test_a_linear_y_axis_ticks_at_a_round_step_spaced_about_as_its_x_axis(ax: Axes, plot) -> None:
     """The grid's cells are about square, so the nearest of the steps 1, 2 and 5 times a power of
-    ten lies within a factor of √2.5 of the x-axis's spacing on screen. Recovery keeps its equal
-    axes and the location and scale plot its log scale.
+    ten lies within a factor of √2.5 of the x-axis's spacing on screen. Recovery instead keeps its
+    equal axes, the marginal keeps its steps of a fifth, and the location and scale plot keeps its
+    log scale.
     """
     ax.figure.set_size_inches(4, 4)
     plot(ax)
