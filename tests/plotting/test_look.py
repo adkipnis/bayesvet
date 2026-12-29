@@ -82,6 +82,15 @@ def _plot_posterior_density(ax: Axes, **options) -> None:
     plotting.posterior_density([ax], draws, prior, np.array([1.2]), **options)
 
 
+def _plot_posterior_pairs(ax: Axes) -> None:
+    """A grid of its own, which leaves the Axes given empty."""
+    rng = np.random.default_rng(7)
+    draws = rng.normal(size=(50, 2))  # (s, p)
+    prior = rng.normal(0.0, 2.0, size=(50, 2))  # (s, p)
+    _, axes = plotting.pair_grid(draws)
+    plotting.posterior_pairs(axes, draws, prior, np.array([1.2, 0.0]))
+
+
 def _plot_predictive_density(ax: Axes) -> None:
     """One dataset's outcomes over its replications and the prior's."""
     rng = np.random.default_rng(8)
@@ -328,16 +337,18 @@ def _read_mantissa(ticks: np.ndarray) -> float:
     [
         pytest.param(_plot_posterior_pit, id='posterior_pit_from_scores'),
         pytest.param(_plot_coverage, id='coverage_from_scores'),
+        pytest.param(_plot_posterior_density, id='posterior_density'),
         pytest.param(_plot_distance, id='distance_from_scores'),
-        pytest.param(_plot_marginal, id='marginal'),
         pytest.param(_plot_predictive_pit, id='predictive_pit_from_scores'),
         pytest.param(_plot_predictive_check, id='predictive_check_from_scores'),
+        pytest.param(_plot_predictive_density, id='predictive_density'),
     ],
 )
 def test_a_linear_y_axis_ticks_at_a_round_step_spaced_about_as_its_x_axis(ax: Axes, plot) -> None:
     """The grid's cells are about square, so the nearest of the steps 1, 2 and 5 times a power of
-    ten lies within a factor of √2.5 of the x-axis's spacing on screen. Recovery keeps its equal
-    axes and the location and scale plot its log scale.
+    ten lies within a factor of √2.5 of the x-axis's spacing on screen. Recovery instead keeps its
+    equal axes, the marginal keeps its steps of a fifth, and the location and scale plot keeps its
+    log scale.
     """
     ax.figure.set_size_inches(4, 4)
     plot(ax)
@@ -441,6 +452,7 @@ EVERY_PLOT = [
     pytest.param(_plot_predictive_check, BOX, id='predictive_check_from_scores'),
     pytest.param(_plot_marginal, {}, id='marginal'),
     pytest.param(_plot_posterior_density, {}, id='posterior_density'),
+    pytest.param(_plot_posterior_pairs, {}, id='posterior_pairs and pair_grid'),
     pytest.param(_plot_predictive_density, {}, id='predictive_density'),
     pytest.param(_plot_comparison, {}, id='comparison'),
     pytest.param(_plot_legend, {}, id='legend'),

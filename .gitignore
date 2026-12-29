@@ -24,3 +24,6 @@ experiments/ensemble/logs/
 # the tuning's tables of each round, while the rows of the out-of-fold picks are tracked
 experiments/tuning/*.parquet
 !experiments/tuning/out_of_fold.parquet
+
+# the score of every simulated pair, while the power read off them is tracked
+experiments/pit-distance/power-scores.parquet

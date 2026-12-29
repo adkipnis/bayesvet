@@ -278,3 +278,62 @@ importance-sampled candidate by its weights, without resampling it.
     ends of their own range, their density would be 0 beyond it. Thus, we reflect at the ends of the
     plot if they lie further out.
   - A KDE would smooth discrete outcomes into a false density.
+
+## Amendment 2026-12-29: pair plot, line ends, rootogram and the colors of marginals
+
+- **Decision:**
+  - `plotting.posterior_density` runs the lines of the posterior and the prior from the lowest to
+    the highest draw of both together. Without a `prior`, the posterior's line stops at its own
+    outermost draws.
+  - `plotting.posterior_pairs` plots each pair of parameters of the posterior for a single dataset.
+    The diagonal shows the `posterior_density` of each parameter. The cells below it show the
+    regions that hold 50% and 95% of the density of each pair (from scipy's weighted KDE), and the
+    cells above it show the draws (as vectors in a PDF). Each parameter spans its posterior, widened
+    to the ground truth.
+  - `plotting.pair_grid` lays out the grid of the pair plot, with one row and one column per present
+    parameter.
+  - `plotting.predictive_density` plots counts by the size of the outcomes alone. Outcomes of 0 and
+    1 keep their violins, and counts up to 30 get a rootogram. Larger counts get densities, all with
+    the bandwidth of the outcomes (or a rootogram if all outcomes are equal).
+  - The rootogram shows the outcomes' proportion of each count as a line over the central intervals
+    of the replications' proportions at the `level` and at 50%. The line is red if it falls outside
+    the interval at the `level`. The intervals are connected as steps, on a square-root scale.
+  - `plotting.marginal` takes the `color` of the candidate (dark green by default) and plots the
+    reference in gray.
+- **Why:**
+  - A posterior's line that stops before its prior's looks cut off. The prior's draws show how far
+    the support reaches (e.g. to a correlation of 1), but without a prior, nothing does.
+  - The regions show how two parameters depend on each other. The points show outliers and clusters
+    that the KDE smooths over.
+  - A wide prior would shrink the regions and points to dots if each parameter spanned its prior.
+  - Rasterized points took 3.4 GB of memory for the PDF of 6 parameters, against 0.3 GB with
+    vectors.
+  - One violin per count becomes too thin to read. Säilynoja et al. (2025,
+    https://arxiv.org/abs/2503.01509) recommend the rootogram for few distinct counts and a KDE for
+    many. The lines of more than 30 counts run together in a cell of `comparison`.
+  - The outcomes are the same for every method. Thus, each method in a column gets the same plot.
+  - With a bandwidth of its own, a replication of nearly equal counts spikes and flattens the other
+    curves.
+  - Connected intervals show the shape of the distribution at a glance (as in bayesplot), and the
+    square-root scale keeps rare counts visible.
+  - Crimson marks an observed value outside its interval in the plots of prediction. Thus, the
+    crimson shade of `marginal` read as a warning, also for a candidate in agreement.
+
+## Amendment 2026-12-29: the maximum and the power of the PIT distance
+
+- **Correction:** the PIT distance reaches 1/2 only if one sample lies entirely above the other.
+  Disjoint samples can score less (e.g. 1/4 if half of the candidate's draws lie below the reference
+  and half above it).
+- **Decision:** W1 stays the default for the shape of a marginal. Agreement's docstring now names
+  the PIT distance for a shift of a marginal with a long tail (e.g. a poorly identified variance) or
+  with separated modes.
+- **Why:**
+  - In the simulations of the
+    [`pit-distance`](../../experiments/pit-distance/pit-distance.ipynb) notebook, the PIT distance
+    detects such a shift more often than W1. A few extreme draws or the empty stretch between two
+    modes make W1 noisy, but they hold little of the probability.
+  - W1 detects a wrong spread, a missing tail or wrong weights of the modes more often, unless a
+    very long tail is too narrow or cut off.
+  - No SD in MixedBench's suite 1.1 has a tail that is long enough for the PIT distance to win, but
+    some variances do. Thus, the verdict of the forms experiment only covers posteriors with tails
+    like these.

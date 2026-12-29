@@ -1,8 +1,6 @@
 """plotting/correctness.py defines the plots for the correctness panel: the ranks of
-simulation-based calibration (SBC), their coverage, the estimates against the ground truth, and
-one posterior against its prior. Each plot scores the draws first, and its `_from_scores` variant
-visualizes the scores it is given. Exception: The posterior density has none, since it visualizes
-the draws themselves.
+simulation-based calibration (SBC), their coverage, and the estimates against the ground truth.
+Each plot scores the draws first, and its `_from_scores` variant visualizes the scores it is given.
 
 Each rank is the posterior probability integral transform (PIT) of the ground truth, and the plot
 of the ranks visualizes their empirical cumulative distribution function (ECDF).
@@ -15,33 +13,23 @@ coverage_from_scores        plots each parameter's coverage against the levels
 posterior_coverage          scores and plots each parameter's coverage at the reported levels
 recovery_from_scores        plots each parameter's estimates against its ground truth
 recovery                    scores and plots each parameter's means against its ground truth
-posterior_density           for a single dataset, plots each parameter's posterior over its prior
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 import numpy as np
 from matplotlib.axes import Axes
-from matplotlib.lines import Line2D
-from matplotlib.ticker import MaxNLocator
 
 from bayesvet import correctness, summaries
 from bayesvet.plotting import look
-from bayesvet.utils import (
-    compute_kde,
-    find_absent_in_draws,
-    find_absent_in_targets,
-    measure_batch_moments,
-)
+from bayesvet.utils import find_absent_in_targets, measure_batch_moments
 
 # =====================================================================================
 # simulation-based calibration
 # =====================================================================================
 
 # the default colors of the bands, one per distinct band label (unlabeled bands take the first)
-_BAND_COLORS = ['grey', 'steelblue']
+_BAND_COLORS = ['gray', 'steelblue']
 
 
 def posterior_pit_from_scores(
@@ -220,7 +208,7 @@ def recovery_from_scores(
     # (also across the cells of a shared column)
     ax.plot(ends, ends, **look.GUIDE)
     # give the y-axis the ticks that `style_axes` gives the x-axis, since both have the same limits
-    ax.yaxis.set_major_locator(MaxNLocator(**look.TICKS))
+    look.set_round_ticks(ax.yaxis)
     look.style_axes(ax, 'Ground Truth', 'Estimate')
     look.annotate(ax, annotations, corner)
 
@@ -247,98 +235,3 @@ def recovery(
     absent = find_absent_in_targets(ground_truth)  # (b, p)
     means = summaries.measure_mean(draws, weights, absent)  # (b, p)
     recovery_from_scores(ax, means, ground_truth, names, colors, annotations, standardize)
-
-
-# =====================================================================================
-# posterior density
-# =====================================================================================
-
-# cap the x-range at _CAP_SDS × the posterior SD on both sides
-# to keep the posterior visible under wide priors
-_CAP_SDS = 12
-
-# set the y-axis high enough that the mode of the posterior density reaches at most 80%
-_PEAK_SHARE = 0.8
-
-
-def posterior_density(
-    axes: Sequence[Axes],
-    draws: np.ndarray,  # (s, p)
-    prior: np.ndarray | None = None,  # (s, p)
-    ground_truth: np.ndarray | None = None,  # (p,)
-    weights: np.ndarray | None = None,  # (s,)
-    show_scores: bool = True,
-) -> None:
-    """Plots each parameter's posterior density for a single dataset, one parameter per Axes.
-    If `prior` draws are provided, the prior's density is plotted behind it, and the score box
-    shows the posterior contraction. If a `ground_truth` is provided, a vertical dashed line
-    marks it. An absent parameter's Axes stays empty.
-
-    The x-range spans the posterior's draws, the ground truth and the prior's draws within 12
-    posterior SDs of the posterior mean. The y-range leaves room for the box above the highest
-    density.
-    """
-    absent = find_absent_in_draws(draws[None])[0]  # (p,)
-    for j in np.flatnonzero(~absent):
-        _plot_density(axes[j], j, draws, prior, ground_truth, weights, show_scores)
-
-
-def _plot_density(
-    ax: Axes,
-    j: int,
-    draws: np.ndarray,  # (s, p)
-    prior: np.ndarray | None,  # (s, p)
-    ground_truth: np.ndarray | None,  # (p,)
-    weights: np.ndarray | None,  # (s,)
-    show_scores: bool,
-) -> None:
-    """Plots parameter j's posterior density over its prior's on the Axes."""
-    annotations = None
-    if prior is not None:
-        _plot_prior(ax, prior[:, j], draws[:, j], weights)
-        _, prior_sds = summaries.measure_moments(prior[:, [j]])  # (1,)
-        contraction = summaries.measure_contraction(draws[:, [j]], prior_sds**2, weights)  # (1,)
-        annotations = {'contr.': float(contraction[0])}
-    if not show_scores:
-        annotations = None
-    grid = np.linspace(draws[:, j].min(), draws[:, j].max(), look.GRID_POINTS)  # (g,)
-    densities = compute_kde(draws[:, j], grid, weights)  # (g,)
-    ax.plot(grid, densities, color=look.POSTERIOR_COLOR, label='Posterior', **look.LINE)
-    if ground_truth is not None:
-        ax.axvline(ground_truth[j], **look.GUIDE)
-    # add room above the peak to the data limits
-    peak = ax.dataLim.y1
-    ax.update_datalim([(grid[0], peak / _PEAK_SHARE)])
-    look.style_axes(ax, 'Draw', 'Density')
-    look.annotate(ax, annotations, 'upper left')
-
-
-def _plot_prior(
-    ax: Axes,
-    prior: np.ndarray,  # (s,)
-    draws: np.ndarray,  # (s,)
-    weights: np.ndarray | None,  # (s,)
-) -> None:
-    """Plots the prior's density over all its draws, but extends the x-range only to those within
-    the cap. This way, the prior still spans the whole cell if a wider posterior in the same column
-    stretches the shared x-axis.
-
-    A wide prior can span thousands of posterior SDs, so an evenly spaced grid may have hardly any
-    point near the posterior. Instead, we space the points evenly in the asinh of the posterior's
-    z-scores, which is linear around 0 and logarithmic further out (on both sides). The points are
-    thus dense around the posterior and sparse in the prior's tails.
-    """
-    means, sds = summaries.measure_moments(draws[:, None], weights)  # (1,), (1,)
-    mean = float(means[0])
-    sd = float(sds[0])
-    ends = np.arcsinh((np.array([prior.min(), prior.max()]) - mean) / sd)
-    grid = mean + sd * np.sinh(np.linspace(ends[0], ends[1], look.GRID_POINTS))  # (g,)
-    densities = compute_kde(prior, grid)  # (g,)
-    # add the line as a bare artist, since `ax.plot` would extend the data limits to all its draws
-    ax.add_artist(Line2D(grid, densities, color=look.PRIOR_COLOR, label='Prior', **look.LINE))
-    lowest = max(float(prior.min()), mean - _CAP_SDS * sd)
-    highest = min(float(prior.max()), mean + _CAP_SDS * sd)
-    within_cap = (grid >= lowest) & (grid <= highest)  # (g,)
-    # a posterior beyond every prior draw leaves none of them within the cap
-    if within_cap.any():
-        ax.update_datalim([(lowest, 0.0), (highest, float(densities[within_cap].max()))])

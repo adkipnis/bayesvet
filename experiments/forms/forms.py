@@ -353,7 +353,8 @@ def pit_distance(
     reference: np.ndarray,  # (s', p)
 ) -> np.ndarray:
     """Computes twice the area between the diagonal and the distribution function of the PITs of
-    the reference draws (0 for equal distributions, 1 for disjoint samples).
+    the reference draws (0 for equal distributions, 1 if one sample lies entirely above the
+    other).
     """
     pits = _compute_pits(candidate, reference)  # (s', p)
     p = reference.shape[1]

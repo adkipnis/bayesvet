@@ -8,18 +8,22 @@ contents:
 LINE                the line style of the scores and the draws
 POSTERIOR_COLOR     the color of a posterior and its predictive
 PRIOR_COLOR         the color of a prior and its predictive
+REFERENCE_COLOR     the color of a reference
 SHADE               the style of a shaded region
+OUTER_ALPHA         the opacity of the region that holds most of a distribution
+INNER_ALPHA         the opacity of the region that holds half of it
 Band                the edges, label and color of a band
-GUIDE               the line style of an ideal method and of the ground truth
-TICKS               the ticks of a linear x-axis
+GUIDE               the line style of an ideal method
 GRID_POINTS         the number of points on the grid of a density
 Corner              the corners in which the box of scores may sit
 resolve_font_size   returns the font size of a part of a plot (the caller's or BayesVet's)
 plot_lines          plots each column against `x` as a line
 plot_steps          plots the ECDF of each column as steps
 plot_scatter        plots each column of `y` against that of `x` as points
-style_axes          sets the grid, spines, margins, ticks and labels of the axes
+shade_gap           shades the area between a candidate and its reference
+set_round_ticks     ticks a linear axis at a round step
 set_decimal_ticks   writes the ticks of a log scale as decimals
+style_axes          sets the grid, spines, margins, ticks and labels of the axes
 plot_ecdf           plots each ECDF against the fractional ranks (optionally inside bands)
 annotate            writes the scores in a box in the specified corner
 """
@@ -34,6 +38,7 @@ import numpy as np
 from matplotlib import rcParams, rcParamsDefault
 from matplotlib.axes import Axes
 from matplotlib.axis import Axis
+from matplotlib.colors import to_rgb
 from matplotlib.patches import BoxStyle
 from matplotlib.path import Path
 from matplotlib.ticker import (
@@ -90,36 +95,31 @@ LINE = {'linewidth': 3, 'alpha': 0.85}
 
 # the colors of a posterior (as in MetaBeta) and of its prior, also used for their predictives
 POSTERIOR_COLOR = 'darkgreen'
-PRIOR_COLOR = 'darkgrey'
+PRIOR_COLOR = 'darkgray'
+
+# the color of a reference posterior (dashed over its candidate)
+REFERENCE_COLOR = '#9c9c9c'
 
 # a shaded region (e.g. a band or an interval), light enough for the lines over it
 SHADE = {'alpha': 0.15, 'linewidth': 0}
+
+# the opacity of two nested regions (e.g. those that hold 95% and 50% of a distribution)
+OUTER_ALPHA = 0.25
+INNER_ALPHA = 0.5
 
 # the lower edge, upper edge, label and color of a band
 # (each edge is (g,), and a label of None keeps the band out of the legend)
 Band = tuple[np.ndarray, np.ndarray, str | None, str]
 
-# the dashed lines of an ideal method (e.g. the diagonal of perfect coverage) and of the ground
-# truth, plotted below the lines and points of the scores and the draws
-GUIDE = {'linestyle': '--', 'color': 'grey', 'linewidth': 2, 'alpha': 0.5, 'zorder': 1}
-
-# the ticks of a linear x-axis: at most 7, at a round step (1, 2 or 5 times a power of ten), also in
-# a small cell (in which the automatic ticks thin out)
-TICKS = {'nbins': 6, 'steps': [1, 2, 5, 10]}
+# the dashed lines of an ideal method (e.g. the diagonal of perfect coverage), plotted below the
+# lines and points of the scores and the draws
+GUIDE = {'linestyle': '--', 'color': 'gray', 'linewidth': 2, 'alpha': 0.5, 'zorder': 1}
 
 # the number of points on the grid of a density (as in ArviZ's KDE)
 GRID_POINTS = 512
 
 # the corners of an Axes, as matplotlib names them
 Corner = Literal['upper left', 'upper right', 'lower left', 'lower right']
-
-# the anchor of each corner in Axes coordinates and the alignment of the box of scores to it
-_CORNERS = {
-    'upper left': (0.05, 0.95, 'left', 'top'),
-    'upper right': (0.95, 0.95, 'right', 'top'),
-    'lower left': (0.05, 0.05, 'left', 'bottom'),
-    'lower right': (0.95, 0.05, 'right', 'bottom'),
-}
 
 # =====================================================================================
 # font sizes
@@ -158,6 +158,10 @@ def _scale_font_size(size: float) -> float:
 # =====================================================================================
 # pieces of a plot
 # =====================================================================================
+
+# -------------------------------------------------------------------------------------
+# lines, points and areas
+# -------------------------------------------------------------------------------------
 
 
 def plot_lines(
@@ -227,6 +231,47 @@ def plot_scatter(
         )
 
 
+def shade_gap(
+    ax: Axes,
+    x: np.ndarray,  # (g,)
+    candidate: np.ndarray,  # (g,)
+    reference: np.ndarray,  # (g,)
+    color: str,
+    step: Literal['post'] | None = None,
+) -> None:
+    """Shades the area between a candidate and its reference in a light, grayish version of the
+    candidate's `color`. With `step='post'`, both are constant from one point of `x` to the next.
+    """
+    shade = np.mean([to_rgb(color), to_rgb(REFERENCE_COLOR)], axis=0)  # (3,)
+    ax.fill_between(x, candidate, reference, step=step, color=shade, alpha=0.25, linewidth=0)
+
+
+# -------------------------------------------------------------------------------------
+# axes
+# -------------------------------------------------------------------------------------
+
+# the round steps between the ticks of a linear axis, each times a power of ten
+_ROUND_STEPS = [1, 2, 5, 10]
+
+
+def set_round_ticks(axis: Axis, integer: bool = False) -> None:
+    """Ticks a linear axis at a round step (only at whole numbers with `integer=True`), as
+    `style_axes` ticks a linear x-axis.
+    """
+    # allow 7 ticks also in a small cell, in which the automatic ticks thin out (and a single tick
+    # if only one whole number is in view)
+    axis.set_major_locator(MaxNLocator(nbins=6, steps=_ROUND_STEPS, integer=integer, min_n_ticks=1))
+
+
+def set_decimal_ticks(axis: Axis, subs: tuple[float, ...] = (1, 2, 5)) -> None:
+    """Sets the ticks of a log scale to `subs` times each power of ten and writes them as decimals
+    (the default labels overlap if the axis only spans a decade or two).
+    """
+    axis.set_major_locator(LogLocator(subs=subs))
+    axis.set_major_formatter(StrMethodFormatter('{x:g}'))
+    axis.set_minor_formatter(NullFormatter())
+
+
 def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
     """Sets gridlines behind the data, hides the top and right spines, leaves a margin around the
     data and labels the axes. A linear x-axis ticks at a round step, and a linear y-axis about as
@@ -249,7 +294,7 @@ def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
     ax.tick_params(axis='y', labelsize=resolve_font_size('ytick.labelsize'))
     # only an axis without ticks of its own still has matplotlib's default locator
     if isinstance(ax.xaxis.get_major_locator(), AutoLocator):
-        ax.xaxis.set_major_locator(MaxNLocator(**TICKS))
+        set_round_ticks(ax.xaxis)
     if isinstance(ax.yaxis.get_major_locator(), AutoLocator):
         ax.yaxis.set_major_locator(_SquareGridLocator())
     _drop_repeated_labels(ax)
@@ -269,7 +314,7 @@ class _SquareGridLocator(Locator):
         share = min(self._measure_x_spacing(ax) / ax.bbox.height, 1 / 3)
         spacing = share * (high - low)  # in data units of the y-axis
         power = 10.0 ** math.floor(math.log10(spacing))
-        steps = [power, 2 * power, 5 * power, 10 * power]
+        steps = [factor * power for factor in _ROUND_STEPS]
         step = min(steps, key=lambda size: abs(math.log(size / spacing)))
         return np.arange(math.ceil(low / step), math.floor(high / step) + 1) * step
 
@@ -302,13 +347,9 @@ def _drop_repeated_labels(ax: Axes) -> None:
             right.set_ylabel('')
 
 
-def set_decimal_ticks(axis: Axis, subs: tuple[float, ...] = (1, 2, 5)) -> None:
-    """Sets the ticks of a log scale to `subs` times each power of ten and writes them as decimals
-    (the default labels overlap if the axis only spans a decade or two).
-    """
-    axis.set_major_locator(LogLocator(subs=subs))
-    axis.set_major_formatter(StrMethodFormatter('{x:g}'))
-    axis.set_minor_formatter(NullFormatter())
+# -------------------------------------------------------------------------------------
+# ECDF
+# -------------------------------------------------------------------------------------
 
 
 def plot_ecdf(
@@ -338,6 +379,19 @@ def plot_ecdf(
     ax.plot((0, 1), uniform, **GUIDE)
     ax.set_xlim(-0.02, 1.02)
     style_axes(ax, 'Fractional Rank', ylabel)
+
+
+# -------------------------------------------------------------------------------------
+# box of scores
+# -------------------------------------------------------------------------------------
+
+# the anchor of each corner in Axes coordinates and the alignment of the box of scores to it
+_CORNERS = {
+    'upper left': (0.05, 0.95, 'left', 'top'),
+    'upper right': (0.95, 0.95, 'right', 'top'),
+    'lower left': (0.05, 0.05, 'left', 'bottom'),
+    'lower right': (0.95, 0.05, 'right', 'bottom'),
+}
 
 
 def annotate(ax: Axes, annotations: dict[str, float] | None, corner: Corner) -> None:

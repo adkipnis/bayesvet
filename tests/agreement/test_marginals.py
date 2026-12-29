@@ -173,9 +173,9 @@ def test_chunks_of_pairs_give_the_w1_of_one_chunk(monkeypatch, weighted: bool) -
 # =====================================================================================
 
 
-# worked by hand: a reference draw's PIT is the share of the candidate's draws below it,
-# a tie counting half, and the distance is the area between the PITs' distribution
-# function and the diagonal
+# worked by hand in the direction of the code, which only matters for ties: a reference draw's PIT
+# is the share of the candidate's draws below it, a tie counting half, and the distance is the area
+# between the PITs' distribution function and the diagonal
 WORKED_PIT_DISTANCES = [
     pytest.param(
         [1.0, 2.0, 3.0, 4.0], [2.0, 5.0], 13 / 64, id='a tie: PITs 3/8 and 1, area 9/128 + 17/128'
@@ -191,6 +191,9 @@ WORKED_PIT_DISTANCES = [
     ),
     pytest.param(
         [2.0, 3.0], [0.0, 1.0], 1 / 2, id='disjoint, the reference below: PITs 0, area 1/2'
+    ),
+    pytest.param(
+        [0.0, 3.0], [1.0, 2.0], 1 / 4, id='disjoint, the reference between: PITs 1/2, area 1/4'
     ),
     pytest.param(
         [1.0, 2.0, 3.0, 4.0], [2.0], 17 / 64, id='one reference draw: PIT 3/8, area 9/128 + 25/128'

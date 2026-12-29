@@ -1,5 +1,5 @@
-"""The seams of the layout: the grid that `comparison` returns and the legend that `legend`
-adds below or beside it.
+"""The seams of the layout: the grids that `comparison` and `pair_grid` return and the legend that
+`legend` adds below or beside them.
 """
 
 from __future__ import annotations
@@ -83,6 +83,46 @@ def test_a_filled_grid_keeps_the_y_labels_of_a_row_that_differ() -> None:
     plotting.recovery_from_scores(axes[0, 0], ground_truth, ground_truth)
     plotting.location_scale_from_scores(axes[0, 1], ground_truth, np.exp(ground_truth))
     assert [ax.get_ylabel() for ax in axes[0]] == ['Estimate', 'Sigma Ratio']
+
+
+def test_pair_grid_gives_each_present_parameter_one_row_and_one_column() -> None:
+    """An absent parameter would leave an empty row and column in a grid of all parameters."""
+    draws = np.random.default_rng(2).normal(size=(20, 4))  # (s, p)
+    draws[:, 1] = np.nan
+    figure, axes = plotting.pair_grid(draws)
+    assert axes.shape == (3, 3)
+    assert figure.axes == list(axes.flat)
+
+
+def test_pair_grid_shares_the_x_axis_of_a_column_and_the_y_axis_of_a_row() -> None:
+    """Each column shows one parameter on its x-axis, and each row shows one on its y-axis."""
+    _, axes = plotting.pair_grid(np.zeros((20, 2)))
+    axes[0, 1].set_xlim(0, 3)
+    axes[0, 1].set_ylim(0, 5)
+    assert axes[1, 1].get_xlim() == (0, 3)
+    assert axes[0, 0].get_ylim() == (0, 5)
+    assert axes[0, 0].get_xlim() != (0, 3)
+    assert axes[1, 1].get_ylim() != (0, 5)
+
+
+def test_pair_grid_aligns_the_names_of_the_rows() -> None:
+    """Each name would otherwise stand as far left as the tick labels of its row are wide."""
+    draws = np.random.default_rng(3).normal(size=(20, 2)) * [1, 1000]  # (s, p)
+    figure, axes = plotting.pair_grid(draws)
+    plotting.posterior_pairs(axes, draws)
+    figure.draw_without_rendering()
+    edges = [ax.yaxis.label.get_window_extent().x1 for ax in axes[:, 0]]
+    assert edges[0] == pytest.approx(edges[1])
+
+
+def test_pair_grid_has_the_cells_of_comparison() -> None:
+    """Both grids of one paper print their cells at the same size."""
+    figure, axes = plotting.pair_grid(np.zeros((20, 2)))
+    expected, _ = plotting.comparison(METHODS, ['β', 'σ'])
+    np.testing.assert_allclose(figure.get_size_inches(), expected.get_size_inches())
+    assert figure.dpi == expected.dpi
+    width, height = _measure_cell(figure, axes[0, 0])
+    assert width == pytest.approx(height)
 
 
 def test_legend_holds_each_label_of_the_grid_once() -> None:

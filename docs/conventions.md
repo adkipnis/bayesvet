@@ -300,8 +300,8 @@ Markdown meets the same bar as code: simple, read top to bottom.
   spelled out at first use.
 - **Scope:** only what the figures and the decision need; implementation details, fixed bugs and
   caveats that leave the result unchanged belong in the code or the issue.
-- **Sentences:** short and plain, one per line, `<br>` between them in a paragraph.
-- **Bullets:** a bold label and one fact; a second fact is a second bullet, never a `<br>`.
+- **Sentences:** short and plain, one per line of the source, without a `<br>` between them.
+- **Bullets:** a bold label and one fact; a second fact is a second bullet.
 - **Summaries:** a result's verdict and its reason, without the numbers its table or figure
   shows, which the conclusion's table carries.
 <!-- end of shared conventions -->
@@ -320,6 +320,7 @@ utils -> summaries -> agreement.marginals -> nulls -> plotting.agreement
 utils -> summaries -> correctness.calibration -> prediction.draws -> plotting.prediction
 utils -> summaries -> correctness.calibration -> plotting.correctness -> plotting.prediction
 utils -> summaries -> correctness.recovery -> plotting.correctness
+utils -> summaries -> plotting.posterior
 utils -> prediction.likelihood
 utils -> summaries -> prediction.means
 ```
@@ -334,8 +335,8 @@ Each module owns one part of the scores, and its docstring states the decisions 
 - **`prediction.means`:** the scores of the predictive mean.
 - **`nulls`:** the three nulls and `Comparison`.
 - **`plotting`:** the plots, which score the draws first, and their `_from_scores` variants, which
-  visualize the panels' outputs. It has one module per panel, plus `look` and `layout`, and
-  nothing in `bayesvet` imports it.
+  visualize the panels' outputs. It has one module per panel, plus `posterior` (the draws of a
+  single posterior), `look` and `layout`, and nothing in `bayesvet` imports it.
 - **`summaries`:** each posterior's mean, SD, central credible interval and contraction, weighted
   or not.
 - **`utils`:** the weights, absence checks, refusals, chunks, moments and correlation across

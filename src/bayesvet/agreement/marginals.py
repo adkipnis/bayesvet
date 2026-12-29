@@ -11,19 +11,21 @@ The formulas below denote the mean μ_{c,r} and SD σ_{c,r} of the {candidate, r
 as `summaries` measures them. The candidate's are weighted by its normalized weights (1/s without
 weights).
 
-The metric that detects each difference best (verdicts in experiments/forms):
+The metric that detects each difference best (verdicts in experiments/forms and
+experiments/pit-distance):
 - bias: location (tied with W1)
 - sigma ratio: spread
 - W1: bulk shape, tails, asymmetry and a stuck chain
-Note that the probability integral transform (PIT) distance is never more sensitive than W1,
-and no marginal metric detects broken correlations or curved dependence.
+- probability integral transform (PIT) distance: a shift of a marginal with a long tail (e.g. a
+  poorly identified variance) or with separated modes
+Note that no marginal metric detects broken correlations or curved dependence.
 
 contents:
 ---------
 bias           measures the difference in location
 sigma_ratio    measures the difference in spread
 w1_distance    measures how far the probability mass is off (in reference SDs)
-pit_distance   measures how much of the probability mass is off (on the probability scale)
+pit_distance   measures how unevenly the candidate's draws fall across the reference's quantiles
 correlation    measures how faithfully the candidate's posterior means follow the reference's
 """
 
@@ -239,19 +241,21 @@ def pit_distance(
     weights: np.ndarray | None = None,  # (b, s), of the candidate's draws
 ) -> np.ndarray:
     """Returns the PIT distance between the marginal posteriors of the candidate and the
-    reference. It measures how unevenly the reference's draws fall across the candidate's
+    reference. It measures how unevenly the candidate's draws fall across the reference's
     quantiles. Unlike W1, it is bounded and unchanged by a monotone transform of the parameter.
-    It is near 0 for equal marginals and grows with any difference between them (e.g. in
-    location, spread or shape) up to 1/2 for disjoint samples, however far apart. Note that it
-    equals half the absolute Cliff's delta for a pure shift (Cliff, 1993).
+    It is near 0 for equal marginals of a continuous parameter and grows with any difference
+    between them (e.g. in location, spread or shape). It reaches 1/2 if one sample lies entirely
+    above the other (however far). It is symmetric, i.e. it stays the same if the candidate and
+    the reference swap roles (unless they share tied draws).
 
     The PIT distance is the area between the ECDF of the PITs and the diagonal.
-    PIT distance = ∫_0^1 |H(u) - u| du, with H the ECDF of the PITs. The PIT of a reference draw
-    is the share of the candidate's draws below it (a tie is counted half). The candidate is
-    optionally weighted if weights are passed. In the limit,
-    PIT distance = 1/2 ∫|F_c(x) - F_r(x)| d(F_c + F_r)(x), with F_{c,r} the marginals'
-    distribution functions (i.e. the gap W1 integrates along the parameter, here averaged over
-    the probability of both samples).
+    PIT distance = ∫_0^1 |H(u) - u| du, with H the ECDF of the PITs. The PIT of a candidate draw
+    is the share of the reference's draws below it. The candidate is optionally weighted if
+    weights are passed.
+
+    In the limit, PIT distance = 1/2 ∫|F_c(x) - F_r(x)| d(F_c + F_r)(x), with F_{c,r} the
+    marginals' distribution functions (i.e. the gap W1 integrates along the parameter, here
+    averaged over the probability of both samples).
     """
     refuse_different_shapes(candidate, reference)
     absent = find_absent_in_draws(reference)  # (b, p)
@@ -276,7 +280,8 @@ def pit_distance(
         candidate_draws = candidate[dataset, :, parameter]  # (s,)
         order = np.argsort(candidate_draws)  # (s,)
         candidate_ordered = candidate_draws[order]  # (s,)
-        # get the PITs of the reference's draws in the candidate's draws
+        # by symmetry, we get the PITs of the reference's draws in the candidate's draws instead,
+        # so that the weights only enter the lookup (a tie is counted half)
         cumulative = np.concatenate([[0.0], np.cumsum(candidate_steps[dataset, order])])  # (s + 1,)
         i_below = np.searchsorted(candidate_ordered, reference_draws, side='left')  # (s',)
         i_at_or_below = np.searchsorted(candidate_ordered, reference_draws, side='right')  # (s',)

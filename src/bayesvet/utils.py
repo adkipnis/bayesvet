@@ -19,10 +19,14 @@ mask_absent              sets a score to NaN wherever its parameter or outcome i
 sum_present              sums each dataset's scores over its present outcomes
 average_present          averages each dataset's scores over its present outcomes
 compute_ecdf             computes the share of each column's values at or below each grid point
+measure_bandwidth        returns the bandwidth of a sample's density estimate
 compute_kde              estimates the weighted density of a sample at each grid point
+compute_pair_kde         estimates the weighted density of a pair at each grid point
 """
 
 from __future__ import annotations
+
+import math
 
 import numpy as np
 from scipy.stats import gaussian_kde, pearsonr
@@ -244,28 +248,83 @@ def compute_ecdf(
 
 
 # =====================================================================================
-# kernel density estimate
+# kernel density estimate (KDE)
 # =====================================================================================
+
+
+def measure_bandwidth(
+    values: np.ndarray,  # (s,)
+    weights: np.ndarray | None = None,  # (s,)
+) -> float:
+    """Returns the SD of the kernels in the (weighted) KDE of the values by Scott's rule."""
+    return float(np.sqrt(gaussian_kde(values, weights=weights).covariance[0, 0]))
 
 
 def compute_kde(
     values: np.ndarray,  # (s,)
     grid: np.ndarray,  # (g,)
     weights: np.ndarray | None = None,  # (s,)
+    bandwidth: float | None = None,
 ) -> np.ndarray:
-    """Returns the weighted kernel density estimate (KDE) of the values at each grid point.
+    """Returns the weighted KDE of the values at each grid point.
     It reflects the kernels at each end of the range across `values` or `grid`,
     whichever lies further out. This way, a sample piled at a bound (e.g. a scale near 0)
     neither dips at that bound, nor does it have a tail beyond it.
+
+    If a `bandwidth` is provided, it replaces that of the values (which is 0 if all are equal).
 
     Based on `kde_convolution` in
     https://github.com/arviz-devs/arviz-stats/blob/v1.3.3/src/arviz_stats/base/density.py
     """
     normalized = normalize_weights(weights, values.shape)  # (s,)
-    kde = gaussian_kde(values, weights=normalized)
+    if bandwidth is None:
+        bandwidth = measure_bandwidth(values, weights)
+    # repeated values (e.g. counts) share a single kernel
+    centers, index = np.unique(values, return_inverse=True)  # (k,), (s,)
+    shares = np.bincount(index, normalized)  # (k,)
+    densities = np.zeros(grid.size)  # (g,)
+    for image in _mirror(grid, values):
+        distances = (image[:, None] - centers) / bandwidth  # (g, k)
+        # sum the kernels here, since scipy only takes a bandwidth relative to the SD of the values
+        kernels = np.exp(-0.5 * distances**2)  # (g, k)
+        densities += kernels @ shares
+    return densities / (bandwidth * math.sqrt(2 * math.pi))  # (g,)
+
+
+def _mirror(
+    grid: np.ndarray,  # (g,)
+    values: np.ndarray,  # (s,)
+) -> list[np.ndarray]:
+    """Returns the grid, its mirror image across the lowest point of `values` and `grid`, and that
+    across the highest. A KDE spills some density beyond these ends, and adding up the densities at
+    all three folds it back inside.
+    """
     # a few values (e.g. one dataset's outcomes) span less than their support,
     # but a wider grid gets closer to such ends
     lowest = min(values.min(), grid.min())
     highest = max(values.max(), grid.max())
-    # fold the density back inside at the ends
-    return kde(grid) + kde(2 * lowest - grid) + kde(2 * highest - grid)  # (g,)
+    return [grid, 2 * lowest - grid, 2 * highest - grid]  # (g,) each
+
+
+def compute_pair_kde(
+    pair: np.ndarray,  # (s, 2)
+    x: np.ndarray,  # (g,)
+    y: np.ndarray,  # (g,)
+    weights: np.ndarray | None = None,  # (s,)
+) -> np.ndarray:
+    """Returns the weighted KDE of the pair at each point of the grid that `x` and `y` span.
+    It reflects the kernels at the ends of both parameters, as `compute_kde` does.
+    """
+    kde = gaussian_kde(pair.T, weights=weights)
+    # skip the points more than 4 bandwidths beyond the outermost draws, where the density is
+    # close to 0
+    reach = 4 * np.sqrt(np.diag(kde.covariance))  # (2,)
+    lowest = pair.min(axis=0) - reach  # (2,)
+    highest = pair.max(axis=0) + reach  # (2,)
+    densities = np.zeros((y.size, x.size))  # (g, g)
+    for x_image in _mirror(x, pair[:, 0]):
+        for y_image in _mirror(y, pair[:, 1]):
+            points = np.stack(np.meshgrid(x_image, y_image), axis=-1)  # (g, g, 2)
+            near = np.all((points >= lowest) & (points <= highest), axis=-1)  # (g, g)
+            densities[near] += kde(points[near].T)
+    return densities  # (g, g)
