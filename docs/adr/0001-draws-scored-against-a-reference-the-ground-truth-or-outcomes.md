@@ -282,14 +282,14 @@ importance-sampled candidate by its weights, without resampling it.
 ## Amendment 2026-12-29: pair plot, line ends, rootogram and the colors of marginals
 
 - **Decision:**
-  - `plotting.posterior_density` runs the posterior's line 3 bandwidths past the outermost draws,
-    but stops it at the prior's outermost draw if that comes first. Without a `prior`, the line
-    stops at the outermost draws.
+  - `plotting.posterior_density` runs the lines of the posterior and the prior from the lowest to
+    the highest draw of both together. Without a `prior`, the posterior's line stops at its own
+    outermost draws.
   - `plotting.posterior_pairs` plots each pair of parameters of the posterior for a single dataset.
     The diagonal shows the `posterior_density` of each parameter. The cells below it show the
     regions that hold 50% and 95% of the density of each pair (from scipy's weighted KDE), and the
-    cells above it show the draws (as vectors in a PDF). Each parameter spans its posterior's line,
-    widened to the ground truth.
+    cells above it show the draws (as vectors in a PDF). Each parameter spans its posterior, widened
+    to the ground truth.
   - `plotting.pair_grid` lays out the grid of the pair plot, with one row and one column per present
     parameter.
   - `plotting.predictive_density` plots counts by the size of the outcomes alone. Outcomes of 0 and
@@ -301,9 +301,8 @@ importance-sampled candidate by its weights, without resampling it.
   - `plotting.marginal` takes the `color` of the candidate (dark green by default) and plots the
     reference in gray.
 - **Why:**
-  - A line that stops at the outermost draws looks cut off where the posterior thins out. The
-    prior's draws show how far the support reaches (e.g. to a correlation of 1), but without a
-    prior, nothing does.
+  - A posterior's line that stops before its prior's looks cut off. The prior's draws show how far
+    the support reaches (e.g. to a correlation of 1), but without a prior, nothing does.
   - The regions show how two parameters depend on each other. The points show outliers and clusters
     that the KDE smooths over.
   - A wide prior would shrink the regions and points to dots if each parameter spanned its prior.
