@@ -11,7 +11,6 @@ PRIOR_COLOR         the color of a prior and its predictive
 SHADE               the style of a shaded region
 Band                the edges, label and color of a band
 GUIDE               the line style of an ideal method and of the ground truth
-TICKS               the ticks of a linear x-axis
 GRID_POINTS         the number of points on the grid of a density
 Corner              the corners in which the box of scores may sit
 resolve_font_size   returns the font size of a part of a plot (the caller's or BayesVet's)
@@ -19,6 +18,7 @@ plot_lines          plots each column against `x` as a line
 plot_steps          plots the ECDF of each column as steps
 plot_scatter        plots each column of `y` against that of `x` as points
 style_axes          sets the grid, spines, margins, ticks and labels of the axes
+set_round_ticks     ticks a linear axis at a round step
 set_decimal_ticks   writes the ticks of a log scale as decimals
 plot_ecdf           plots each ECDF against the fractional ranks (optionally inside bands)
 annotate            writes the scores in a box in the specified corner
@@ -103,9 +103,9 @@ Band = tuple[np.ndarray, np.ndarray, str | None, str]
 # truth, plotted below the lines and points of the scores and the draws
 GUIDE = {'linestyle': '--', 'color': 'grey', 'linewidth': 2, 'alpha': 0.5, 'zorder': 1}
 
-# the ticks of a linear x-axis: at most 7, at a round step (1, 2 or 5 times a power of ten), also in
+# the ticks of a linear axis: at most 7, at a round step (1, 2 or 5 times a power of ten), also in
 # a small cell (in which the automatic ticks thin out)
-TICKS = {'nbins': 6, 'steps': [1, 2, 5, 10]}
+_TICKS = {'nbins': 6, 'steps': [1, 2, 5, 10]}
 
 # the number of points on the grid of a density (as in ArviZ's KDE)
 GRID_POINTS = 512
@@ -249,7 +249,7 @@ def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
     ax.tick_params(axis='y', labelsize=resolve_font_size('ytick.labelsize'))
     # only an axis without ticks of its own still has matplotlib's default locator
     if isinstance(ax.xaxis.get_major_locator(), AutoLocator):
-        ax.xaxis.set_major_locator(MaxNLocator(**TICKS))
+        set_round_ticks(ax.xaxis)
     if isinstance(ax.yaxis.get_major_locator(), AutoLocator):
         ax.yaxis.set_major_locator(_SquareGridLocator())
     _drop_repeated_labels(ax)
@@ -300,6 +300,13 @@ def _drop_repeated_labels(ax: Axes) -> None:
         if other_spec.rowspan == spec.rowspan and other.get_ylabel() == ax.get_ylabel():
             right = ax if spec.colspan.start > other_spec.colspan.start else other
             right.set_ylabel('')
+
+
+def set_round_ticks(axis: Axis, integer: bool = False) -> None:
+    """Ticks a linear axis at a round step (only at whole numbers with `integer=True`), as
+    `style_axes` ticks a linear x-axis.
+    """
+    axis.set_major_locator(MaxNLocator(integer=integer, **_TICKS))
 
 
 def set_decimal_ticks(axis: Axis, subs: tuple[float, ...] = (1, 2, 5)) -> None:
