@@ -17,10 +17,18 @@ sys.path.insert(0, str(Path(__file__).parent))  # tails.py is a script, not a pa
 import tails
 
 
-def test_every_measure_reads_the_log_sd_of_a_lognormal(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The coefficient of variation of σ² also reads its own log_sd, twice that of σ."""
-    scale = np.exp(0.4 * np.random.default_rng(1).standard_normal((4, 100_000, 1)))
-    monkeypatch.setattr(tails, 'read_chains', lambda references, problem: (scale, ['sigma']))
-    row = pd.Series(tails._read_problem_tails(Path(), 'a problem')[0])
+def test_every_measure_reads_the_log_sd_of_a_lognormal_scale(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The coefficient of variation of σ² also reads its own log_sd, twice that of σ.
+
+    The scale stands behind a fixed effect and a correlation, which are both left out.
+    """
+    noise = np.random.default_rng(1).standard_normal((4, 100_000, 3))  # (4, s, 3)
+    chains = np.dstack([noise[..., 0], np.tanh(noise[..., 1]), np.exp(0.4 * noise[..., 2])])
+    parameters = ['x', 'cor[x,z|g]', 'sigma']
+    monkeypatch.setattr(tails, 'read_chains', lambda references, problem: (chains, parameters))
+    rows = pd.DataFrame(tails._read_problem_tails(Path(), 'a problem'))
+    assert rows['parameter'].tolist() == ['sigma']
     measures = ['log_sd', 'upper_log_sd', 'cv_log_sd', 'cv_log_sd_square']
-    assert row[measures].astype(float).tolist() == pytest.approx([0.4, 0.4, 0.4, 0.8], rel=0.02)
+    assert rows.loc[0, measures].tolist() == pytest.approx([0.4, 0.4, 0.4, 0.8], rel=0.02)
