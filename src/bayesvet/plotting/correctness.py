@@ -256,6 +256,10 @@ def recovery(
 # posterior density
 # =====================================================================================
 
+# the ground truth, darker than the prior and plotted below the densities
+_TRUTH_COLOR = 'dimgrey'
+_TRUTH_LINE = {'linestyle': '--', 'color': _TRUTH_COLOR, 'linewidth': 2, 'zorder': 1}
+
 # extend the posterior's line by _REACH bandwidths on both sides, where its density is close to 0
 _REACH = 3
 
@@ -314,7 +318,7 @@ def _plot_density(
     densities = compute_kde(draws[:, j], grid, weights)  # (g,)
     ax.plot(grid, densities, color=look.POSTERIOR_COLOR, label='Posterior', **look.LINE)
     if ground_truth is not None:
-        ax.axvline(ground_truth[j], **look.GUIDE)
+        ax.axvline(ground_truth[j], **_TRUTH_LINE)
     # add room above the peak to the data limits
     peak = ax.dataLim.y1
     ax.update_datalim([(grid[0], peak / _PEAK_SHARE)])
@@ -381,7 +385,7 @@ def _plot_prior(
 _MARGIN = 0.05
 
 # the share of the posterior in each region and the opacity of the region
-_REGIONS = {0.95: 0.25, 0.5: 0.5}
+_REGIONS = {0.95: look.OUTER_ALPHA, 0.5: look.INNER_ALPHA}
 
 # the number of points on each axis of the grid of a pair's density
 _PAIR_POINTS = 64
@@ -391,10 +395,10 @@ _POINT_AREA = 20
 _POINTS = {'alpha': 0.25, 'linewidths': 0, 'zorder': 2}
 
 # the ground truth of a pair, above its regions and points
-_TRUTH = {
+_TRUTH_MARKER = {
     'marker': 'X',
     's': 150,
-    'color': 'black',
+    'color': _TRUTH_COLOR,
     'edgecolors': 'white',
     'linewidths': 1.5,
     'zorder': 3,
@@ -453,7 +457,7 @@ def posterior_pairs(
             else:
                 _plot_points(ax, draws[:, [j, i]], weights)
             if ground_truth is not None and i != j:
-                ax.scatter(ground_truth[j], ground_truth[i], **_TRUTH)
+                ax.scatter(ground_truth[j], ground_truth[i], **_TRUTH_MARKER)
             # give the y-axis the ticks that `style_axes` gives the x-axis, so that a parameter has
             # the same ticks on its row and its column
             look.set_round_ticks(ax.yaxis)
