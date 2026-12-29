@@ -55,7 +55,7 @@ def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarra
     for ax, title in zip(axes[0], titles):
         ax.set_title(title, fontsize=look.resolve_font_size('axes.titlesize'))
     # place the method name left of the y label once the figure is drawn (the caller sets the y
-    # label later, when filling the cell). Set the name in bold and grey (so it never reads as a
+    # label later, when filling the cell). Set the name in bold and gray (so it never reads as a
     # second y label), sized by `figure.labelsize` (matplotlib's key for the labels of a whole
     # figure)
     for ax, method in zip(axes[:, 0], methods):

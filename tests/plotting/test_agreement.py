@@ -143,7 +143,7 @@ def test_distance_from_scores_plots_the_ecdf_of_each_present_parameter(ax: Axes)
 def test_distance_from_scores_plots_the_null_pooled_over_the_present_parameters_in_black(
     ax: Axes,
 ) -> None:
-    """One line of the null stays apart from the parameters' colors and the grey guides, and its
+    """One line of the null stays apart from the parameters' colors and the gray guides, and its
     dashes keep the lines of a candidate in agreement visible below it. Parameter 2 is absent.
     """
     distances = np.array([[0.5, 0.6, np.nan], [0.7, 0.8, np.nan]])  # (b, p)
@@ -356,7 +356,7 @@ def test_marginal_plots_the_candidate_in_the_color_that_the_caller_passes(ax: Ax
         pytest.param({'color': 'firebrick'}, '#a75f5f', id='the color of the caller'),
     ],
 )
-def test_marginal_shades_the_area_in_a_light_and_greyish_version_of_the_candidate_color(
+def test_marginal_shades_the_area_in_a_light_and_grayish_version_of_the_candidate_color(
     ax: Axes, options: dict[str, str], shade: str
 ) -> None:
     """Each shade is halfway between the candidate's color and the reference's gray."""

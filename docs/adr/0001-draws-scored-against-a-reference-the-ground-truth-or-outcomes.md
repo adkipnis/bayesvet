@@ -307,7 +307,7 @@ importance-sampled candidate by its weights, without resampling it.
   - Outcomes of 0 and 1 keep their violins, also if a replication holds a larger count.
   - The outcomes alone decide between the three plots of counts.
   - `plotting.marginal` takes the `color` of the candidate (dark green by default). The reference is
-    gray. The area between their ECDFs is shaded in a light, greyish version of the candidate's
+    gray. The area between their ECDFs is shaded in a light, grayish version of the candidate's
     color.
 - **Why:**
   - A line that stops at the outermost draws looks cut off where the posterior thins out.

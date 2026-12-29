@@ -44,7 +44,7 @@ from bayesvet.utils import (
 # =====================================================================================
 
 # the default colors of the bands, one per distinct band label (unlabeled bands take the first)
-_BAND_COLORS = ['grey', 'steelblue']
+_BAND_COLORS = ['gray', 'steelblue']
 
 
 def posterior_pit_from_scores(
@@ -257,7 +257,7 @@ def recovery(
 # =====================================================================================
 
 # the ground truth, darker than the prior and plotted below the densities
-_TRUTH_COLOR = 'dimgrey'
+_TRUTH_COLOR = 'dimgray'
 _TRUTH_LINE = {'linestyle': '--', 'color': _TRUTH_COLOR, 'linewidth': 2, 'zorder': 1}
 
 # extend the posterior's line by _REACH bandwidths on both sides, where its density is close to 0

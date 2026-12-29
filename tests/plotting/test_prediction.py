@@ -440,7 +440,7 @@ def test_predictive_density_plots_nothing_for_a_dataset_without_outcomes(ax: Axe
     assert all(not len(shares.get_paths()) for shares in ax.collections)
 
 
-def test_predictive_density_plots_the_prior_replications_in_grey_on_the_same_grid_if_given(
+def test_predictive_density_plots_the_prior_replications_in_gray_on_the_same_grid_if_given(
     ax: Axes,
     expected_ax: Axes,
 ) -> None:
@@ -452,7 +452,7 @@ def test_predictive_density_plots_the_prior_replications_in_grey_on_the_same_gri
     plotting.predictive_density(ax, replications, outcomes, prior_replications=prior_replications)
     plotting.predictive_density(expected_ax, replications, outcomes)
     lines = {line.get_label(): line for line in ax.get_lines()}
-    assert same_color(lines['Prior predictive'].get_color(), 'darkgrey')
+    assert same_color(lines['Prior predictive'].get_color(), 'darkgray')
     grid = lines['Posterior predictive'].get_xdata()
     np.testing.assert_array_equal(lines['Prior predictive'].get_xdata(), grid)
     assert len(ax.collections) == 2
@@ -841,7 +841,7 @@ def test_predictive_density_ticks_the_shares_of_many_values_more_than_once(ax: A
     assert len(_read_ticks_in_view(ax)) >= 3
 
 
-def test_predictive_density_plots_the_prior_shares_in_grey_beside_the_posteriors_if_given(
+def test_predictive_density_plots_the_prior_shares_in_gray_beside_the_posteriors_if_given(
     ax: Axes,
     expected_ax: Axes,
 ) -> None:
@@ -865,7 +865,7 @@ def test_predictive_density_plots_the_prior_shares_in_grey_beside_the_posteriors
     assert np.all(lines[:, 0, 0] < posterior[:, 0])
     assert np.all(lines[:, 1, 0] > prior[:, 1])
     bodies = [body for body in ax.collections if body.get_label() == 'Prior predictive']
-    assert all(same_color(body.get_facecolor()[0][:3], 'darkgrey') for body in bodies)
+    assert all(same_color(body.get_facecolor()[0][:3], 'darkgray') for body in bodies)
 
 
 def _spoil(array: np.ndarray, value: float) -> np.ndarray:

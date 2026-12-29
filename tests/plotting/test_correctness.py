@@ -136,7 +136,7 @@ def test_posterior_pit_from_scores_plots_the_widest_band_of_each_label_in_its_co
     assert len(plotted) == 2
     np.testing.assert_allclose(plotted[0], _build_edges(grouped_bands, 3, grouped_bands.grid))
     np.testing.assert_allclose(plotted[1], _build_edges(grouped_bands, 4, grouped_bands.grid))
-    assert _read_band_legend(ax) == [('fixed', to_hex('grey')), ('random', to_hex('steelblue'))]
+    assert _read_band_legend(ax) == [('fixed', to_hex('gray')), ('random', to_hex('steelblue'))]
 
 
 THREE_LABELS = ['global', 'global', 'local', 'noise', 'noise']
@@ -155,7 +155,7 @@ def test_posterior_pit_from_scores_asks_for_band_colors_for_a_third_label(
 def test_posterior_pit_from_scores_colors_each_band_label_by_the_band_colors_given(
     ax: Axes, grouped_bands: correctness.Bands
 ) -> None:
-    band_colors = ['grey', 'steelblue', 'goldenrod']
+    band_colors = ['gray', 'steelblue', 'goldenrod']
     plotting.posterior_pit_from_scores(
         ax, grouped_bands, band_labels=THREE_LABELS, band_colors=band_colors
     )
@@ -168,7 +168,7 @@ def test_posterior_pit_from_scores_colors_each_band_label_by_the_band_colors_giv
 def test_posterior_pit_from_scores_colors_unlabeled_bands_by_the_first_band_color(
     ax: Axes, grouped_bands: correctness.Bands
 ) -> None:
-    """The first band color is that of every unlabeled band, as grey is by default."""
+    """The first band color is that of every unlabeled band, as gray is by default."""
     plotting.posterior_pit_from_scores(ax, grouped_bands, band_colors=['firebrick'])
     colors = {to_hex(band.get_facecolor()[0], keep_alpha=False) for band in ax.collections}
     assert colors == {to_hex('firebrick')}
@@ -196,7 +196,7 @@ def test_posterior_pit_plots_its_scores_through_posterior_pit_from_scores(
     draws, ground_truth = _build_posteriors()
     rng = np.random.default_rng(12)
     labels = ['location', 'location', 'scale']
-    band_colors = ['grey', 'goldenrod']
+    band_colors = ['gray', 'goldenrod']
     plotting.posterior_pit(
         ax, draws, ground_truth, rng, weights, NAMES, COLORS, labels, band_colors, level=0.9
     )
@@ -528,7 +528,7 @@ def test_posterior_density_reaches_every_draw_of_a_posterior_beyond_the_prior(ax
     np.testing.assert_allclose(ax.dataLim.intervalx, [draws.min() - reach, draws.max()])
 
 
-def test_posterior_density_plots_the_posterior_in_dark_green_over_the_prior_in_grey_on_one_y_axis(
+def test_posterior_density_plots_the_posterior_in_dark_green_over_the_prior_in_gray_on_one_y_axis(
     ax: Axes,
 ) -> None:
     """The posterior keeps the marginal's dark green, and both lines are labeled for `legend`.
@@ -538,7 +538,7 @@ def test_posterior_density_plots_the_posterior_in_dark_green_over_the_prior_in_g
     plotting.posterior_density([ax], *_build_density())
     lines = {line.get_label(): line for line in ax.get_lines()}
     assert same_color(lines['Posterior'].get_color(), 'darkgreen')
-    assert same_color(lines['Prior'].get_color(), 'darkgrey')
+    assert same_color(lines['Prior'].get_color(), 'darkgray')
     assert ax.figure.axes == [ax]
 
 
@@ -820,11 +820,11 @@ def test_posterior_pairs_marks_the_ground_truth_by_an_x_off_the_diagonal_and_a_l
                 if line.get_label().startswith('_')
             ]
             np.testing.assert_allclose(guide.get_xdata(), ground_truth[j])
-            assert same_color(to_rgba(guide.get_color(), guide.get_alpha()), 'dimgrey')
+            assert same_color(to_rgba(guide.get_color(), guide.get_alpha()), 'dimgray')
         else:
             marker = _find_points(axes[i, j])[-1]
             np.testing.assert_allclose(marker.get_offsets(), [ground_truth[[j, i]]])
-            assert same_color(marker.get_facecolor()[0], 'dimgrey')
+            assert same_color(marker.get_facecolor()[0], 'dimgray')
             assert same_color(marker.get_edgecolor()[0], 'white')
             assert marker.get_zorder() > max(
                 other.get_zorder() for other in axes[i, j].collections if other is not marker

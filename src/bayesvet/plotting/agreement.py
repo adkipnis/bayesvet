@@ -100,7 +100,7 @@ def distance_from_scores(
         # pool the nulls into one line, since a distance reads on one scale for every parameter
         pooled = null[~np.isnan(null)]
         # dash the null, so that the lines of a candidate in agreement show below it
-        # black sets it apart from the grey guides, which are fixed lines
+        # black sets it apart from the gray guides, which are fixed lines
         ax.ecdf(pooled, color='black', linestyle='--', linewidth=2, alpha=0.7, label='Null')
     # a candidate in agreement and one far off differ by orders of magnitude
     ax.set_xscale('log')
