@@ -341,7 +341,7 @@ importance-sampled candidate by its weights, without resampling it.
   Disjoint samples can score less (e.g. 1/4 if half of the candidate's draws lie below the reference
   and half above it).
 - **Decision:** W1 stays the default for the shape of a marginal. Agreement's docstring now names the
-  PIT distance for a shift of a marginal with a very long tail (e.g. a poorly identified variance)
+  PIT distance for a shift of a marginal with a long tail (e.g. a poorly identified variance)
   or with separated modes.
 - **Why:**
   - In the simulations of the
