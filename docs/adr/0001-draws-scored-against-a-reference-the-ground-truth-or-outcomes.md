@@ -334,3 +334,20 @@ importance-sampled candidate by its weights, without resampling it.
   - Under a vague prior, some replications hold nearly equal counts. With a bandwidth of its own,
     such a replication spikes and flattens the other curves.
   - Equal outcomes have no spread to set a bandwidth.
+
+## Amendment 2026-12-29: the maximum and the power of the PIT distance
+
+- **Correction:** the PIT distance reaches 1/2 only if one sample lies entirely above the other.
+  Disjoint samples can score less (e.g. 1/4 if half of the candidate's draws lie below the reference
+  and half above it).
+- **Decision:** W1 stays the default for the shape of a marginal. Agreement's docstring now names the
+  PIT distance for a shift of a marginal with a very long tail (e.g. a poorly identified variance)
+  or with separated modes.
+- **Why:**
+  - In the simulations of the
+    [`pit-distance`](../../experiments/pit-distance/pit-distance.ipynb) notebook, the PIT distance
+    detects such a shift more often than W1. A few extreme draws or the empty stretch between two
+    modes make W1 noisy, but they hold little of the probability.
+  - W1 detects a wrong spread or a missing tail more often, unless the tail is very long.
+  - No SD in MixedBench's suite 1.1 has a tail that is long enough for the PIT distance to win, but
+    some variances would. Thus, the verdict of the forms experiment holds for its posteriors.
