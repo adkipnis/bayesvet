@@ -21,9 +21,9 @@ plot_lines          plots each column against `x` as a line
 plot_steps          plots the ECDF of each column as steps
 plot_scatter        plots each column of `y` against that of `x` as points
 shade_gap           shades the area between a candidate and its reference
-style_axes          sets the grid, spines, margins, ticks and labels of the axes
 set_round_ticks     ticks a linear axis at a round step
 set_decimal_ticks   writes the ticks of a log scale as decimals
+style_axes          sets the grid, spines, margins, ticks and labels of the axes
 plot_ecdf           plots each ECDF against the fractional ranks (optionally inside bands)
 annotate            writes the scores in a box in the specified corner
 """
@@ -95,9 +95,9 @@ LINE = {'linewidth': 3, 'alpha': 0.85}
 
 # the colors of a posterior (as in MetaBeta) and of its prior, also used for their predictives
 POSTERIOR_COLOR = 'darkgreen'
-PRIOR_COLOR = 'darkgrey'
+PRIOR_COLOR = 'darkgray'
 
-# the color of a reference posterior behind a candidate
+# the color of a reference posterior (dashed over its candidate)
 REFERENCE_COLOR = '#9c9c9c'
 
 # a shaded region (e.g. a band or an interval), light enough for the lines over it
@@ -113,11 +113,10 @@ Band = tuple[np.ndarray, np.ndarray, str | None, str]
 
 # the dashed lines of an ideal method (e.g. the diagonal of perfect coverage), plotted below the
 # lines and points of the scores and the draws
-GUIDE = {'linestyle': '--', 'color': 'grey', 'linewidth': 2, 'alpha': 0.5, 'zorder': 1}
+GUIDE = {'linestyle': '--', 'color': 'gray', 'linewidth': 2, 'alpha': 0.5, 'zorder': 1}
 
-# the ticks of a linear axis: at most 7, at a round step (1, 2 or 5 times a power of ten), also in
-# a small cell (in which the automatic ticks thin out)
-_TICKS = {'nbins': 6, 'steps': [1, 2, 5, 10]}
+# the round steps between the ticks of a linear axis, each times a power of ten
+_ROUND_STEPS = [1, 2, 5, 10]
 
 # the number of points on the grid of a density (as in ArviZ's KDE)
 GRID_POINTS = 512
@@ -247,11 +246,28 @@ def shade_gap(
     color: str,
     step: Literal['post'] | None = None,
 ) -> None:
-    """Shades the area between a candidate and its reference in a light, greyish version of the
+    """Shades the area between a candidate and its reference in a light, grayish version of the
     candidate's `color`. With `step='post'`, both are constant from one point of `x` to the next.
     """
-    shade = (np.array(to_rgb(color)) + np.array(to_rgb(REFERENCE_COLOR))) / 2  # (3,)
+    shade = np.mean([to_rgb(color), to_rgb(REFERENCE_COLOR)], axis=0)  # (3,)
     ax.fill_between(x, candidate, reference, step=step, color=shade, alpha=OUTER_ALPHA, linewidth=0)
+
+
+def set_round_ticks(axis: Axis, integer: bool = False) -> None:
+    """Ticks a linear axis at a round step (only at whole numbers with `integer=True`), as
+    `style_axes` ticks a linear x-axis.
+    """
+    # allow 7 ticks also in a small cell, in which the automatic ticks thin out
+    axis.set_major_locator(MaxNLocator(nbins=6, steps=_ROUND_STEPS, integer=integer))
+
+
+def set_decimal_ticks(axis: Axis, subs: tuple[float, ...] = (1, 2, 5)) -> None:
+    """Sets the ticks of a log scale to `subs` times each power of ten and writes them as decimals
+    (the default labels overlap if the axis only spans a decade or two).
+    """
+    axis.set_major_locator(LogLocator(subs=subs))
+    axis.set_major_formatter(StrMethodFormatter('{x:g}'))
+    axis.set_minor_formatter(NullFormatter())
 
 
 def style_axes(ax: Axes, xlabel: str, ylabel: str) -> None:
@@ -296,7 +312,7 @@ class _SquareGridLocator(Locator):
         share = min(self._measure_x_spacing(ax) / ax.bbox.height, 1 / 3)
         spacing = share * (high - low)  # in data units of the y-axis
         power = 10.0 ** math.floor(math.log10(spacing))
-        steps = [power, 2 * power, 5 * power, 10 * power]
+        steps = [factor * power for factor in _ROUND_STEPS]
         step = min(steps, key=lambda size: abs(math.log(size / spacing)))
         return np.arange(math.ceil(low / step), math.floor(high / step) + 1) * step
 
@@ -327,22 +343,6 @@ def _drop_repeated_labels(ax: Axes) -> None:
         if other_spec.rowspan == spec.rowspan and other.get_ylabel() == ax.get_ylabel():
             right = ax if spec.colspan.start > other_spec.colspan.start else other
             right.set_ylabel('')
-
-
-def set_round_ticks(axis: Axis, integer: bool = False) -> None:
-    """Ticks a linear axis at a round step (only at whole numbers with `integer=True`), as
-    `style_axes` ticks a linear x-axis.
-    """
-    axis.set_major_locator(MaxNLocator(integer=integer, **_TICKS))
-
-
-def set_decimal_ticks(axis: Axis, subs: tuple[float, ...] = (1, 2, 5)) -> None:
-    """Sets the ticks of a log scale to `subs` times each power of ten and writes them as decimals
-    (the default labels overlap if the axis only spans a decade or two).
-    """
-    axis.set_major_locator(LogLocator(subs=subs))
-    axis.set_major_formatter(StrMethodFormatter('{x:g}'))
-    axis.set_minor_formatter(NullFormatter())
 
 
 def plot_ecdf(
