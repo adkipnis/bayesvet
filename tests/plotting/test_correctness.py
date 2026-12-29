@@ -453,8 +453,8 @@ def test_posterior_density_caps_a_wide_prior_at_12_posterior_sds_and_shows_the_g
     np.testing.assert_allclose(ax.dataLim.intervalx, [mean - 12 * sd, ground_truth])
     ends = _read_lines(ax)['Prior'][[0, -1], 0]
     np.testing.assert_allclose(ends, [prior.min(), prior.max()])
-    (guide,) = [line for line in ax.get_lines() if line.get_label().startswith('_')]
-    np.testing.assert_allclose(guide.get_xdata(), [ground_truth, ground_truth])
+    (truth_line,) = [line for line in ax.get_lines() if line.get_label().startswith('_')]
+    np.testing.assert_allclose(truth_line.get_xdata(), [ground_truth, ground_truth])
 
 
 def test_posterior_density_resolves_a_wide_prior_around_the_posterior(ax: Axes) -> None:
@@ -682,7 +682,9 @@ def test_posterior_pairs_scales_the_densities_to_a_cell_that_keeps_its_rows_y_ax
     axes[0, 0].figure.draw_without_rendering()
     for ax in np.diag(axes):
         np.testing.assert_allclose(ax.get_ylim(), ax.get_xlim())
-        peak, bottom = _measure_heights(_find_density(ax))
+        density = _find_density(ax)
+        assert not density.axison
+        peak, bottom = _measure_heights(density)
         assert 0.7 < peak < bottom
 
 
@@ -694,13 +696,15 @@ def test_posterior_pairs_without_scores_or_a_prior_leaves_out_the_box() -> None:
 
 def test_posterior_pairs_spans_each_posteriors_line_widened_to_the_ground_truth() -> None:
     """The priors are up to 40 times wider than the posteriors and would shrink the pairs to dots.
-    A ground truth far from the posterior still shows.
+    A ground truth far from the posterior still shows, on either side.
     """
     draws, prior, ground_truth = _build_densities()
     ground_truth[1] = 1.0
+    ground_truth[2] = -1.0
     axes = _plot_pairs(draws, prior, ground_truth)
     for j in range(3):
         lowest, highest = _read_line_ends(_find_density(axes[j, j]))
+        lowest = min(lowest, ground_truth[j])
         highest = max(highest, ground_truth[j])
         margin = 0.05 * (highest - lowest)
         for limits in (axes[2, j].get_xlim(), axes[0, j].get_xlim(), axes[j, 0].get_ylim()):
@@ -729,9 +733,10 @@ def _measure_shares(ax: Axes, samples: np.ndarray) -> tuple[float, float]:
 def test_posterior_pairs_regions_hold_50_and_95_percent_of_fresh_samples(scale: float) -> None:
     """The draws come from a normal distribution `scale` times wider than the target, and their
     importance weights make up for it. The KDE smooths the target, which widens both regions a bit.
+    The two SDs differ, so that swapped parameters would show.
     """
     rng = np.random.default_rng(21)
-    covariance = np.array([[1.0, 0.6], [0.6, 1.0]])
+    covariance = np.array([[1.0, 1.2], [1.2, 4.0]])
     normals = rng.standard_normal((2000, 2))
     draws = scale * normals @ np.linalg.cholesky(covariance).T  # (s, p)
     weights = None
@@ -814,13 +819,14 @@ def test_posterior_pairs_marks_the_ground_truth_by_an_x_off_the_diagonal_and_a_l
     axes = _plot_pairs(draws, prior, ground_truth)
     for i, j in np.ndindex(axes.shape):
         if i == j:
-            (guide,) = [
+            assert not _find_points(axes[j, j])
+            (truth_line,) = [
                 line
                 for line in _find_density(axes[j, j]).get_lines()
                 if line.get_label().startswith('_')
             ]
-            np.testing.assert_allclose(guide.get_xdata(), ground_truth[j])
-            assert same_color(to_rgba(guide.get_color(), guide.get_alpha()), 'dimgray')
+            np.testing.assert_allclose(truth_line.get_xdata(), ground_truth[j])
+            assert same_color(to_rgba(truth_line.get_color(), truth_line.get_alpha()), 'dimgray')
         else:
             marker = _find_points(axes[i, j])[-1]
             np.testing.assert_allclose(marker.get_offsets(), [ground_truth[[j, i]]])
