@@ -5,13 +5,15 @@ W1 weights the gap between two distribution functions by length, and the PIT dis
 probability integral transform) weights it by probability. Thus, a long tail or an empty stretch
 between two modes should make W1 noisier, but not the PIT distance.
 
-The setup was fixed before the first run, except for the errors `lower` and `wide`, which were added
-after it:
+The setup was fixed before the first run, except for the errors `lower` and `wide`, the W1 in units
+of the parameter and the marginal `t`, which were added after it:
 - draws: 1,000 independent draws per sample.
 - threshold: the 95% quantile of a distance over 5,000 pairs of samples without an error, for each
   marginal and setting on its own.
 - power: the share of 5,000 pairs with an error that score above the threshold. Both distances
   score the same pairs.
+- units of W1: those of the parameter (the conventional W1) and the SDs of the reference's draws (as
+  `agreement.w1_distance` returns it).
 - control: 5,000 further pairs without an error, which should exceed the threshold in 5%.
 
 The marginals and the errors of the candidate:
@@ -23,6 +25,8 @@ The marginals and the errors of the candidate:
 - modes: two equally likely normal modes with an SD of 1, which lie `gap` apart.
     - shift: both modes are shifted by 0.2.
     - weights: the upper mode holds 55% of the mass.
+- t: a t distribution, whose two tails get longer with fewer degrees of freedom.
+    - shift: the candidate is shifted by 0.1.
 
 pipeline:
 ---------
@@ -45,7 +49,7 @@ from typing import Literal, get_args
 
 import numpy as np
 import pandas as pd
-from scipy.stats import norm
+from scipy.stats import norm, wasserstein_distance
 
 from bayesvet import agreement
 
@@ -64,11 +68,14 @@ SEED = 20261229
 
 LOG_SDS = (0.1, 0.3, 0.5, 1.0, 2.0)
 GAPS = (0.0, 3.0, 6.0, 10.0)
+FREEDOMS = (np.inf, 10.0, 5.0, 3.0, 2.0)  # infinite degrees of freedom give a normal
 
-Marginal = Literal['tails', 'modes']
+Marginal = Literal['tails', 'modes', 't']
 # 'null' sets the threshold, and 'control' checks it on further pairs without an error
 TailError = Literal['null', 'control', 'shift', 'narrow', 'cut', 'lower', 'wide']
 ModeError = Literal['null', 'control', 'shift', 'weights']
+TError = Literal['null', 'control', 'shift']
+Units = Literal['parameter', 'reference_sds']
 
 
 # =====================================================================================
@@ -86,27 +93,36 @@ def simulate(workers: int) -> pd.DataFrame:
         cells += [('tails', log_sd, error, stream) for log_sd in LOG_SDS]
     for index, (error, gap) in enumerate(product(get_args(ModeError), GAPS)):
         cells += [('modes', gap, error, [SEED, 1, 25 + index])]
+    for index, (error, freedom) in enumerate(product(get_args(TError), FREEDOMS)):
+        cells += [('t', freedom, error, [SEED, 2, index])]
     with ProcessPoolExecutor(workers) as pool:
         return pd.concat(pool.map(_score_cell, cells), ignore_index=True)
 
 
-def _score_cell(cell: tuple[Marginal, float, TailError | ModeError, list[int]]) -> pd.DataFrame:
+def _score_cell(
+    cell: tuple[Marginal, float, TailError | ModeError | TError, list[int]],
+) -> pd.DataFrame:
     """Scores the pairs of one marginal, setting and error by both distances."""
     marginal, setting, error, stream = cell
     rng = np.random.default_rng(stream)
-    if marginal == 'tails':
-        log_candidate, log_reference = _sample_log_scales(error, rng)  # (b, s, 1) each
-        candidate = np.exp(setting * log_candidate)  # (b, s, 1)
-        reference = np.exp(setting * log_reference)  # (b, s, 1)
-    else:
-        candidate, reference = _sample_modes(error, setting, rng)  # (b, s, 1) each
+    match marginal:
+        case 'tails':
+            log_candidate, log_reference = _sample_log_scales(error, rng)  # (b, s, 1) each
+            candidate = np.exp(setting * log_candidate)  # (b, s, 1)
+            reference = np.exp(setting * log_reference)  # (b, s, 1)
+        case 'modes':
+            candidate, reference = _sample_modes(error, setting, rng)  # (b, s, 1) each
+        case 't':
+            candidate, reference = _sample_t(error, setting, rng)  # (b, s, 1) each
+    w1 = [wasserstein_distance(*pair) for pair in zip(candidate[:, :, 0], reference[:, :, 0])]
     return pd.DataFrame(
         {
             'marginal': marginal,
             'setting': setting,
             'error': error,
             'pit': agreement.pit_distance(candidate, reference)[:, 0],
-            'w1': agreement.w1_distance(candidate, reference)[:, 0],
+            'w1_parameter': w1,
+            'w1_reference_sds': agreement.w1_distance(candidate, reference)[:, 0],
         }
     )
 
@@ -146,6 +162,21 @@ def _sample_modes(
     return candidate, reference
 
 
+def _sample_t(
+    error: TError, freedom: float, rng: np.random.Generator
+) -> tuple[np.ndarray, np.ndarray]:
+    """Samples the candidate and the reference from a t distribution."""
+    shape = (PAIRS, DRAWS, 1)
+    # numpy's sampler returns NaN for infinite degrees of freedom
+    if np.isinf(freedom):
+        candidate, reference = rng.standard_normal((2, *shape))  # (b, s, 1) each
+    else:
+        candidate, reference = rng.standard_t(freedom, size=(2, *shape))  # (b, s, 1) each
+    if error == 'shift':
+        candidate = candidate + 0.1
+    return candidate, reference
+
+
 # =====================================================================================
 # the power
 # =====================================================================================
@@ -153,16 +184,19 @@ def _sample_modes(
 
 def measure_power(scores: pd.DataFrame) -> pd.DataFrame:
     """Computes the power of both distances in percent and their difference (PIT distance minus W1)
-    with its 95% bootstrap interval, one row per marginal, setting and error. The verdict follows
-    the forms experiment, with a margin of 5 points.
+    with its 95% bootstrap interval, one row per marginal, setting, error and units of W1. The
+    verdict follows the forms experiment, with a margin of 5 points.
     """
     rows = []
     for (marginal, setting), cell in scores.groupby(['marginal', 'setting'], sort=False):
-        null = cell.loc[cell['error'] == 'null', ['pit', 'w1']].to_numpy()  # (b, 2)
-        for error, pairs in cell[cell['error'] != 'null'].groupby('error', sort=False):
+        for error, units in product(cell['error'].unique(), get_args(Units)):
+            if error == 'null':
+                continue  # these pairs set the threshold
             if marginal == 'modes' and setting == 0 and error == 'weights':
                 continue  # without a gap, the weights of the modes change nothing
-            scored = pairs[['pit', 'w1']].to_numpy()  # (b, 2)
+            distances = ['pit', f'w1_{units}']
+            null = cell.loc[cell['error'] == 'null', distances].to_numpy()  # (b, 2)
+            scored = cell.loc[cell['error'] == error, distances].to_numpy()  # (b, 2)
             pit, w1 = _detect(null, scored)
             low, high = _bootstrap_difference(null, scored)
             rows += [
@@ -170,6 +204,7 @@ def measure_power(scores: pd.DataFrame) -> pd.DataFrame:
                     'marginal': marginal,
                     'setting': setting,
                     'error': error,
+                    'w1_units': units,
                     'pit': pit,
                     'w1': w1,
                     'difference': pit - w1,
