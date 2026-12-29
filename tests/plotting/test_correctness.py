@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from matplotlib.axes import Axes
 from matplotlib.collections import PathCollection, PolyCollection
-from matplotlib.colors import same_color, to_hex
+from matplotlib.colors import same_color, to_hex, to_rgba
 from matplotlib.contour import QuadContourSet
 from matplotlib.path import Path
 
@@ -808,7 +808,7 @@ def test_posterior_pairs_plots_the_draws_above_the_diagonal_with_areas_proportio
 
 def test_posterior_pairs_marks_the_ground_truth_by_an_x_off_the_diagonal_and_a_line_on_it() -> None:
     """The X shows whether the posterior holds both values jointly. Its white edge sets it off from
-    the regions and the points, on which it lies.
+    the regions and the points, on which it lies. Both marks share one color.
     """
     draws, prior, ground_truth = _build_densities()
     axes = _plot_pairs(draws, prior, ground_truth)
@@ -820,10 +820,11 @@ def test_posterior_pairs_marks_the_ground_truth_by_an_x_off_the_diagonal_and_a_l
                 if line.get_label().startswith('_')
             ]
             np.testing.assert_allclose(guide.get_xdata(), ground_truth[j])
+            assert same_color(to_rgba(guide.get_color(), guide.get_alpha()), 'dimgrey')
         else:
             marker = _find_points(axes[i, j])[-1]
             np.testing.assert_allclose(marker.get_offsets(), [ground_truth[[j, i]]])
-            assert same_color(marker.get_facecolor()[0], 'black')
+            assert same_color(marker.get_facecolor()[0], 'dimgrey')
             assert same_color(marker.get_edgecolor()[0], 'white')
             assert marker.get_zorder() > max(
                 other.get_zorder() for other in axes[i, j].collections if other is not marker
