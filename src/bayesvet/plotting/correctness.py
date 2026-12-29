@@ -21,7 +21,6 @@ posterior_pairs             for a single dataset, plots each pair of parameters 
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 
 import numpy as np
@@ -37,6 +36,7 @@ from bayesvet.utils import (
     compute_kde,
     find_absent_in_draws,
     find_absent_in_targets,
+    measure_bandwidth,
     measure_batch_moments,
 )
 
@@ -337,8 +337,7 @@ def _find_line_ends(
     highest = float(draws[:, j].max())
     if prior is None:
         return lowest, highest
-    kde = gaussian_kde(draws[:, j], weights=weights)
-    reach = _REACH * math.sqrt(kde.covariance[0, 0])
+    reach = _REACH * measure_bandwidth(draws[:, j], weights)
     low = max(lowest - reach, min(lowest, float(prior[:, j].min())))
     high = min(highest + reach, max(highest, float(prior[:, j].max())))
     return low, high
