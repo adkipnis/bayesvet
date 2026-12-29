@@ -89,7 +89,10 @@ def pair_grid(
     cells of a row share their y-axis. The font sizes work as in `comparison`.
     """
     present = np.count_nonzero(~find_absent_in_draws(draws[None]))
-    return _build_grid(present, present, sharex='col', sharey='row')  # (present, present)
+    figure, axes = _build_grid(present, present, sharex='col', sharey='row')
+    # align the names of the rows, whose tick labels differ in width
+    figure.align_ylabels(axes[:, 0])
+    return figure, axes  # (present, present)
 
 
 def _build_grid(
