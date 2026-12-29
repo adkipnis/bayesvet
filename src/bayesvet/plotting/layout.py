@@ -1,11 +1,13 @@
-"""plotting/layout.py defines the plot grid that compares inference methods, and the grid's legend.
+"""plotting/layout.py defines the plot grid that compares inference methods, the grid that pairs the
+parameters of one posterior, and the legend of a grid.
 
-Axes per column are on the same scale for comparability. The grid is compressed to reduce
-whitespace between plots. Each method's name is left of the y label of its first cell.
+In a comparison, Axes per column are on the same scale for comparability, and each method's name is
+left of the y label of its first cell. Both grids are compressed to reduce whitespace between plots.
 
 contents:
 ---------
 comparison   lays out a grid with inference methods as rows and the caller's titles as columns
+pair_grid    lays out a grid with one row and one column per present parameter
 legend       adds one common legend below or beside the grid
 """
 
@@ -21,9 +23,10 @@ from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
 
 from bayesvet.plotting import look
+from bayesvet.utils import find_absent_in_draws
 
 # =====================================================================================
-# the grid
+# the grids
 # =====================================================================================
 
 # the side of a square cell in inches
@@ -48,16 +51,7 @@ def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarra
     `axes.labelsize` for the axis labels, `xtick.labelsize` and `ytick.labelsize` for the tick
     labels, `legend.fontsize` for the legend and `figure.labelsize` for the method names.
     """
-    figure, axes = plt.subplots(
-        len(methods),
-        len(titles),
-        figsize=(_CELL_SIZE * len(titles), _CELL_SIZE * len(methods)),
-        dpi=_DPI,
-        layout='compressed',
-        squeeze=False,
-        subplot_kw={'box_aspect': 1},
-    )
-    figure.get_layout_engine().set(w_pad=_PADDING, h_pad=_PADDING)
+    figure, axes = _build_grid(len(methods), len(titles))
     for ax, title in zip(axes[0], titles):
         ax.set_title(title, fontsize=look.resolve_font_size('axes.titlesize'))
     # place the method name left of the y label once the figure is drawn (the caller sets the y
@@ -85,6 +79,39 @@ def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarra
             ax.sharex(column[0])
             ax.sharey(column[0])
     return figure, axes  # (methods, titles)
+
+
+def pair_grid(
+    draws: np.ndarray,  # (s, p)
+) -> tuple[Figure, np.ndarray]:
+    """Returns an empty figure and its axes for the `posterior_pairs` of a single dataset, with one
+    row and one column per present parameter. The cells of a column share their x-axis, and the
+    cells of a row share their y-axis. The font sizes work as in `comparison`.
+    """
+    present = np.count_nonzero(~find_absent_in_draws(draws[None]))
+    return _build_grid(present, present, sharex='col', sharey='row')  # (present, present)
+
+
+def _build_grid(
+    rows: int,
+    columns: int,
+    sharex: Literal['none', 'col'] = 'none',
+    sharey: Literal['none', 'row'] = 'none',
+) -> tuple[Figure, np.ndarray]:
+    """Returns an empty figure and its square cells."""
+    figure, axes = plt.subplots(
+        rows,
+        columns,
+        figsize=(_CELL_SIZE * columns, _CELL_SIZE * rows),
+        dpi=_DPI,
+        layout='compressed',
+        squeeze=False,
+        sharex=sharex,
+        sharey=sharey,
+        subplot_kw={'box_aspect': 1},
+    )
+    figure.get_layout_engine().set(w_pad=_PADDING, h_pad=_PADDING)
+    return figure, axes  # (rows, columns)
 
 
 # =====================================================================================
