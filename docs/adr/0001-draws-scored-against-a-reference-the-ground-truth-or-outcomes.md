@@ -279,7 +279,7 @@ importance-sampled candidate by its weights, without resampling it.
     plot if they lie further out.
   - A KDE would smooth discrete outcomes into a false density.
 
-## Amendment 2026-12-29: pair plot, line ends and rootogram
+## Amendment 2026-12-29: pair plot, line ends, rootogram and the colors of marginals
 
 - **Decision:**
   - In `plotting.posterior_density`, the posterior's line runs 3 bandwidths past the outermost
@@ -306,6 +306,9 @@ importance-sampled candidate by its weights, without resampling it.
     are equal, they are plotted as a rootogram instead.
   - Outcomes of 0 and 1 keep their violins, also if a replication holds a larger count.
   - The outcomes alone decide between the three plots of counts.
+  - `plotting.marginal` takes the `color` of the candidate (dark green by default). The reference is
+    gray. The area between their ECDFs is shaded in a light, greyish version of the candidate's
+    color.
 - **Why:**
   - A line that stops at the outermost draws looks cut off where the posterior thins out.
   - The prior's draws show the support. Thus, the line of a correlation never runs past 1. Without
@@ -334,6 +337,9 @@ importance-sampled candidate by its weights, without resampling it.
   - Under a vague prior, some replications hold nearly equal counts. With a bandwidth of its own,
     such a replication spikes and flattens the other curves.
   - Equal outcomes have no spread to set a bandwidth.
+  - Crimson marks an outcome outside its interval in the plots of prediction. Thus, the crimson
+    shade of `marginal` read as a warning, also for a candidate in agreement.
+  - With a color of its own, a caller can tell the marginals of several methods apart.
 
 ## Amendment 2026-12-29: the maximum and the power of the PIT distance
 
