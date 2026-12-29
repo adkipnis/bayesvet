@@ -81,20 +81,6 @@ def comparison(methods: list[str], titles: list[str]) -> tuple[Figure, np.ndarra
     return figure, axes  # (methods, titles)
 
 
-def pair_grid(
-    draws: np.ndarray,  # (s, p)
-) -> tuple[Figure, np.ndarray]:
-    """Returns an empty figure and its axes for the `posterior_pairs` of a single dataset, with one
-    row and one column per present parameter. The cells of a column share their x-axis, and the
-    cells of a row share their y-axis. The font sizes work as in `comparison`.
-    """
-    present = np.count_nonzero(~find_absent_in_draws(draws[None]))
-    figure, axes = _build_grid(present, present, sharex='col', sharey='row')
-    # align the names of the rows, whose tick labels differ in width
-    figure.align_ylabels(axes[:, 0])
-    return figure, axes  # (present, present)
-
-
 def _build_grid(
     rows: int,
     columns: int,
@@ -115,6 +101,21 @@ def _build_grid(
     )
     figure.get_layout_engine().set(w_pad=_PADDING, h_pad=_PADDING)
     return figure, axes  # (rows, columns)
+
+
+def pair_grid(
+    draws: np.ndarray,  # (s, p)
+) -> tuple[Figure, np.ndarray]:
+    """Returns an empty figure and its axes for the `posterior_pairs` of a single dataset, with one
+    row and one column per present parameter. The cells of a column share their x-axis, and the
+    cells of a row share their y-axis. Thus, only the outer cells have tick labels. The font sizes
+    work as in `comparison`.
+    """
+    present = np.count_nonzero(~find_absent_in_draws(draws[None]))
+    figure, axes = _build_grid(present, present, sharex='col', sharey='row')
+    # align the names of the rows (their tick labels differ in width)
+    figure.align_ylabels(axes[:, 0])
+    return figure, axes  # (present, present)
 
 
 # =====================================================================================
