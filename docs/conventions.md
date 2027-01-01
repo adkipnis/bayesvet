@@ -219,7 +219,7 @@ Prior             draws fixed effects and variance components
 - **Checks:** a block of checks opens with one plain sentence on what it checks, unless its error
   messages say it at a glance.
 - **No history:** comments explain the code, not its history: the case behind a rule goes to the
-  test that pins it, a definition to `CONTEXT.md`, how it was decided to an ADR. Code states its
+  test that pins it, a definition to `GLOSSARY.md`, how it was decided to an ADR. Code states its
   rules without citing an ADR.
 - **Embedded scripts** (an R snippet): a one-sentence comment above, one statement per line.
 
@@ -310,7 +310,7 @@ Markdown meets the same bar as code: simple, read top to bottom.
 
 ## In bayesvet
 
-The words are [`CONTEXT.md`](../CONTEXT.md)'s.
+The words are [`GLOSSARY.md`](../GLOSSARY.md)'s.
 
 ### Modules
 

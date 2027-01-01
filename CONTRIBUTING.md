@@ -32,7 +32,7 @@ docs/adr/       the design decisions and why they were taken
 docs/           the conventions
 ```
 
-[`CONTEXT.md`](CONTEXT.md) defines the words (draws, reference, ground truth, panel, null).
+[`GLOSSARY.md`](GLOSSARY.md) defines the words (draws, reference, ground truth, panel, null).
 
 ## Pull requests
 
