@@ -71,21 +71,32 @@ Both read the same ranks, so a methods table reports both.
    - Fixed levels make the errors compare across the papers that use BayesVet.
    - The absolute error's floor grows as b shrinks, so methods compare at equal b.
 
-## Amendment 2027-01-01: the PIT distance of the ranks
+## Amendment 2027-01-01: the probabilistic calibration error
 
 - **Decision:**
-  - `correctness.pit_distance` takes the ranks and returns the area between their ECDF and the
-    diagonal for each parameter. It shares the code for this area with `agreement.pit_distance`.
+  - `correctness.probabilistic_calibration_error` (PCE) takes the ranks and returns the area between
+    their ECDF and the diagonal for each parameter. It shares the code for this area with
+    `agreement.pit_distance`.
   - `plotting.posterior_pit` shows it in a score box, averaged over the present parameters.
     `show_scores=False` leaves out the box.
 - **Why:**
   - The bands test whether the ranks are uniform, but they don't say how far off the ranks are.
   - The coverage errors ignore on which side of the posterior the ground truth falls. A posterior
-    shifted by half an SD has a coverage error of -0.049, but a PIT distance of 0.138.
+    shifted by half an SD has a coverage error of -0.049, but a PCE of 0.138.
   - It doesn't replace the coverage errors, as it has no sign and reacts less to a wrong width. A
-    posterior that is 0.7 times as wide as it should be has a coverage error of -0.152, but a PIT
-    distance of 0.056.
+    posterior that is 0.7 times as wide as it should be has a coverage error of -0.152, but a PCE
+    of 0.056.
+  - [Dheur & Ben Taieb (2023)](https://arxiv.org/abs/2306.02738) use the name PCE for this area,
+    there for the PITs of outcomes. They average the gap over a grid of levels, but we calculate
+    the exact area.
+  - The PIT distance of agreement is the same area for other PITs, i.e. those of a candidate's draws
+    in the reference posterior of one dataset. The PCE uses the PITs of the ground truths across
+    datasets. Each keeps a name of its own, so that a table can report both.
   - We calculate the area on [0, 1] and not on the lattice of the bands, so that it needs only the
-    ranks. This adds at most 1/(3s) to the score of a calibrated method with s draws.
-  - Even a calibrated method scores about 0.31/√b on b datasets. Thus, methods compare at equal b
+    ranks. This adds at most 1/(3s) to the score of a calibrated method with s draws: its ranks
+    take each value k/s equally often, and the area between their distribution function and the
+    diagonal is (2s + 1)/(6s(s + 1)).
+  - Even a calibrated method scores about 0.31/√b on b datasets. The constant is √(2π)/8, the
+    expected area under the absolute Brownian bridge
+    ([Shepp, 1982](https://doi.org/10.1214/aop/1176993926)). Thus, methods compare at equal b
     and s.
