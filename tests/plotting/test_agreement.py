@@ -382,19 +382,18 @@ def test_marginal_names_the_draws_on_its_axes(ax: Axes) -> None:
 
 
 @pytest.mark.parametrize('weights', WEIGHTS)
-def test_marginal_writes_the_scores_that_a_batch_gives_its_dataset_and_parameter(
+def test_marginal_writes_the_w1_that_a_batch_gives_its_dataset_and_parameter(
     ax: Axes, weights: np.ndarray | None
 ) -> None:
     """A batch scores every dataset and parameter, and the marginal of parameter 1 in dataset 4
-    writes the same scores in the lower right, which both rising ECDFs leave free.
+    writes the same W1 in the lower right, which both rising ECDFs leave free.
     """
     candidate, reference = _build_samples()
     dataset_weights = None if weights is None else weights[4]  # (s,)
     plotting.marginal([ax], candidate[4][:, [1]], reference[4][:, [1]], dataset_weights)
     w1 = agreement.w1_distance(candidate, reference, weights)  # (b, p)
-    pit_distance = agreement.pit_distance(candidate, reference, weights)  # (b, p)
     (box,) = ax.texts
-    assert box.get_text() == f'W1 dist. = {w1[4, 1]:.3f}\nPIT dist. = {pit_distance[4, 1]:.3f}'
+    assert box.get_text() == f'W1 dist. = {w1[4, 1]:.3f}'
     x, y = box.get_position()
     assert x > 0.5
     assert y < 0.5

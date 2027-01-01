@@ -342,7 +342,7 @@ Each module owns one part of the scores, and its docstring states the decisions 
 - **`summaries`:** each posterior's mean, SD, central credible interval and contraction, weighted
   or not.
 - **`utils`:** the weights, absence checks, refusals, chunks, moments and correlation across
-  datasets, ECDF and KDE that the panels and the plots share.
+  datasets, ECDF, PIT area and KDE that the panels and the plots share.
 
 ### Changing code
 

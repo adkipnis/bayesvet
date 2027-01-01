@@ -19,6 +19,7 @@ mask_absent              sets a score to NaN wherever its parameter or outcome i
 sum_present              sums each dataset's scores over its present outcomes
 average_present          averages each dataset's scores over its present outcomes
 compute_ecdf             computes the share of each column's values at or below each grid point
+measure_pit_area         measures the area between the ECDF of a sample of PITs and the diagonal
 measure_bandwidth        returns the bandwidth of a sample's density estimate
 compute_kde              estimates the weighted density of a sample at each grid point
 compute_pair_kde         estimates the weighted density of a pair at each grid point
@@ -245,6 +246,31 @@ def compute_ecdf(
     # a column without a present value gets 0 / 0, i.e. no ECDF
     with np.errstate(invalid='ignore'):
         return positions / counts  # (g, p)
+
+
+def measure_pit_area(
+    pits: np.ndarray,  # (count,)
+) -> float:
+    """Returns the area between the ECDF of the probability integral transforms (PITs) and the
+    diagonal. Both the PIT distance (agreement) and the probabilistic calibration error
+    (correctness) of a parameter are this area.
+
+    The ECDF of N PITs is a staircase with height k/N from the k-th to the (k+1)-th sorted PIT.
+    On a step of height c from a to b, the area between the step and the diagonal is
+    ∫_a^b |u - c| du = ((b - c)|b - c| - (a - c)|a - c|)/2. Thus, the area reduces to a sum over
+    the steps.
+    """
+    # partition [0, 1] at the sorted PITs into the steps of the ECDF
+    count = len(pits)
+    ordered = np.sort(pits)  # (count,)
+    starts = np.concatenate([[0.0], ordered])  # (count + 1,)
+    ends = np.concatenate([ordered, [1.0]])  # (count + 1,)
+    heights = np.arange(count + 1) / count  # (count + 1,)
+    # finally, get the area between each step and the diagonal
+    gaps_at_end = ends - heights  # (count + 1,)
+    gaps_at_start = starts - heights  # (count + 1,)
+    areas = (gaps_at_end * np.abs(gaps_at_end) - gaps_at_start * np.abs(gaps_at_start)) / 2
+    return float(areas.sum())
 
 
 # =====================================================================================

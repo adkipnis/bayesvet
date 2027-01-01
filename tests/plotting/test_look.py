@@ -199,6 +199,11 @@ def _score_recovery(ax: Axes, **options) -> None:
     plotting.recovery(ax, draws, ground_truth, **options)
 
 
+def _score_posterior_pit(ax: Axes, **options) -> None:
+    ground_truth, draws, _ = _build_draws()
+    plotting.posterior_pit(ax, draws, ground_truth, np.random.default_rng(12), **options)
+
+
 def _score_posterior_coverage(ax: Axes, **options) -> None:
     ground_truth, draws, _ = _build_draws()
     plotting.posterior_coverage(ax, draws, ground_truth, **options)
@@ -229,6 +234,7 @@ def _score_predictive_check(ax: Axes, **options) -> None:
 
 BOXED = [
     pytest.param(_score_recovery, id='recovery'),
+    pytest.param(_score_posterior_pit, id='posterior_pit'),
     pytest.param(_score_posterior_coverage, id='posterior_coverage'),
     pytest.param(_plot_posterior_density, id='posterior_density'),
     pytest.param(_score_location_scale, id='location_scale'),
