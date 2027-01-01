@@ -164,19 +164,16 @@ def marginal(
     """Plots the ECDFs of each parameter's draws for a single dataset, one parameter per Axes. Both
     samples are standardized by the reference's mean and SD, so that the shaded area between their
     ECDFs is the candidate's W1. If `weights` are provided, the candidate's ECDF is weighted. The
-    candidate is plotted in the specified `color`. The score box shows the W1 and the PIT distance.
-    An absent parameter's Axes stays empty.
+    candidate is plotted in the specified `color`. The score box shows the W1. An absent
+    parameter's Axes stays empty.
     """
-    # the scores take a batch of one dataset
+    # the score takes a batch of one dataset
     batched_weights = None if weights is None else weights[None]  # (1, s)
     w1 = agreement.w1_distance(candidate[None], reference[None], batched_weights)  # (1, p)
-    pit_distance = agreement.pit_distance(
-        candidate[None], reference[None], batched_weights
-    )  # (1, p)
     absent = find_absent_in_draws(reference[None])[0]  # (p,)
     for j in np.flatnonzero(~absent):
         _plot_marginal(axes[j], candidate[:, j], reference[:, j], weights, color)
-        annotations = {'W1 dist.': float(w1[0, j]), 'PIT dist.': float(pit_distance[0, j])}
+        annotations = {'W1 dist.': float(w1[0, j])}
         if not show_scores:
             annotations = None
         look.annotate(axes[j], annotations, 'lower right')
