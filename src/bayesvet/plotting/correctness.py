@@ -120,12 +120,12 @@ def posterior_pit(
     show_scores: bool = True,
 ) -> None:
     """Plots the ECDF of each parameter's SBC ranks inside its simultaneous bands at the given
-    `level`, with the PIT distance averaged over the present parameters. The band labels and band
-    colors work as in `posterior_pit_from_scores`.
+    `level`, with the probabilistic calibration error (PCE) averaged over the present parameters.
+    The band labels and band colors work as in `posterior_pit_from_scores`.
     """
     ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
     bands = correctness.simultaneous_bands(ranks, draws.shape[1], rng, level)
-    annotations = {'PIT dist.': float(np.nanmean(correctness.pit_distance(ranks)))}
+    annotations = {'PCE': float(np.nanmean(correctness.probabilistic_calibration_error(ranks)))}
     if not show_scores:
         annotations = None
     posterior_pit_from_scores(ax, bands, names, colors, band_labels, band_colors, annotations)

@@ -7,7 +7,7 @@ from bayesvet.correctness.calibration import (
     coverage,
     coverage_error,
     fractional_ranks,
-    pit_distance,
+    probabilistic_calibration_error,
     simultaneous_bands,
 )
 from bayesvet.correctness.recovery import bias, correlation, nrmse, rmse, z_score
@@ -22,7 +22,7 @@ __all__ = [
     'coverage_error',
     'fractional_ranks',
     'nrmse',
-    'pit_distance',
+    'probabilistic_calibration_error',
     'rmse',
     'simultaneous_bands',
     'z_score',

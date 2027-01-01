@@ -23,19 +23,19 @@ at every level. The converse does not hold though (coverage ignores on which sid
 the ground truth falls).
 
 The ECDF of the ranks against its bands shows how an approximated posterior fails.
-The PIT distance reduces this to a single number per parameter, the area between the ECDF and that
-of uniform ranks.
-Coverage reduces this to the CIs a reader reports, and offers an interpretable number per CI.
+The probabilistic calibration error (PCE) reduces this to a single number per parameter, the area
+between the ECDF and that of uniform ranks. Coverage reduces the ECDF to the CIs a reader reports,
+and offers an interpretable number per CI.
 
 contents:
 ---------
-fractional_ranks          gets the relative position of the ground truth within its posterior
-Bands                     holds the uncertainty bands around the ranks' ECDF
-simultaneous_bands        tests the ranks' uniformity with simulated bands
-pit_distance              measures how far the ranks are from uniform
-coverage                  measures how often credible intervals hold the ground truth
-coverage_error            averages the error between observed and nominal coverage
-absolute_coverage_error   removes the sign before averaging, so symmetrical errors do not cancel
+fractional_ranks                  gets the relative position of the ground truth in its posterior
+Bands                             holds the uncertainty bands around the ranks' ECDF
+simultaneous_bands                tests the ranks' uniformity with simulated bands
+probabilistic_calibration_error   measures how far the ranks are from uniform
+coverage                          measures how often credible intervals hold the ground truth
+coverage_error                    averages the error between observed and nominal coverage
+absolute_coverage_error           removes the sign first, so symmetrical errors do not cancel
 """
 
 from __future__ import annotations
@@ -183,27 +183,33 @@ def _simulate_gamma(count: int, grid: np.ndarray, level: float, rng: np.random.G
     return float(np.quantile(scores, 1 - level))
 
 
-def pit_distance(
+def probabilistic_calibration_error(
     ranks: np.ndarray,  # (b, p)
 ) -> np.ndarray:
-    """Returns the PIT distance between each parameter's ranks and the uniform distribution.
+    """Returns the probabilistic calibration error (PCE) of each parameter, i.e. the area between
+    the ECDF of its ranks and the diagonal (Dheur & Ben Taieb, 2023).
     It is near 0 for a calibrated method and grows with any miscalibration (e.g. posteriors that are
     shifted or too narrow). It reaches 1/2 if every ground truth lies below (or above) all draws.
     Unlike the coverage errors, it also depends on which side of the posterior the ground truth
     falls.
 
-    Note that even a calibrated method scores above 0, i.e. about 0.31/√b on b datasets, plus up to
-    1/(3s) from s draws, so compare methods at equal b and s.
+    The PCE is closely related to `agreement.pit_distance`. Both measure the area between the ECDF
+    of PITs and the diagonal, but for different PITs. The PIT distance uses the PITs of a
+    candidate's draws in the reference posterior of one dataset. The PCE uses the PITs of the ground
+    truths in the method's posteriors across datasets (i.e. their ranks).
 
-    PIT distance = ∫_0^1 |F̂(u) - u| du, with F̂ the ECDF of the ranks.
+    Even a calibrated method scores above 0, i.e. about 0.31/√b on b datasets (Shepp, 1982), plus
+    up to 1/(3s) from s draws, so compare methods at equal b and s.
+
+    PCE = ∫_0^1 |F̂(u) - u| du, with F̂ the ECDF of the ranks.
     """
-    distances = np.full(ranks.shape[1], np.nan)  # (p,)
+    errors = np.full(ranks.shape[1], np.nan)  # (p,)
     for column in range(ranks.shape[1]):
         # an absent parameter has a NaN rank
         present = ranks[~np.isnan(ranks[:, column]), column]
         if present.size:
-            distances[column] = measure_pit_area(present)
-    return distances  # (p,)
+            errors[column] = measure_pit_area(present)
+    return errors  # (p,)
 
 
 # =====================================================================================

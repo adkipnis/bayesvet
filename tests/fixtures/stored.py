@@ -14,7 +14,8 @@ parameter.
 Release 0.7.0 halved the PIT distance's numbers, since it no longer doubles the area, and kept
 its p-values.
 Release 0.8.0 moved the contraction from correctness to summaries, which keeps its key and numbers.
-Release 0.8.2 scored the PIT distance of the ranks as release 0.2.0 scored the rest of correctness.
+Release 0.8.2 scored the probabilistic calibration error as release 0.2.0 scored the rest of
+correctness.
 
 It runs once, from the repository root at the latest release commit:
     uv run python tests/fixtures/stored.py
@@ -98,7 +99,9 @@ def score_posteriors(
         'correctness_bands_gamma': bands.gamma,
         'correctness_bands_lower': bands.lower,
         'correctness_bands_upper': bands.upper,
-        'correctness_pit_distance': correctness.pit_distance(ranks),
+        'correctness_probabilistic_calibration_error': (
+            correctness.probabilistic_calibration_error(ranks)
+        ),
         'correctness_coverage': correctness.coverage(ranks, np.array(LEVELS)),
         'correctness_coverage_error': correctness.coverage_error(ranks),
         'correctness_absolute_coverage_error': correctness.absolute_coverage_error(ranks),

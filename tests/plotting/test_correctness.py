@@ -200,7 +200,7 @@ def test_posterior_pit_plots_its_scores_through_posterior_pit_from_scores(
     )
     ranks = correctness.fractional_ranks(draws, ground_truth, weights)  # (b, p)
     bands = correctness.simultaneous_bands(ranks, 40, np.random.default_rng(12), 0.9)
-    annotations = {'PIT dist.': float(np.mean(correctness.pit_distance(ranks)))}
+    annotations = {'PCE': float(np.mean(correctness.probabilistic_calibration_error(ranks)))}
     plotting.posterior_pit_from_scores(
         expected_ax, bands, NAMES, COLORS, labels, band_colors, annotations
     )

@@ -1,5 +1,6 @@
-"""The calibration module's seams: the fractional ranks, the simultaneous bands, the PIT distance,
-coverage and the coverage errors, each on the draws of b posteriors against their ground truth.
+"""The calibration module's seams: the fractional ranks, the simultaneous bands, the
+probabilistic calibration error, coverage and the coverage errors, each on the draws of b posteriors
+against their ground truth.
 """
 
 from __future__ import annotations
@@ -241,11 +242,11 @@ def test_calibrated_ranks_leave_the_bands_in_about_1_minus_level_of_seeds(b: int
 
 
 # =====================================================================================
-# PIT distance
+# probabilistic calibration error
 # =====================================================================================
 
 # worked by hand: the area between the ranks' distribution function and the diagonal
-WORKED_PIT_DISTANCES = [
+WORKED_CALIBRATION_ERRORS = [
     pytest.param([0.5], 1 / 4, id='one rank of 1/2: area 1/8 + 1/8'),
     pytest.param([0.0, 0.0], 1 / 2, id='every ground truth below the draws: area 1/2'),
     pytest.param([0.0, 1.0], 1 / 4, id='one at each end: area 1/8 + 1/8'),
@@ -255,14 +256,15 @@ WORKED_PIT_DISTANCES = [
 
 
 @pytest.mark.filterwarnings('error')
-@pytest.mark.parametrize(('ranks', 'expected'), WORKED_PIT_DISTANCES)
-def test_the_pit_distance_is_the_area_between_the_ranks_distribution_and_the_diagonal(
+@pytest.mark.parametrize(('ranks', 'expected'), WORKED_CALIBRATION_ERRORS)
+def test_the_probabilistic_calibration_error_is_the_area_between_the_ranks_ecdf_and_the_diagonal(
     ranks: list[float], expected: float
 ) -> None:
     """Scored beside a second parameter that is present in every dataset."""
     beside = np.zeros(len(ranks))  # (b,)
-    distances = calibration.pit_distance(np.column_stack([ranks, beside]))  # (p,)
-    assert distances == pytest.approx([expected, 1 / 2], nan_ok=True)
+    both = np.column_stack([ranks, beside])  # (b, p)
+    errors = calibration.probabilistic_calibration_error(both)  # (p,)
+    assert errors == pytest.approx([expected, 1 / 2], nan_ok=True)
 
 
 # =====================================================================================
@@ -383,7 +385,7 @@ def test_the_coverage_errors_match_their_values_worked_by_hand(
 )
 def test_the_calibration_returns_its_stored_numbers(suffix: str) -> None:
     """Release 0.2.0 scored the stored posteriors once (fixtures/stored.py), and release 0.8.2 the
-    PIT distance's, so a change of their numbers fails before a minor release.
+    probabilistic calibration error's, so a change of their numbers fails before a minor release.
     Sums differ between CPUs only in their last digits.
     """
     stored = np.load(FIXTURES / 'stored.npz')
@@ -397,7 +399,7 @@ def test_the_calibration_returns_its_stored_numbers(suffix: str) -> None:
         'bands_gamma': bands.gamma,
         'bands_lower': bands.lower,
         'bands_upper': bands.upper,
-        'pit_distance': calibration.pit_distance(ranks),
+        'probabilistic_calibration_error': calibration.probabilistic_calibration_error(ranks),
         'coverage': calibration.coverage(ranks, stored['levels']),
         'coverage_error': calibration.coverage_error(ranks),
         'absolute_coverage_error': calibration.absolute_coverage_error(ranks),

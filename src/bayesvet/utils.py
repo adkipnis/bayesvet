@@ -252,7 +252,8 @@ def measure_pit_area(
     pits: np.ndarray,  # (count,)
 ) -> float:
     """Returns the area between the ECDF of the probability integral transforms (PITs) and the
-    diagonal, which is the PIT distance of a single parameter.
+    diagonal. Both the PIT distance (agreement) and the probabilistic calibration error
+    (correctness) of a parameter are this area.
 
     The ECDF of N PITs is a staircase with height k/N from the k-th to the (k+1)-th sorted PIT.
     On a step of height c from a to b, the area between the step and the diagonal is
