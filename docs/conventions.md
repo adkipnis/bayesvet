@@ -187,12 +187,18 @@ Prior             draws fixed effects and variance components
 ```
 
 - **Module docstring:** one sentence on what the module defines, optionally a short paragraph on
-  how, then a table of contents in file order, one line per public class or function with its role,
-  none for a module with only one. A module whose steps run in sequence lists them instead as a
-  `pipeline:`, numbered in run order, each function first and then what it does
-  (`3. connect   returns the graph`). A module whose why is not obvious replaces the paragraph
-  with a short pyramid for a newcomer to the repository: what it offers and why, then how. Who
-  imports it is the [map](#modules)'s.
+  how, then its `contents:` or its `pipeline:`. A module whose why is not obvious replaces the
+  paragraph with a short pyramid for a newcomer to the repository: what it offers and why, then
+  how. Who imports it is the [map](#modules)'s.
+- **Contents or pipeline:** use `contents:` by default. Switch to `pipeline:` only if a single
+  call runs every listed step in a fixed order, i.e. if one public function calls the others or the
+  module is a script. Functions that callers use one by one are `contents:`, even if they usually
+  run in the same order.
+- **Contents:** lists only the public classes and functions, in file order, one line each with its
+  role. A module with only one has no list.
+- **Pipeline:** lists the steps in run order, numbered, the private ones included. Each line names
+  the function first and then says what it does with the output of an earlier step
+  (`4. _mask_edges   drops each of these edges that its child cannot read`).
 - **Self-contained:** the module docstring explains each word of the project at its first use
   (`the run file (i.e. the YAML file with the settings of a run)`). If the module defines a file
   or a section of one, it shows a short example and says in words what the example means. It
